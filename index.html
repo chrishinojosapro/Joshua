@@ -631,6 +631,7 @@
     let handsFreeMode = true;
     let isConversationActive = false;
     let lastRecognitionError = null;
+    let endOfTurnTimer = null;
     let conversation = [];
     let currentAudioUrl = null;
     let recognition = null;
@@ -1113,12 +1114,37 @@
       recognition = new SpeechRecognition();
       recognition.lang = 'en-US';
       recognition.interimResults = true;
-      recognition.continuous = false;
+      recognition.continuous = true;
 
+      // End the turn only after recognition updates pause for this long; browsers
+      // may still end a continuous session on their own, so this is not a guarantee.
+      const END_OF_TURN_SILENCE_MS = 2000;
       let finalTranscript = '';
+      let lastHeardText = '';
+
+      function clearEndOfTurnTimer() {
+        if (endOfTurnTimer) {
+          clearTimeout(endOfTurnTimer);
+          endOfTurnTimer = null;
+        }
+      }
+
+      function armEndOfTurnTimer() {
+        clearEndOfTurnTimer();
+        endOfTurnTimer = setTimeout(() => {
+          endOfTurnTimer = null;
+          try {
+            recognition.stop();
+          } catch (e) {
+            console.warn('Recognition stop skipped:', e);
+          }
+        }, END_OF_TURN_SILENCE_MS);
+      }
 
       recognition.onstart = () => {
         finalTranscript = '';
+        lastHeardText = '';
+        clearEndOfTurnTimer();
         lastRecognitionError = null;
         setAgentState('listening', 'Listening...');
         updateCaption('You', 'Listening...');
@@ -1127,22 +1153,28 @@
 
       recognition.onresult = (event) => {
         let interim = '';
-        finalTranscript = '';
+        const needsGap = (a, b) => a && b && !/\s$/.test(a) && !/^\s/.test(b);
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const chunk = event.results[i][0].transcript;
           if (event.results[i].isFinal) {
-            finalTranscript += chunk;
+            finalTranscript += (needsGap(finalTranscript, chunk) ? ' ' : '') + chunk;
           } else {
             interim += chunk;
           }
         }
-        const display = (finalTranscript || interim).trim();
+        const display = (finalTranscript + (needsGap(finalTranscript, interim) ? ' ' : '') + interim).trim();
         if (display) {
           updateCaption('You', display);
+          // Re-arm only when what was heard actually changed
+          if (display !== lastHeardText) {
+            lastHeardText = display;
+            armEndOfTurnTimer();
+          }
         }
       };
 
       recognition.onerror = (event) => {
+        clearEndOfTurnTimer();
         lastRecognitionError = event.error;
         stopMicAnalyser();
         // Stop auto-retry loop if microphone permission or hardware is blocked
@@ -1158,6 +1190,7 @@
       };
 
       recognition.onend = () => {
+        clearEndOfTurnTimer();
         stopMicAnalyser();
         if (finalTranscript.trim()) {
           handleUserMessage(finalTranscript.trim());
@@ -1170,7 +1203,6 @@
         }
       };
     }
-
     function startListening() {
       if (!recognition) {
         showToast('Speech recognition is unavailable. Tap the keyboard icon to type.', 'warn');
@@ -1187,6 +1219,10 @@
       if (userInitiated) {
         isConversationActive = false;
         lastRecognitionError = 'aborted';
+      }
+      if (endOfTurnTimer) {
+        clearTimeout(endOfTurnTimer);
+        endOfTurnTimer = null;
       }
       if (recognition) {
         try {
