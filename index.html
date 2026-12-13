@@ -893,9 +893,29 @@
       try {
         const command = hasLocalContext() && personalCommand(userText);
         if (command) {
-          const result = await applyPersonalCommand(command);
-          updateCaption('Joshua',result);showToast(result,'success');
-          setAgentState('idle','Ready to talk');scheduleAutoListen(600);return;
+          const commandResponse=await fetch(`${DEFAULT_SUPABASE_URL}/functions/v1/joshua-continuity`,{
+            method:'POST',headers:{apikey:DEFAULT_SUPABASE_KEY,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(45000),
+            body:JSON.stringify({personal:{command:userText,key:personal.key,revision:personal.revision},voice:voiceEnabled.checked})});
+          if (!commandResponse.ok) {
+            const detail = await commandResponse.json().catch(()=>({}));
+            throw new Error(detail.error||'Joshua could not answer that.');
+          }
+          const {reply:personalReply,state:personalState,revision:personalRevision,audio:personalAudio,voiceError:personalVoiceError}=await commandResponse.json();
+          if (typeof personalReply !== 'string' || !personalReply.trim()) throw new Error('Joshua did not return a reply.');
+          if (personalState && typeof personalState==='object') {
+            const {messages:savedMessages,...savedProfile}=personalState;
+            personal.profile={name:savedProfile.name||'',birthday:savedProfile.birthday||'',color:savedProfile.color||'',topic:savedProfile.topic||''};
+            if (Array.isArray(savedMessages)) conversation=savedMessages;
+          }
+          if (Number.isInteger(personalRevision)) personal.revision=personalRevision;
+          renderTranscript();updateCaption('Joshua',personalReply);
+          if (!personalAudio) {
+            if (personalVoiceError) showToast(personalVoiceError,'warn');
+            setAgentState('idle','Replied (text only)');scheduleAutoListen(400);return;
+          }
+          currentAudioUrl=URL.createObjectURL(new Blob([Uint8Array.from(atob(personalAudio),c=>c.charCodeAt(0))],{type:'audio/mpeg'}));
+          audioPlayer.src=currentAudioUrl;setAgentState('speaking','Joshua is speaking...');await audioPlayer.play();
+          return;
         }
         conversation.push({role:'user',content:userText});renderTranscript();updateCaption('You',userText);
         recordTurn = hasLocalContext();
