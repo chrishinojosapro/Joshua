@@ -1,56 +1,1605 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" class="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-MPgFrbGelSfjJ5sAljbaBkh5UG9ZCsjJkHbtPBy5APg='; style-src 'unsafe-inline'; connect-src https://script.google.com https://*.googleusercontent.com; media-src blob:; base-uri 'none'; form-action 'none'">
-<meta name="color-scheme" content="dark">
-<title>Joshua</title>
-<style>
-:root{font:16px system-ui,-apple-system,sans-serif;color:#edf2ff;background:#090d18}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 52% 26%,#191d3e 0%,#0c1122 48%,#090d18 78%)}[hidden]{display:none!important}header,main{max-width:46rem;margin:auto;padding:0 1.1rem}header{min-height:4.6rem;display:flex;align-items:center;justify-content:space-between}header strong{letter-spacing:.03em;font-size:1.15rem}h1{font-size:clamp(2.4rem,9vw,4rem);letter-spacing:-.065em;line-height:1;margin:0 0 .72rem}.muted{color:#aebad5}.hero{text-align:center;padding:clamp(1rem,5vh,4rem) 0 1.5rem}.orb{width:clamp(76px,20vw,124px);aspect-ratio:1;border-radius:48% 52% 56% 44%;margin:0 auto 1.45rem;background:radial-gradient(circle at 37% 28%,#c0f6ff 0%,#8781ff 36%,#4c3ba3 65%,#292046 100%);box-shadow:inset -7px -11px 30px #161438,0 0 52px #7c6dff60}.listening .orb,.thinking .orb{animation:pulse 1.45s infinite alternate}.listening .orb{background:radial-gradient(circle at 35% 30%,#c0f6ff,#519cac 46%,#3d2f91)}@keyframes pulse{to{transform:scale(1.05);box-shadow:0 0 75px #705dff99}}@media(prefers-reduced-motion:reduce){.orb{animation:none!important}}.box{border:1px solid #313b57;background:#111a2c;border-radius:1.08rem;padding:1.15rem;max-width:34rem;margin:auto}label{display:block;margin-bottom:.52rem;font-weight:650}input{width:100%;min-width:0;background:#0a101e;color:#fff;border:1px solid #475471;border-radius:.62rem;padding:.78rem;font:inherit;font-size:16px}button{background:#a49aff;color:#131025;padding:.7rem .92rem;border:0;border-radius:.72rem;font:inherit;font-weight:720;min-height:44px;cursor:pointer}button.secondary{border:1px solid #495775;background:#1b2741;color:#ebf0ff}button:disabled{opacity:.55;cursor:not-allowed}:focus-visible{outline:2px solid #c7c0ff;outline-offset:3px}.line{display:flex;gap:.55rem;align-items:center}.line input{flex:1}.tools{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:.85rem}.status{min-height:2.6rem;font-size:.9rem;line-height:1.45;margin:.65rem 0 0}.small{font-size:.85rem;line-height:1.45}ol{padding:0;list-style:none;max-height:37svh;overflow:auto;overscroll-behavior:contain}li{overflow-wrap:anywhere;white-space:pre-wrap;padding:.65rem .8rem;background:#172239;border-radius:.65rem;margin-bottom:.5rem}li strong{display:block;color:#cac4ff;font-size:.87rem;margin-bottom:.25rem}#app{padding-bottom:1.2rem}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Joshua — Gemini-Style AI Voice Agent (Supabase + OpenRouter + Fish Audio)</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Supabase JS Client v2 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: '#0b0e14',
+            panel: '#131824',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090c12;
+      color: #f1f5f9;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Ambient background radial glow that shifts with agent state */
+    #ambientGlow {
+      transition: background 1.2s ease, opacity 0.8s ease;
+    }
+
+    .glow-idle {
+      background: radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.16) 0%, rgba(139, 92, 246, 0.08) 35%, rgba(9, 12, 18, 0) 70%);
+    }
+    .glow-listening {
+      background: radial-gradient(circle at 50% 45%, rgba(6, 182, 212, 0.25) 0%, rgba(59, 130, 246, 0.14) 38%, rgba(9, 12, 18, 0) 72%);
+    }
+    .glow-thinking {
+      background: radial-gradient(circle at 50% 45%, rgba(168, 85, 247, 0.26) 0%, rgba(236, 72, 153, 0.14) 38%, rgba(9, 12, 18, 0) 72%);
+    }
+    .glow-speaking {
+      background: radial-gradient(circle at 50% 45%, rgba(96, 165, 250, 0.28) 0%, rgba(129, 140, 248, 0.16) 40%, rgba(9, 12, 18, 0) 75%);
+    }
+
+    /* Gemini gradient text */
+    .gemini-text {
+      background: linear-gradient(90deg, #60a5fa, #a78bfa, #f472b6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Subtle pulse ring for active mic button */
+    @keyframes pulseRing {
+      0% { transform: scale(1); opacity: 0.65; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+    .mic-pulse::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: inherit;
+      z-index: -1;
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    /* Custom thin scrollbars */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+  </style>
 </head>
-<body><header><strong>Joshua</strong><button type="button" class="secondary" id="lock" hidden>Lock</button></header>
-<main><section class="hero" aria-label="Joshua"><div class="orb" aria-hidden="true"></div><h1>Joshua</h1><div class="muted">Your personal voice assistant</div></section>
-<section class="box" id="gate"><form id="unlock" autocomplete="off"><label for="code">Joshua access code</label><div class="line"><input id="code" type="password" autocomplete="off" required minlength="16" maxlength="128" spellcheck="false" autocapitalize="none"><button id="unlockButton" type="submit">Unlock</button></div></form><p class="small muted">Joshua stays unlocked in this tab until you lock it or leave the page.</p><p id="gateStatus" class="status" role="status"></p></section>
-<section class="box" id="app" hidden><ol id="chat" aria-label="This tab's conversation"></ol><form id="message" autocomplete="off"><label for="text">Message Joshua</label><div class="line"><input id="text" type="text" maxlength="1200" autocomplete="off" placeholder="Type or dictate" required><button id="send" type="submit">Send</button></div></form>
-<div class="tools"><button type="button" class="secondary" id="mic">🎙 Speak</button><button type="button" class="secondary" id="toggleVoice" aria-pressed="false">Alok voice: Off</button><button type="button" class="secondary" id="play" hidden>Play reply</button></div><p id="chatStatus" class="status muted" role="status">Ready to talk.</p><audio id="player" preload="none"></audio></section></main>
-<script>
-(()=>{'use strict';
-const endpoint='https://script.google.com/macros/s/AKfycbwD_71WokSz24gmzFKzyD6v4uqCHXbo37LZKbRxHnzb5mFDOMLRItF6jXTJ2Dz5LGLOBg/exec', $=id=>document.getElementById(id);
-let credential='', inFlight=null, generation=0, recognition=null, audioUrl='', voice=false;
-const say=(id,value)=>{$(id).textContent=value;};
-function resetAudio(){const p=$('player');p.pause();p.removeAttribute('src');p.load();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl='';$('play').hidden=true;}
-function lock(){generation++;credential='';inFlight?.abort();inFlight=null;const r=recognition;recognition=null;r?.abort();resetAudio();$('code').value='';$('text').value='';$('chat').replaceChildren();$('app').hidden=true;$('lock').hidden=true;$('gate').hidden=false;$('unlockButton').disabled=false;$('send').disabled=false;document.body.className='';say('mic','🎙 Speak');say('gateStatus','');say('chatStatus','Ready to talk.');}
-async function request(op,code,values={}){const controller=new AbortController();inFlight=controller;const timeout=setTimeout(()=>controller.abort(),65000);try{
- const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',body:JSON.stringify({op,code,...values}),signal:controller.signal});
- if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error();return await response.json();
-}finally{clearTimeout(timeout);if(inFlight===controller)inFlight=null;}}
-$('unlock').addEventListener('submit',async e=>{e.preventDefault();if(inFlight)return;const c=$('code').value,g=generation;$('code').value='';$('unlockButton').disabled=true;say('gateStatus','Checking access…');try{
- const result=await request('state',c);if(g!==generation)return;if(result.ok!==true){say('gateStatus',result.status==='denied'?'That code did not unlock Joshua.':'Joshua is temporarily unavailable.');return;}
- credential=c;$('gate').hidden=true;$('app').hidden=false;$('lock').hidden=false;
-}catch(_){if(g===generation)say('gateStatus','Could not reach Joshua. Try again.');}finally{if(g===generation)$('unlockButton').disabled=false;}});
-function line(person,text){const t=document.createElement('li'),b=document.createElement('strong');b.textContent=person;t.append(b,document.createTextNode(text));$('chat').append(t);while($('chat').children.length>30)$('chat').firstChild.remove();t.scrollIntoView({block:'nearest'});}
-$('message').addEventListener('submit',async e=>{e.preventDefault();if(!credential||inFlight)return;const text=$('text').value.trim();if(!text)return;const gen=generation;$('send').disabled=true;resetAudio();document.body.className='thinking';say('chatStatus','Joshua is thinking…');try{
- const result=await request('chat',credential,{text,voice});if(gen!==generation)return;
- if(result.status==='denied'){lock();say('gateStatus','Please unlock Joshua again.');return;}
- if(result.ok!==true||typeof result.reply!=='string'){say('chatStatus',result.status==='daily_limit'?'Joshua reached the daily limit.':'Joshua could not reply. Your draft is still here.');return;}
- if($('text').value.trim()===text)$('text').value='';line('You',text);line('Joshua',result.reply);say('chatStatus',result.memorySaved?'Reply ready. Joshua saved a memory.':'Reply ready.');
- if(result.voice==='ready'&&typeof result.audio==='string'&&result.audio.length<1650000){try{const a=Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0));audioUrl=URL.createObjectURL(new Blob([a],{type:'audio/mpeg'}));$('player').src=audioUrl;$('play').hidden=false;await $('player').play();}catch(_){if(gen===generation)say('chatStatus','Tap Play reply to hear Alok.');}}
- else if(voice)say('chatStatus',result.voice==='daily_limit'?'Reply ready. Alok reached the daily limit.':'Reply ready. Alok is unavailable right now.');
-}catch(_){if(gen===generation)say('chatStatus','Connection interrupted. The message may already have been saved.');}finally{if(gen===generation){document.body.className='';$('send').disabled=false;}}});
-$('lock').addEventListener('click',lock);window.addEventListener('pagehide',lock);
-$('toggleVoice').addEventListener('click',()=>{voice=!voice;$('toggleVoice').setAttribute('aria-pressed',String(voice));say('toggleVoice',voice?'Alok voice: On':'Alok voice: Off');if(!voice)resetAudio();});
-$('play').addEventListener('click',()=>{$('player').play().catch(()=>say('chatStatus','Playback was blocked.'));});
-const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-$('mic').addEventListener('click',()=>{if(!credential)return;if(!Speech){say('chatStatus','This browser does not support the mic button. Use the keyboard mic to dictate instead.');$('text').focus();return;}if(recognition){recognition.stop();return;}
- resetAudio();const r=new Speech(),gen=generation;recognition=r;r.lang='en-US';r.continuous=false;r.interimResults=false;
- r.onstart=()=>{if(gen===generation){document.body.className='listening';say('mic','Stop listening');say('chatStatus','Listening…');}};
- r.onresult=e=>{if(gen!==generation)return;const transcript=e.results[e.resultIndex]?.[0]?.transcript?.trim();if(transcript){$('text').value=transcript.slice(0,1200);say('chatStatus','Edit your dictation or tap Send.');}};
- r.onerror=()=>{if(gen===generation)say('chatStatus','Mic unavailable. Check site microphone permission or use the keyboard mic.');};
- r.onend=()=>{if(recognition!==r)return;recognition=null;document.body.className='';say('mic','🎙 Speak');if($('chatStatus').textContent==='Listening…')say('chatStatus','No speech captured. Try again or type your message.');};
- try{r.start();}catch(_){recognition=null;say('chatStatus','Could not start the microphone. Use the keyboard mic instead.');}
-});})();
-</script>
-</body></html>
+<body class="h-[100dvh] w-full flex flex-col relative select-none">
+
+  <!-- Ambient State-Reactive Background -->
+  <div id="ambientGlow" class="fixed inset-0 pointer-events-none glow-idle z-0"></div>
+
+  <!-- Toast Notification Container (Replaces alert()) -->
+  <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-md pointer-events-none"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="relative z-20 flex items-center justify-between px-4 sm:px-6 py-4">
+    <!-- Brand & Live Badge -->
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center shadow-inner">
+        <!-- Gemini-style 4-point sparkle -->
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
+          <defs>
+            <linearGradient id="gemGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="50%" stop-color="#818cf8" />
+              <stop offset="100%" stop-color="#e879f9" />
+            </linearGradient>
+          </defs>
+          <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="url(#gemGrad)" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-white">Joshua Live</h1>
+          <span class="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider rounded-full bg-blue-500/15 text-blue-300 border border-blue-400/20">Voice Agent</span>
+          <!-- Supabase DB Connection Pill -->
+          <span id="dbStatusBadge" class="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider rounded-full bg-slate-500/15 text-slate-400 border border-white/10 flex items-center gap-1" title="Database storage status">
+            <span id="dbStatusDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            <span id="dbStatusText">Local</span>
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5 mt-0.5">
+          <span id="statusDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+          <p id="statusText" class="text-xs text-slate-400">Ready to talk</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Header Action Buttons -->
+    <div class="flex items-center gap-2">
+      <!-- New Chat Quick Button -->
+      <button id="newChatHeaderBtn" class="p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Start New Conversation" aria-label="New Conversation">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+      </button>
+
+      <!-- Transcript & History Drawer Toggle -->
+      <button id="openTranscriptBtn" class="p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Transcript & Saved History" aria-label="Open Transcript">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5m-9 6l2.3-2.3A2 2 0 017.7 17H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12.6a1 1 0 001.7.7z" />
+        </svg>
+      </button>
+
+      <!-- API, Supabase & Voice Settings Toggle -->
+      <button id="openSettingsBtn" class="relative p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Supabase, OpenRouter & Fish Audio Settings" aria-label="Open Settings">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <!-- Indicator dot when OpenRouter key is not set -->
+        <span id="settingsBadge" class="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#090c12]"></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Stage: Gemini Glowing Orb + Live Captions -->
+  <main class="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pb-6 overflow-hidden">
+    <!-- Interactive Responsive Orb Canvas -->
+    <div id="orbContainer" class="relative w-full max-w-[340px] sm:max-w-[400px] aspect-square flex items-center justify-center cursor-pointer" title="Tap to talk or interrupt">
+      <canvas id="orbCanvas" class="w-full h-full block"></canvas>
+    </div>
+
+    <!-- Live Caption Display -->
+    <div class="w-full max-w-2xl text-center px-4 mt-2 min-h-[84px] flex flex-col items-center justify-center">
+      <p id="captionSpeaker" class="text-[11px] uppercase tracking-widest text-slate-500 font-medium mb-1.5 transition-opacity opacity-0">Joshua</p>
+      <p id="liveCaption" class="text-base sm:text-xl font-normal text-slate-200 leading-relaxed line-clamp-3 transition-all duration-300">
+        Tap the mic to start talking with <span class="gemini-text font-medium">Joshua</span>
+      </p>
+    </div>
+  </main>
+
+  <!-- Optional Expandable Text Input Bar (Above Dock) -->
+  <div id="textBarWrapper" class="relative z-20 px-4 pb-3 w-full max-w-xl mx-auto hidden">
+    <form id="textForm" class="flex items-center gap-2 bg-[#141926]/90 backdrop-blur-xl border border-white/10 rounded-full p-1.5 pl-4 shadow-2xl">
+      <input
+        id="textInput"
+        type="text"
+        autocomplete="off"
+        placeholder="Type a message to Joshua..."
+        class="flex-1 bg-transparent text-sm sm:text-base text-white placeholder-slate-400 focus:outline-none py-1.5"
+      />
+      <button type="submit" id="sendTextBtn" class="p-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white transition disabled:opacity-40" aria-label="Send message">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 5l7 7-7 7" />
+        </svg>
+      </button>
+    </form>
+  </div>
+
+  <!-- Bottom Floating Control Dock (Gemini Live Style) -->
+  <footer class="relative z-20 pb-6 sm:pb-8 px-4 flex justify-center">
+    <div class="flex items-center gap-3 sm:gap-5 px-4 py-2.5 rounded-full bg-white/[0.06] backdrop-blur-2xl border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+
+      <!-- Toggle Keyboard Input -->
+      <button id="toggleKeyboardBtn" class="p-3.5 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition" title="Type a message" aria-label="Toggle keyboard input">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <rect x="3" y="6" width="18" height="12" rx="2" />
+          <path stroke-linecap="round" d="M7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10" />
+        </svg>
+      </button>
+
+      <!-- Main Microphone / Interrupt Button -->
+      <button id="micBtn" class="relative w-16 h-16 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-500 to-purple-500 hover:brightness-110 text-white flex items-center justify-center shadow-lg shadow-blue-500/25 transition-all active:scale-95" title="Start / Stop talking" aria-label="Microphone">
+        <!-- Mic Icon -->
+        <svg id="micIcon" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+        </svg>
+        <!-- Stop Icon (shown when listening or speaking) -->
+        <svg id="stopIcon" class="w-6 h-6 hidden" fill="currentColor" viewBox="0 0 24 24">
+          <rect x="6" y="6" width="12" height="12" rx="2.5" />
+        </svg>
+      </button>
+
+      <!-- Auto-Listen Hands-Free Toggle (ON by default for continuous replies) -->
+      <button id="handsFreeBtn" class="p-3.5 rounded-full bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-300 ring-1 ring-emerald-400/40 transition" title="Hands-Free Auto-Listen: ON" aria-label="Toggle hands-free mode">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0114.93-4M20 12a8 8 0 01-14.93 4M18 4v4h-4M6 20v-4h4" />
+        </svg>
+      </button>
+
+    </div>
+  </footer>
+
+  <!-- Hidden Audio Element for Fish Audio Playback -->
+  <audio id="audioPlayer" crossorigin="anonymous" class="hidden"></audio>
+
+  <!-- Slide-Over Transcript & Supabase Sessions Drawer -->
+  <div id="transcriptBackdrop" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 hidden opacity-0 transition-opacity duration-300"></div>
+  <aside id="transcriptDrawer" class="fixed top-0 right-0 h-full w-full max-w-md bg-[#0f131d] border-l border-white/10 z-50 transform translate-x-full transition-transform duration-300 flex flex-col shadow-2xl">
+    <!-- Drawer Header -->
+    <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+      <div class="flex items-center gap-2">
+        <h2 class="text-base font-semibold text-white">Transcript</h2>
+        <span id="msgCount" class="text-xs px-2 py-0.5 rounded-full bg-white/10 text-slate-300">0</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="newSessionBtn" class="text-xs px-3 py-1.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 transition font-medium">+ New</button>
+        <button id="clearChatBtn" class="text-xs px-3 py-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-300 hover:text-red-300 transition">Clear</button>
+        <button id="closeTranscriptBtn" class="p-2 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close transcript">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Supabase Saved Conversations Bar (visible when Supabase is connected) -->
+    <div id="sessionsSection" class="px-5 py-3 border-b border-white/10 bg-[#0b0e16] hidden">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          Supabase Memory
+        </span>
+        <button id="refreshSessionsBtn" class="text-[11px] text-slate-400 hover:text-white transition">Refresh</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="sessionSelect" class="flex-1 px-3 py-1.5 rounded-lg bg-[#141926] border border-white/10 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 truncate">
+          <option value="">Unsaved New Conversation</option>
+        </select>
+        <button id="deleteSessionBtn" class="p-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-400 hover:text-red-300 transition disabled:opacity-30" title="Delete selected conversation from Supabase" disabled>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Transcript Messages List -->
+    <div id="transcriptList" class="flex-1 overflow-y-auto p-5 space-y-4 select-text">
+      <div class="text-center text-sm text-slate-500 mt-10">
+        Your voice conversation with Joshua will appear here.
+      </div>
+    </div>
+  </aside>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+    <div class="w-full max-w-lg bg-[#121723] border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        <div>
+          <h2 class="text-lg font-semibold text-white">Joshua Configuration</h2>
+          <p class="text-xs text-slate-400">Connect Supabase DB, OpenRouter AI & Fish Audio</p>
+        </div>
+        <button id="closeSettingsBtn" class="p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close settings">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-6 space-y-5 overflow-y-auto select-text">
+
+        <!-- SECTION 1: SUPABASE DATABASE -->
+        <div class="p-4 rounded-2xl bg-[#0b0f18] border border-emerald-500/20 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-emerald-300">Supabase Database</h3>
+            </div>
+            <button id="toggleSqlBtn" type="button" class="text-[11px] text-emerald-400 hover:text-emerald-300 underline underline-offset-2">
+              Show SQL Setup
+            </button>
+          </div>
+
+          <!-- Collapsible SQL Schema Helper -->
+          <div id="sqlHelperBox" class="hidden rounded-xl bg-[#07090e] border border-white/10 p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] text-slate-400">Run this in your Supabase SQL Editor:</p>
+              <button id="copySqlBtn" type="button" class="text-[11px] px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 transition">
+                Copy SQL
+              </button>
+            </div>
+            <pre id="sqlSchemaCode" class="text-[10px] leading-relaxed text-slate-300 font-mono overflow-x-auto p-2 rounded-lg bg-black/40">-- 1. Conversations table
+create table if not exists conversations (
+  id uuid primary key default gen_random_uuid(),
+  title text not null default 'New Chat',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+-- 2. Messages table
+create table if not exists messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid references conversations(id) on delete cascade,
+  role text not null check (role in ('user', 'assistant')),
+  content text not null,
+  created_at timestamptz default now()
+);
+
+-- 3. Joshua Config table (Alok voice + API keys)
+create table if not exists joshua_config (
+  id text primary key default 'default',
+  openrouter_api_key text,
+  fish_audio_api_key text,
+  fish_voice_id text not null default 'b7204d4e40ef4a548c7c8547b7f73492',
+  supabase_secret_key text,
+  updated_at timestamptz default now()
+);
+
+insert into joshua_config (id, openrouter_api_key, fish_audio_api_key, fish_voice_id, supabase_secret_key)
+values (
+  'default',
+  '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',
+  'sk-fish-WQ4qFOG144MSmHUI7z0iCBriQcAj8ZlusDVlGXLrnAJ4OHDPY',
+  'b7204d4e40ef4a548c7c8547b7f73492',
+  'sb_secret_fK4eBAMA8Xhf9jFaqcckBA_EgphPZpN'
+)
+on conflict (id) do update set
+  openrouter_api_key = excluded.openrouter_api_key,
+  fish_audio_api_key = excluded.fish_audio_api_key,
+  fish_voice_id = excluded.fish_voice_id,
+  supabase_secret_key = excluded.supabase_secret_key,
+  updated_at = now();
+
+-- 4. Enable RLS policies
+alter table conversations enable row level security;
+alter table messages enable row level security;
+alter table joshua_config enable row level security;
+
+drop policy if exists "Allow all on conversations" on conversations;
+create policy "Allow all on conversations" on conversations for all using (true) with check (true);
+
+drop policy if exists "Allow all on messages" on messages;
+create policy "Allow all on messages" on messages for all using (true) with check (true);
+
+drop policy if exists "Allow all on joshua_config" on joshua_config;
+create policy "Allow all on joshua_config" on joshua_config for all using (true) with check (true);</pre>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Supabase Project URL</label>
+            <input id="sbUrlInput" type="text" value="https://gmrirlqivnxbxmwxnhrh.supabase.co" placeholder="https://your-project-id.supabase.co" class="w-full px-3.5 py-2 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition font-mono text-xs" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Supabase Publishable Key</label>
+            <input id="sbKeyInput" type="password" value="sb_publishable_7bSYKl3EwMt9jb1cCzKZzQ_tEk74Ufg" placeholder="sb_publishable_..." class="w-full px-3.5 py-2 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition font-mono text-xs" />
+          </div>
+        </div>
+
+        <!-- SECTION 2: OPENROUTER & FISH AUDIO -->
+        <div class="space-y-4">
+          <!-- OpenRouter Key -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">OpenRouter API Key</label>
+            <input id="orKeyInput" type="password" value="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" placeholder="sk-or-v1-..." class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition" />
+          </div>
+
+          <!-- Fish Audio Key -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Fish Audio API Key</label>
+            <input id="fishKeyInput" type="password" value="sk-fish-WQ4qFOG144MSmHUI7z0iCBriQcAj8ZlusDVlGXLrnAJ4OHDPY" placeholder="Your Fish Audio API key" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition" />
+          </div>
+
+          <!-- Models Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">OpenRouter Free Model</label>
+              <select id="orModelSelect" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white focus:outline-none focus:border-blue-500">
+                <option value="openrouter/free">openrouter/free (Auto Free)</option>
+                <option value="google/gemma-4-31b-it:free">google/gemma-4-31b-it:free</option>
+                <option value="meta/muse-ember-1.1:free">meta/muse-ember-1.1:free</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Fish Audio Model</label>
+              <select id="fishModelSelect" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white focus:outline-none focus:border-blue-500">
+                <option value="s3-pro">s3-pro (Default)</option>
+                <option value="s3-pro-free">s3-pro-free (Free Tier)</option>
+                <option value="s2.1-pro">s2.1-pro</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Voice Reference ID -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Fish Audio Voice ID (Alok)</label>
+            <input id="voiceIdInput" type="text" value="b7204d4e40ef4a548c7c8547b7f73492" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white focus:outline-none focus:border-blue-500 font-mono" />
+          </div>
+
+          <!-- Optional CORS Proxy -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Optional Fish Audio Proxy URL</label>
+            <input id="corsProxyInput" type="text" placeholder="Leave blank first (e.g., http://localhost:3000/tts)" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+            <p class="text-[11px] text-slate-500 mt-1">Use if Fish Audio blocks direct browser CORS requests.</p>
+          </div>
+
+          <!-- System Prompt -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Agent Personality (System Prompt)</label>
+            <textarea id="systemPromptInput" rows="2" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white focus:outline-none focus:border-blue-500 resize-none">You are Joshua, a warm, witty, and concise voice AI assistant. Speak naturally in 1 to 3 short sentences without markdown, bullet points, or emojis so your responses sound great out loud.</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-4 border-t border-white/10 flex items-center justify-between bg-[#0d111a]">
+        <span class="text-xs text-slate-500">Keys saved locally; chats sync to Supabase</span>
+        <button id="saveSettingsBtn" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-sm font-medium text-white transition shadow-lg shadow-blue-600/20">
+          Save & Connect
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * Joshua — Gemini-Style AI Voice Agent Controller
+     * Stack:
+     *   - UI & Voice Input : Web Speech API + 2D Canvas Organic Gemini Orb
+     *   - Database Memory  : Supabase (conversations + messages tables)
+     *   - LLM Intelligence : OpenRouter API
+     *   - Voice Synthesis  : Fish Audio TTS (Alok voice)
+     * =========================================================================
+     */
+
+    // --- DOM Elements ---
+    const ambientGlow = document.getElementById('ambientGlow');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const dbStatusBadge = document.getElementById('dbStatusBadge');
+    const dbStatusDot = document.getElementById('dbStatusDot');
+    const dbStatusText = document.getElementById('dbStatusText');
+    const captionSpeaker = document.getElementById('captionSpeaker');
+    const liveCaption = document.getElementById('liveCaption');
+    const orbContainer = document.getElementById('orbContainer');
+    const canvas = document.getElementById('orbCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const micBtn = document.getElementById('micBtn');
+    const micIcon = document.getElementById('micIcon');
+    const stopIcon = document.getElementById('stopIcon');
+    const toggleKeyboardBtn = document.getElementById('toggleKeyboardBtn');
+    const handsFreeBtn = document.getElementById('handsFreeBtn');
+    const textBarWrapper = document.getElementById('textBarWrapper');
+    const textForm = document.getElementById('textForm');
+    const textInput = document.getElementById('textInput');
+    const sendTextBtn = document.getElementById('sendTextBtn');
+    const audioPlayer = document.getElementById('audioPlayer');
+
+    // Drawer & Modal Elements
+    const newChatHeaderBtn = document.getElementById('newChatHeaderBtn');
+    const openTranscriptBtn = document.getElementById('openTranscriptBtn');
+    const closeTranscriptBtn = document.getElementById('closeTranscriptBtn');
+    const transcriptDrawer = document.getElementById('transcriptDrawer');
+    const transcriptBackdrop = document.getElementById('transcriptBackdrop');
+    const transcriptList = document.getElementById('transcriptList');
+    const msgCount = document.getElementById('msgCount');
+    const clearChatBtn = document.getElementById('clearChatBtn');
+    const newSessionBtn = document.getElementById('newSessionBtn');
+
+    // Supabase Session Controls
+    const sessionsSection = document.getElementById('sessionsSection');
+    const sessionSelect = document.getElementById('sessionSelect');
+    const refreshSessionsBtn = document.getElementById('refreshSessionsBtn');
+    const deleteSessionBtn = document.getElementById('deleteSessionBtn');
+
+    // Settings Modal Elements
+    const openSettingsBtn = document.getElementById('openSettingsBtn');
+    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+    const settingsModal = document.getElementById('settingsModal');
+    const settingsBadge = document.getElementById('settingsBadge');
+    const toggleSqlBtn = document.getElementById('toggleSqlBtn');
+    const sqlHelperBox = document.getElementById('sqlHelperBox');
+    const copySqlBtn = document.getElementById('copySqlBtn');
+    const sqlSchemaCode = document.getElementById('sqlSchemaCode');
+
+    // Settings Inputs
+    const sbUrlInput = document.getElementById('sbUrlInput');
+    const sbKeyInput = document.getElementById('sbKeyInput');
+    const orKeyInput = document.getElementById('orKeyInput');
+    const fishKeyInput = document.getElementById('fishKeyInput');
+    const orModelSelect = document.getElementById('orModelSelect');
+    const fishModelSelect = document.getElementById('fishModelSelect');
+    const voiceIdInput = document.getElementById('voiceIdInput');
+    const corsProxyInput = document.getElementById('corsProxyInput');
+    const systemPromptInput = document.getElementById('systemPromptInput');
+
+    // --- Application State ---
+    // States: 'idle' | 'listening' | 'thinking' | 'speaking'
+    let agentState = 'idle';
+    let handsFreeMode = true;
+    let isConversationActive = false;
+    let lastRecognitionError = null;
+    let conversation = [];
+    let currentAudioUrl = null;
+    let recognition = null;
+    let isRequestActive = false;
+
+    // Supabase State
+    let supabaseClient = null;
+    let currentConversationId = null;
+    let savedSessions = [];
+
+    // Audio visualization state
+    let audioCtx = null;
+    let micAnalyser = null;
+    let micStream = null;
+    let smoothedLevel = 0;
+
+    // --- Toast Notification Helper (Replaces alert()) ---
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        error: 'bg-red-500/20 border-red-400/40 text-red-200',
+        warn: 'bg-amber-500/20 border-amber-400/40 text-amber-200',
+        info: 'bg-blue-500/20 border-blue-400/40 text-blue-100',
+        success: 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border backdrop-blur-xl text-xs sm:text-sm font-medium shadow-xl transition-all duration-300 opacity-0 -translate-y-2 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', '-translate-y-2');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 4200);
+    }
+
+    // =========================================================================
+    // SUPABASE DATABASE LAYER
+    // =========================================================================
+
+    function setDbBadge(connected, label) {
+      if (connected) {
+        dbStatusBadge.className = 'px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 flex items-center gap-1';
+        dbStatusDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+        dbStatusText.textContent = label || 'Supabase';
+        sessionsSection.classList.remove('hidden');
+      } else {
+        dbStatusBadge.className = 'px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider rounded-full bg-slate-500/15 text-slate-400 border border-white/10 flex items-center gap-1';
+        dbStatusDot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+        dbStatusText.textContent = label || 'Local';
+        sessionsSection.classList.add('hidden');
+      }
+    }
+
+    /**
+     * Initializes the Supabase client using the URL and Anon Key from Settings
+     * and tests connectivity by fetching recent conversations.
+     */
+    async function initSupabase(showFeedback = false) {
+      const url = sbUrlInput.value.trim();
+      const key = sbKeyInput.value.trim();
+
+      if (!url || !key) {
+        supabaseClient = null;
+        currentConversationId = null;
+        setDbBadge(false, 'Local');
+        return;
+      }
+
+      if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+        showToast('Supabase SDK failed to load. Check your internet connection.', 'error');
+        setDbBadge(false, 'Offline');
+        return;
+      }
+
+      try {
+        supabaseClient = window.supabase.createClient(url, key);
+        const ok = await fetchSupabaseSessions();
+        if (ok) {
+          setDbBadge(true, 'Supabase');
+          if (showFeedback) showToast('Connected to Supabase database!', 'success');
+        } else {
+          supabaseClient = null;
+          setDbBadge(false, 'DB Error');
+        }
+      } catch (err) {
+        console.error('Supabase init error:', err);
+        supabaseClient = null;
+        setDbBadge(false, 'DB Error');
+        if (showFeedback) showToast(`Supabase connection failed: ${err.message}`, 'error');
+      }
+    }
+
+    /**
+     * Fetches the list of saved conversations from Supabase.
+     */
+    async function fetchSupabaseSessions() {
+      if (!supabaseClient) return false;
+      try {
+        const { data, error } = await supabaseClient
+          .from('conversations')
+          .select('id, title, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(30);
+
+        if (error) {
+          console.error('Supabase fetch sessions error:', error);
+          showToast(`Supabase table error: ${error.message}. Make sure you ran the SQL Setup in Settings.`, 'error');
+          return false;
+        }
+
+        savedSessions = data || [];
+        renderSessionDropdown();
+        return true;
+      } catch (err) {
+        console.error('Supabase network error:', err);
+        showToast('Could not reach Supabase. Check your Project URL.', 'error');
+        return false;
+      }
+    }
+
+    /**
+     * Populates the conversation history dropdown inside the Transcript Drawer.
+     */
+    function renderSessionDropdown() {
+      sessionSelect.innerHTML = '';
+
+      const newOpt = document.createElement('option');
+      newOpt.value = '';
+      newOpt.textContent = currentConversationId ? '— Start New Conversation —' : 'Unsaved New Conversation';
+      sessionSelect.appendChild(newOpt);
+
+      savedSessions.forEach((sess) => {
+        const opt = document.createElement('option');
+        opt.value = sess.id;
+        const dateStr = sess.updated_at ? new Date(sess.updated_at).toLocaleDateString() : '';
+        opt.textContent = `${sess.title || 'Untitled Chat'} (${dateStr})`;
+        if (sess.id === currentConversationId) {
+          opt.selected = true;
+        }
+        sessionSelect.appendChild(opt);
+      });
+
+      deleteSessionBtn.disabled = !currentConversationId;
+    }
+
+    /**
+     * Loads all messages for a selected conversation ID from Supabase.
+     */
+    async function loadConversationFromSupabase(conversationId) {
+      if (!supabaseClient || !conversationId) return;
+      try {
+        const { data, error } = await supabaseClient
+          .from('messages')
+          .select('role, content')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: true });
+
+        if (error) throw error;
+
+        currentConversationId = conversationId;
+        conversation = (data || []).map((m) => ({ role: m.role, content: m.content }));
+        renderTranscript();
+        renderSessionDropdown();
+
+        if (conversation.length > 0) {
+          const last = conversation[conversation.length - 1];
+          updateCaption(last.role === 'user' ? 'You' : 'Joshua', last.content);
+        } else {
+          updateCaption('', 'Tap the mic to start talking with Joshua');
+        }
+        showToast('Loaded conversation from Supabase', 'info');
+      } catch (err) {
+        console.error('Failed to load conversation:', err);
+        showToast(`Failed to load chat: ${err.message}`, 'error');
+      }
+    }
+
+    /**
+     * Ensures a conversation row exists in Supabase, then inserts a message row.
+     */
+    async function persistMessageToSupabase(role, content) {
+      if (!supabaseClient) return;
+
+      try {
+        // Create a new conversation record if this is the first message
+        if (!currentConversationId) {
+          const title = content.length > 42 ? content.slice(0, 42).trim() + '...' : content;
+          const { data: convData, error: convErr } = await supabaseClient
+            .from('conversations')
+            .insert({ title })
+            .select('id, title, updated_at')
+            .single();
+
+          if (convErr) throw convErr;
+
+          currentConversationId = convData.id;
+          savedSessions.unshift(convData);
+          renderSessionDropdown();
+        } else {
+          // Bump updated_at timestamp on existing conversation
+          await supabaseClient
+            .from('conversations')
+            .update({ updated_at: new Date().toISOString() })
+            .eq('id', currentConversationId);
+        }
+
+        // Insert the message
+        const { error: msgErr } = await supabaseClient
+          .from('messages')
+          .insert({
+            conversation_id: currentConversationId,
+            role,
+            content
+          });
+
+        if (msgErr) throw msgErr;
+      } catch (err) {
+        console.error('Supabase save error:', err);
+        showToast(`Supabase sync warning: ${err.message}`, 'warn');
+      }
+    }
+
+    /**
+     * Deletes the currently selected conversation from Supabase (cascades to messages).
+     */
+    async function deleteCurrentSessionFromSupabase() {
+      if (!supabaseClient || !currentConversationId) return;
+      try {
+        const { error } = await supabaseClient
+          .from('conversations')
+          .delete()
+          .eq('id', currentConversationId);
+
+        if (error) throw error;
+
+        savedSessions = savedSessions.filter((s) => s.id !== currentConversationId);
+        startNewConversation(false);
+        renderSessionDropdown();
+        showToast('Conversation deleted from Supabase', 'info');
+      } catch (err) {
+        console.error('Supabase delete error:', err);
+        showToast(`Delete failed: ${err.message}`, 'error');
+      }
+    }
+
+    /**
+     * Resets local state to begin a fresh conversation.
+     */
+    function startNewConversation(notify = true) {
+      stopSpeaking();
+      currentConversationId = null;
+      conversation = [];
+      renderTranscript();
+      if (supabaseClient) renderSessionDropdown();
+      updateCaption('', 'Tap the mic to start talking with Joshua');
+      if (notify) showToast('Started a new conversation', 'info');
+    }
+
+    // =========================================================================
+    // SETTINGS PERSISTENCE
+    // =========================================================================
+
+    const DEFAULT_SUPABASE_URL = 'https://gmrirlqivnxbxmwxnhrh.supabase.co';
+    const DEFAULT_SUPABASE_KEY = 'sb_publishable_7bSYKl3EwMt9jb1cCzKZzQ_tEk74Ufg';
+    const DEFAULT_OR_KEY = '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';
+    const DEFAULT_FISH_KEY = 'sk-fish-WQ4qFOG144MSmHUI7z0iCBriQcAj8ZlusDVlGXLrnAJ4OHDPY';
+    const DEFAULT_ALOK_VOICE_ID = 'b7204d4e40ef4a548c7c8547b7f73492';
+
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('gemini_voice_agent_cfg') || '{}');
+        sbUrlInput.value = saved.sbUrl || DEFAULT_SUPABASE_URL;
+        sbKeyInput.value = saved.sbKey || DEFAULT_SUPABASE_KEY;
+        orKeyInput.value = saved.orKey || DEFAULT_OR_KEY;
+        fishKeyInput.value = saved.fishKey || DEFAULT_FISH_KEY;
+        if (saved.orModel) orModelSelect.value = saved.orModel;
+        if (saved.fishModel) fishModelSelect.value = saved.fishModel;
+        voiceIdInput.value = saved.voiceId || DEFAULT_ALOK_VOICE_ID;
+        if (saved.corsProxy) corsProxyInput.value = saved.corsProxy;
+        if (saved.systemPrompt) systemPromptInput.value = saved.systemPrompt;
+      } catch (e) {
+        console.warn('Could not load saved settings:', e);
+      }
+      updateSettingsBadge();
+    }
+
+    function saveSettings() {
+      const cfg = {
+        sbUrl: sbUrlInput.value.trim(),
+        sbKey: sbKeyInput.value.trim(),
+        orKey: orKeyInput.value.trim(),
+        fishKey: fishKeyInput.value.trim(),
+        orModel: orModelSelect.value,
+        fishModel: fishModelSelect.value,
+        voiceId: voiceIdInput.value.trim() || 'b7204d4e40ef4a548c7c8547b7f73492',
+        corsProxy: corsProxyInput.value.trim(),
+        systemPrompt: systemPromptInput.value.trim()
+      };
+      try {
+        localStorage.setItem('gemini_voice_agent_cfg', JSON.stringify(cfg));
+      } catch (e) {
+        console.warn('Could not persist settings:', e);
+      }
+      updateSettingsBadge();
+      showToast('Configuration saved', 'success');
+    }
+
+    function updateSettingsBadge() {
+      const hasOrKey = orKeyInput.value.trim().length > 0;
+      settingsBadge.classList.toggle('hidden', hasOrKey);
+    }
+
+    // =========================================================================
+    // UI STATE MANAGEMENT
+    // =========================================================================
+
+    function setAgentState(newState, statusMsg) {
+      agentState = newState;
+
+      // Update ambient background glow
+      ambientGlow.className = `fixed inset-0 pointer-events-none z-0 glow-${newState}`;
+
+      // Update status indicator
+      const dotColors = {
+        idle: 'bg-slate-400',
+        listening: 'bg-cyan-400 animate-pulse',
+        thinking: 'bg-purple-400 animate-pulse',
+        speaking: 'bg-blue-400 animate-pulse'
+      };
+      statusDot.className = `w-1.5 h-1.5 rounded-full ${dotColors[newState]}`;
+      statusText.textContent = statusMsg || {
+        idle: 'Ready to talk',
+        listening: 'Listening...',
+        thinking: 'Joshua is thinking...',
+        speaking: 'Joshua is speaking...'
+      }[newState];
+
+      // Update main mic button visuals
+      const isBusyOrActive = newState === 'listening' || newState === 'speaking';
+      micIcon.classList.toggle('hidden', isBusyOrActive);
+      stopIcon.classList.toggle('hidden', !isBusyOrActive);
+
+      if (newState === 'listening') {
+        micBtn.classList.add('mic-pulse', 'from-cyan-500', 'via-blue-500', 'to-indigo-500');
+        micBtn.classList.remove('from-blue-600', 'to-purple-500', 'from-rose-500', 'to-pink-600');
+      } else if (newState === 'speaking') {
+        micBtn.classList.remove('mic-pulse', 'from-cyan-500', 'via-blue-500', 'to-indigo-500');
+        micBtn.classList.add('from-rose-500', 'to-pink-600');
+      } else {
+        micBtn.classList.remove('mic-pulse', 'from-cyan-500', 'via-blue-500', 'to-indigo-500', 'from-rose-500', 'to-pink-600');
+        micBtn.classList.add('from-blue-600', 'via-indigo-500', 'to-purple-500');
+      }
+    }
+
+    function updateCaption(speaker, text) {
+      if (speaker) {
+        captionSpeaker.textContent = speaker;
+        captionSpeaker.classList.remove('opacity-0');
+      } else {
+        captionSpeaker.classList.add('opacity-0');
+      }
+      liveCaption.textContent = text;
+    }
+
+    // --- Transcript Drawer Rendering ---
+    function renderTranscript() {
+      msgCount.textContent = String(conversation.length);
+      transcriptList.innerHTML = '';
+
+      if (conversation.length === 0) {
+        transcriptList.innerHTML = `
+          <div class="text-center text-sm text-slate-500 mt-10">
+            Your voice conversation with Joshua will appear here.
+          </div>
+        `;
+        return;
+      }
+
+      conversation.forEach((msg) => {
+        const isUser = msg.role === 'user';
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex flex-col ${isUser ? 'items-end' : 'items-start'}`;
+
+        const label = document.createElement('span');
+        label.className = 'text-[10px] uppercase tracking-wider text-slate-500 mb-1 px-1';
+        label.textContent = isUser ? 'You' : 'Joshua';
+
+        const bubble = document.createElement('div');
+        bubble.className = isUser
+          ? 'max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-blue-600 text-white text-sm leading-relaxed shadow'
+          : 'max-w-[85%] px-4 py-2.5 rounded-2xl rounded-bl-sm bg-white/10 text-slate-100 text-sm leading-relaxed border border-white/10';
+        bubble.textContent = msg.content;
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(bubble);
+        transcriptList.appendChild(wrapper);
+      });
+
+      transcriptList.scrollTop = transcriptList.scrollHeight;
+    }
+
+    // =========================================================================
+    // MICROPHONE ANALYSER & AUDIO PLAYBACK
+    // =========================================================================
+
+    async function startMicAnalyser() {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const source = audioCtx.createMediaStreamSource(micStream);
+        micAnalyser = audioCtx.createAnalyser();
+        micAnalyser.fftSize = 256;
+        source.connect(micAnalyser);
+      } catch (e) {
+        console.warn('Mic analyser unavailable:', e);
+      }
+    }
+
+    function stopMicAnalyser() {
+      if (micStream) {
+        micStream.getTracks().forEach((track) => track.stop());
+        micStream = null;
+      }
+      micAnalyser = null;
+    }
+
+    function getLiveAudioEnergy() {
+      if (agentState === 'listening' && micAnalyser) {
+        const data = new Uint8Array(micAnalyser.frequencyBinCount);
+        micAnalyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        return Math.min(1, (sum / data.length) / 65);
+      }
+      if (agentState === 'speaking') {
+        const t = performance.now() * 0.006;
+        return 0.35 + Math.sin(t * 2.1) * 0.2 + Math.sin(t * 5.3) * 0.15;
+      }
+      if (agentState === 'thinking') {
+        const t = performance.now() * 0.004;
+        return 0.22 + Math.sin(t * 3.0) * 0.12;
+      }
+      return 0.05;
+    }
+
+    function stopSpeaking() {
+      if (!audioPlayer.paused) {
+        audioPlayer.pause();
+        audioPlayer.currentTime = 0;
+      }
+      if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+      }
+      setAgentState('idle', 'Ready to talk');
+    }
+
+    // =========================================================================
+    // CORE AI PIPELINE: SUPABASE -> OPENROUTER -> FISH AUDIO
+    // =========================================================================
+
+    async function handleUserMessage(rawText) {
+      const userText = rawText.trim();
+      if (!userText || isRequestActive) return;
+
+      const orKey = orKeyInput.value.trim();
+      const fishKey = fishKeyInput.value.trim();
+
+      if (!orKey) {
+        showToast('Please enter your OpenRouter API key in Settings first.', 'warn');
+        openSettings();
+        return;
+      }
+
+      stopSpeaking();
+      isRequestActive = true;
+      sendTextBtn.disabled = true;
+
+      conversation.push({ role: 'user', content: userText });
+      renderTranscript();
+      updateCaption('You', userText);
+      setAgentState('thinking', 'Joshua is thinking...');
+
+      // Persist user message to Supabase (creates conversation row if needed)
+      await persistMessageToSupabase('user', userText);
+
+      const systemPrompt = systemPromptInput.value.trim() ||
+        'You are Joshua, a helpful voice AI assistant. Reply concisely in 1-3 natural spoken sentences without markdown.';
+
+      try {
+        // 1. Fetch AI response from OpenRouter
+        const orResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${orKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': window.location.href,
+            'X-Title': 'Gemini-Style Joshua Voice Agent'
+          },
+          body: JSON.stringify({
+            model: orModelSelect.value,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              ...conversation
+            ]
+          })
+        });
+
+        if (!orResponse.ok) {
+          const errText = await orResponse.text();
+          throw new Error(`OpenRouter error (${orResponse.status}): ${errText}`);
+        }
+
+        const orData = await orResponse.json();
+        const aiText = orData.choices?.[0]?.message?.content?.trim() || "I didn't catch a response.";
+
+        conversation.push({ role: 'assistant', content: aiText });
+        renderTranscript();
+        updateCaption('Joshua', aiText);
+
+        // Persist Joshua's reply to Supabase
+        await persistMessageToSupabase('assistant', aiText);
+
+        // 2. Synthesize Joshua's voice via Fish Audio
+        if (!fishKey) {
+          showToast('Add your Fish Audio API key in Settings to hear Joshua speak.', 'info');
+          setAgentState('idle', 'Replied (text only)');
+          scheduleAutoListen(400);
+          return;
+        }
+
+        setAgentState('thinking', "Generating Joshua's voice...");
+        const ttsEndpoint = corsProxyInput.value.trim() || 'https://api.fish.audio/v1/tts';
+
+        const fishResponse = await fetch(ttsEndpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${fishKey}`,
+            'Content-Type': 'application/json',
+            'model': fishModelSelect.value
+          },
+          body: JSON.stringify({
+            text: aiText,
+            reference_id: voiceIdInput.value.trim() || 'b7204d4e40ef4a548c7c8547b7f73492',
+            format: 'mp3'
+          })
+        });
+
+        if (!fishResponse.ok) {
+          const errText = await fishResponse.text();
+          throw new Error(`Fish Audio error (${fishResponse.status}): ${errText}`);
+        }
+
+        const audioBlob = await fishResponse.blob();
+        currentAudioUrl = URL.createObjectURL(audioBlob);
+        audioPlayer.src = currentAudioUrl;
+
+        setAgentState('speaking', 'Joshua is speaking...');
+        await audioPlayer.play();
+
+      } catch (err) {
+        console.error(err);
+        if (err.message && err.message.includes('Failed to fetch')) {
+          showToast('Network/CORS error: Fish Audio may block direct browser requests. Add a local proxy URL in Settings.', 'error');
+        } else {
+          showToast(err.message || 'An unexpected error occurred.', 'error');
+        }
+        setAgentState('idle', 'Ready to talk');
+        scheduleAutoListen(600);
+      } finally {
+        isRequestActive = false;
+        sendTextBtn.disabled = false;
+      }
+    }
+
+    /**
+     * Automatically resumes listening after Joshua finishes speaking (or on silence)
+     * so the user can reply without pressing the mic button again.
+     */
+    function scheduleAutoListen(delayMs = 300) {
+      if (!handsFreeMode || !isConversationActive) return;
+      setTimeout(() => {
+        if (handsFreeMode && isConversationActive && !isRequestActive && agentState === 'idle') {
+          startListening();
+        }
+      }, delayMs);
+    }
+
+    audioPlayer.addEventListener('ended', () => {
+      if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+      }
+      setAgentState('idle', 'Ready to talk');
+      scheduleAutoListen(300);
+    });
+
+    audioPlayer.addEventListener('error', () => {
+      showToast('Audio playback failed.', 'error');
+      setAgentState('idle', 'Ready to talk');
+      scheduleAutoListen(500);
+    });
+
+    // =========================================================================
+    // SPEECH RECOGNITION (WEB SPEECH API)
+    // =========================================================================
+
+    function initSpeechRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast('Voice input is not supported in this browser. Try Chrome or Edge, or use keyboard mode.', 'warn');
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.lang = 'en-US';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      let finalTranscript = '';
+
+      recognition.onstart = () => {
+        finalTranscript = '';
+        lastRecognitionError = null;
+        setAgentState('listening', 'Listening...');
+        updateCaption('You', 'Listening...');
+        startMicAnalyser();
+      };
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        finalTranscript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const chunk = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += chunk;
+          } else {
+            interim += chunk;
+          }
+        }
+        const display = (finalTranscript || interim).trim();
+        if (display) {
+          updateCaption('You', display);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        lastRecognitionError = event.error;
+        stopMicAnalyser();
+        // Stop auto-retry loop if microphone permission or hardware is blocked
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture') {
+          isConversationActive = false;
+        }
+        if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          showToast(`Microphone error: ${event.error}`, 'error');
+        }
+        if (agentState === 'listening') {
+          setAgentState('idle', 'Ready to talk');
+        }
+      };
+
+      recognition.onend = () => {
+        stopMicAnalyser();
+        if (finalTranscript.trim()) {
+          handleUserMessage(finalTranscript.trim());
+        } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted') {
+          // Automatically re-arm the mic if the browser stopped due to a pause/silence
+          setAgentState('idle', 'Listening...');
+          scheduleAutoListen(250);
+        } else if (agentState === 'listening') {
+          setAgentState('idle', 'Ready to talk');
+        }
+      };
+    }
+
+    function startListening() {
+      if (!recognition) {
+        showToast('Speech recognition is unavailable. Tap the keyboard icon to type.', 'warn');
+        return;
+      }
+      try {
+        recognition.start();
+      } catch (e) {
+        console.warn('Recognition start skipped:', e);
+      }
+    }
+
+    function stopListening(userInitiated = true) {
+      if (userInitiated) {
+        isConversationActive = false;
+        lastRecognitionError = 'aborted';
+      }
+      if (recognition) {
+        try {
+          recognition.stop();
+        } catch (e) {
+          console.warn('Recognition stop skipped:', e);
+        }
+      }
+      stopMicAnalyser();
+      setAgentState('idle', 'Ready to talk');
+    }
+
+    function handlePrimaryAction() {
+      if (agentState === 'speaking') {
+        stopSpeaking();
+        // Interrupt Joshua and immediately listen if hands-free mode is on
+        if (handsFreeMode) {
+          isConversationActive = true;
+          startListening();
+        } else {
+          isConversationActive = false;
+        }
+        return;
+      }
+      if (agentState === 'listening') {
+        stopListening(true);
+        return;
+      }
+      if (agentState === 'thinking') {
+        return;
+      }
+      isConversationActive = true;
+      startListening();
+    }
+
+    // =========================================================================
+    // MODAL, DRAWER & BUTTON EVENT LISTENERS
+    // =========================================================================
+
+    function openSettings() {
+      settingsModal.classList.remove('hidden');
+      settingsModal.classList.add('flex');
+    }
+
+    function closeSettings() {
+      settingsModal.classList.add('hidden');
+      settingsModal.classList.remove('flex');
+    }
+
+    function openTranscript() {
+      transcriptBackdrop.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        transcriptBackdrop.classList.remove('opacity-0');
+        transcriptDrawer.classList.remove('translate-x-full');
+      });
+    }
+
+    function closeTranscript() {
+      transcriptBackdrop.classList.add('opacity-0');
+      transcriptDrawer.classList.add('translate-x-full');
+      setTimeout(() => {
+        transcriptBackdrop.classList.add('hidden');
+      }, 300);
+    }
+
+    micBtn.addEventListener('click', handlePrimaryAction);
+    orbContainer.addEventListener('click', handlePrimaryAction);
+
+    toggleKeyboardBtn.addEventListener('click', () => {
+      const isHidden = textBarWrapper.classList.toggle('hidden');
+      toggleKeyboardBtn.classList.toggle('bg-blue-600/30', !isHidden);
+      toggleKeyboardBtn.classList.toggle('text-blue-300', !isHidden);
+      if (!isHidden) {
+        textInput.focus();
+      }
+    });
+
+    textForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = textInput.value.trim();
+      if (!val) return;
+      textInput.value = '';
+      handleUserMessage(val);
+    });
+
+    function updateHandsFreeUI() {
+      handsFreeBtn.title = `Hands-Free Auto-Listen: ${handsFreeMode ? 'ON' : 'OFF'}`;
+      handsFreeBtn.classList.toggle('bg-emerald-500/25', handsFreeMode);
+      handsFreeBtn.classList.toggle('hover:bg-emerald-500/35', handsFreeMode);
+      handsFreeBtn.classList.toggle('text-emerald-300', handsFreeMode);
+      handsFreeBtn.classList.toggle('ring-1', handsFreeMode);
+      handsFreeBtn.classList.toggle('ring-emerald-400/40', handsFreeMode);
+      handsFreeBtn.classList.toggle('bg-white/5', !handsFreeMode);
+      handsFreeBtn.classList.toggle('text-slate-300', !handsFreeMode);
+    }
+
+    handsFreeBtn.addEventListener('click', () => {
+      handsFreeMode = !handsFreeMode;
+      if (!handsFreeMode) {
+        isConversationActive = false;
+      }
+      updateHandsFreeUI();
+      showToast(`Hands-free auto-listen ${handsFreeMode ? 'enabled' : 'disabled'}`, 'info');
+    });
+
+    openSettingsBtn.addEventListener('click', openSettings);
+    closeSettingsBtn.addEventListener('click', closeSettings);
+    saveSettingsBtn.addEventListener('click', async () => {
+      saveSettings();
+      closeSettings();
+      await initSupabase(true);
+    });
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettings();
+    });
+
+    toggleSqlBtn.addEventListener('click', () => {
+      const hidden = sqlHelperBox.classList.toggle('hidden');
+      toggleSqlBtn.textContent = hidden ? 'Show SQL Setup' : 'Hide SQL Setup';
+    });
+
+    copySqlBtn.addEventListener('click', () => {
+      try {
+        const tempArea = document.createElement('textarea');
+        tempArea.value = sqlSchemaCode.textContent;
+        tempArea.style.position = 'fixed';
+        tempArea.style.opacity = '0';
+        document.body.appendChild(tempArea);
+        tempArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempArea);
+        showToast('SQL schema copied to clipboard!', 'success');
+      } catch (err) {
+        showToast('Could not copy automatically. Please select and copy the SQL text.', 'warn');
+      }
+    });
+
+    // Transcript & Supabase session listeners
+    openTranscriptBtn.addEventListener('click', openTranscript);
+    closeTranscriptBtn.addEventListener('click', closeTranscript);
+    transcriptBackdrop.addEventListener('click', closeTranscript);
+
+    newChatHeaderBtn.addEventListener('click', () => startNewConversation(true));
+    newSessionBtn.addEventListener('click', () => startNewConversation(true));
+
+    clearChatBtn.addEventListener('click', () => {
+      conversation = [];
+      currentConversationId = null;
+      renderTranscript();
+      if (supabaseClient) renderSessionDropdown();
+      updateCaption('', 'Tap the mic to start talking with Joshua');
+      showToast('View cleared', 'info');
+    });
+
+    sessionSelect.addEventListener('change', (e) => {
+      const selectedId = e.target.value;
+      if (!selectedId) {
+        startNewConversation(true);
+      } else {
+        loadConversationFromSupabase(selectedId);
+      }
+    });
+
+    refreshSessionsBtn.addEventListener('click', async () => {
+      const ok = await fetchSupabaseSessions();
+      if (ok) showToast('Synced conversations from Supabase', 'info');
+    });
+
+    deleteSessionBtn.addEventListener('click', deleteCurrentSessionFromSupabase);
+
+    // =========================================================================
+    // RESPONSIVE GEMINI-STYLE GLOWING ORB VISUALIZER
+    // =========================================================================
+
+    function resizeCanvas() {
+      const rect = orbContainer.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const orbPalettesRGB = {
+      idle:      [[56, 189, 248], [129, 140, 248], [168, 85, 247]],
+      listening: [[34, 211, 238], [59, 130, 246],  [99, 102, 241]],
+      thinking:  [[192, 132, 252],[244, 114, 182], [96, 165, 250]],
+      speaking:  [[96, 165, 250], [167, 139, 250], [56, 189, 248]]
+    };
+
+    const currentColors = [
+      [56, 189, 248],
+      [129, 140, 248],
+      [168, 85, 247]
+    ];
+
+    function lerpColors(targetPalette, factor = 0.05) {
+      for (let i = 0; i < 3; i++) {
+        for (let c = 0; c < 3; c++) {
+          currentColors[i][c] += (targetPalette[i][c] - currentColors[i][c]) * factor;
+        }
+      }
+    }
+
+    function rgbaStr(rgb, alpha) {
+      return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${alpha})`;
+    }
+
+    function drawFluidRing(cx, cy, baseR, amp, t, phaseOffset, freqA, freqB, points = 96) {
+      ctx.beginPath();
+      for (let i = 0; i <= points; i++) {
+        const theta = (i / points) * Math.PI * 2;
+        const wave =
+          Math.sin(theta * freqA + t * 2.2 + phaseOffset) * amp +
+          Math.cos(theta * freqB - t * 1.7 + phaseOffset * 1.5) * (amp * 0.65);
+        const r = baseR + wave;
+        const x = cx + Math.cos(theta) * r;
+        const y = cy + Math.sin(theta) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    }
+
+    function drawGeminiSparkle(cx, cy, size, rotation, alpha) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation);
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.quadraticCurveTo(0, 0, size, 0);
+      ctx.quadraticCurveTo(0, 0, 0, size);
+      ctx.quadraticCurveTo(0, 0, -size, 0);
+      ctx.quadraticCurveTo(0, 0, 0, -size);
+      ctx.closePath();
+
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(224, 242, 254, ${alpha * 0.85})`);
+      grad.addColorStop(1, `rgba(165, 180, 252, ${alpha * 0.15})`);
+      ctx.fillStyle = grad;
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+      ctx.shadowBlur = size * 0.6;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawOrbFrame(timestamp) {
+      const width = orbContainer.clientWidth;
+      const height = orbContainer.clientHeight;
+      if (width <= 0 || height <= 0) {
+        requestAnimationFrame(drawOrbFrame);
+        return;
+      }
+
+      ctx.clearRect(0, 0, width, height);
+
+      const cx = width / 2;
+      const cy = height / 2;
+      const baseRadius = Math.min(width, height) * 0.28;
+      const t = timestamp * 0.001;
+
+      const targetEnergy = getLiveAudioEnergy();
+      smoothedLevel += (targetEnergy - smoothedLevel) * 0.14;
+
+      const targetPalette = orbPalettesRGB[agentState] || orbPalettesRGB.idle;
+      lerpColors(targetPalette, 0.06);
+
+      const speed =
+        agentState === 'thinking' ? 2.2 :
+        agentState === 'speaking' ? 1.7 :
+        agentState === 'listening' ? 1.5 : 0.75;
+      const animT = t * speed;
+
+      // 1. Deep outer atmospheric glow
+      const haloRadius = baseRadius * (1.85 + smoothedLevel * 0.45);
+      const haloGrad = ctx.createRadialGradient(cx, cy, baseRadius * 0.15, cx, cy, haloRadius);
+      haloGrad.addColorStop(0, rgbaStr(currentColors[0], 0.34));
+      haloGrad.addColorStop(0.45, rgbaStr(currentColors[1], 0.16));
+      haloGrad.addColorStop(1, 'rgba(9, 12, 18, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 2. Three layered fluid morphing energy membranes
+      const waveAmp = baseRadius * (0.045 + smoothedLevel * 0.14);
+      const layerConfigs = [
+        { rMult: 1.02, phase: 0.0, fA: 3, fB: 5, cIdx: 0, alpha: 0.42 },
+        { rMult: 0.94, phase: 2.1, fA: 4, fB: 3, cIdx: 1, alpha: 0.48 },
+        { rMult: 0.86, phase: 4.2, fA: 2, fB: 4, cIdx: 2, alpha: 0.52 }
+      ];
+
+      layerConfigs.forEach((layer) => {
+        const r = baseRadius * (layer.rMult + smoothedLevel * 0.15);
+        drawFluidRing(cx, cy, r, waveAmp, animT, layer.phase, layer.fA, layer.fB);
+
+        const grad = ctx.createRadialGradient(
+          cx + Math.cos(animT + layer.phase) * baseRadius * 0.25,
+          cy + Math.sin(animT + layer.phase) * baseRadius * 0.25,
+          r * 0.05,
+          cx,
+          cy,
+          r * 1.15
+        );
+        grad.addColorStop(0, rgbaStr(currentColors[layer.cIdx], layer.alpha));
+        grad.addColorStop(0.65, rgbaStr(currentColors[(layer.cIdx + 1) % 3], layer.alpha * 0.55));
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = rgbaStr(currentColors[layer.cIdx], 0.35 + smoothedLevel * 0.35);
+        ctx.stroke();
+      });
+
+      // 3. Subtle orbiting light arcs
+      const arcCount = 2;
+      for (let i = 0; i < arcCount; i++) {
+        const orbitR = baseRadius * (1.16 + i * 0.14 + smoothedLevel * 0.16);
+        const startA = animT * (i === 0 ? 1.1 : -0.85) + i * Math.PI;
+        const arcLen = Math.PI * (0.45 + smoothedLevel * 0.3);
+        ctx.beginPath();
+        ctx.arc(cx, cy, orbitR, startA, startA + arcLen);
+        ctx.strokeStyle = rgbaStr(currentColors[i], 0.28 + smoothedLevel * 0.35);
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // 4. Luminous core sphere
+      const coreR = baseRadius * (0.52 + smoothedLevel * 0.14);
+      const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
+      coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+      coreGrad.addColorStop(0.35, rgbaStr(currentColors[0], 0.65));
+      coreGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 5. Signature central 4-point Gemini sparkle
+      const sparkleSize = baseRadius * (0.28 + smoothedLevel * 0.12 + Math.sin(t * 2.5) * 0.02);
+      const sparkleRot = agentState === 'thinking' ? t * 1.4 : Math.sin(t * 0.8) * 0.12;
+      drawGeminiSparkle(cx, cy, sparkleSize, sparkleRot, 0.95);
+
+      ctx.restore();
+
+      requestAnimationFrame(drawOrbFrame);
+    }
+
+    // --- Boot Application on Window Load ---
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = async function () {
+      loadSettings();
+      updateHandsFreeUI();
+      renderTranscript();
+      initSpeechRecognition();
+      resizeCanvas();
+      requestAnimationFrame(drawOrbFrame);
+      await initSupabase(false);
+    };
+  </script>
+</body>
+</html>
