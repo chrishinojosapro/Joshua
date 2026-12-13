@@ -11,7 +11,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Supabase JS Client v2 CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -301,9 +300,11 @@
         <p class="text-xs text-slate-300">Joshua sends chat text to OpenRouter and its text provider. With Alok on, replies also go to Fish Audio. Providers may retain text. Do not share private information.</p>
         <div class="space-y-4">
           <label class="flex items-center gap-2 text-xs text-slate-300"><input id="voiceEnabled" type="checkbox" checked /> Speak replies with Alok</label>
+          <label class="flex items-center gap-2 text-xs text-slate-300"><input id="memoryEnabled" type="checkbox" /> Use shared Supabase memory</label>
+          <p class="text-xs text-slate-400">This is public shared memory. When this mode is on, Joshua can save preferences about reply style and units for everyone. Memory-mode chats are not added to shared chat history, but text goes to the AI provider. Anyone can add, correct, or remove individual preferences in this mode. Never share private information.</p>
           <!-- System Prompt -->
           <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Agent Personality (System Prompt)</label>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Conversation style (optional)</label>
             <textarea id="systemPromptInput" rows="2" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white focus:outline-none focus:border-blue-500 resize-none">You are Joshua, a warm, witty, and concise voice AI assistant. Speak naturally in 1 to 3 short sentences without markdown, bullet points, or emojis so your responses sound great out loud.</textarea>
           </div>
         </div>
@@ -313,7 +314,7 @@
       <div class="px-6 py-4 border-t border-white/10 flex items-center justify-between bg-[#0d111a]">
         <span class="text-xs text-slate-500">Preferences are saved on this device</span>
         <button id="saveSettingsBtn" class="px-5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-sm font-medium text-white transition shadow-lg shadow-blue-600/20">
-          Save & Connect
+          Save preferences
         </button>
       </div>
     </div>
@@ -379,6 +380,16 @@
     const settingsModal = document.getElementById('settingsModal');
     const settingsBadge = document.getElementById('settingsBadge');
     const systemPromptInput = document.getElementById('systemPromptInput');
+    const memoryEnabled = document.getElementById('memoryEnabled');
+    const memory = {enabled:false};
+    function readMemory() {
+      try {memory.enabled=localStorage.getItem('joshua_shared_memory_mode')==='on';}catch{}
+      memoryEnabled.checked=memory.enabled;
+    }
+    function saveMemory() {
+      memory.enabled=memoryEnabled.checked;
+      try {localStorage.setItem('joshua_shared_memory_mode',memory.enabled?'on':'off');}catch{}
+    }
     const voiceEnabled = document.getElementById('voiceEnabled');
 
     // --- Application State ---
@@ -449,67 +460,23 @@
      * Initializes the Supabase client using the URL and Anon Key from Settings
      * and tests connectivity by fetching recent conversations.
      */
-    async function initSupabase(showFeedback = false) {
-      const url = DEFAULT_SUPABASE_URL;
-      const key = DEFAULT_SUPABASE_KEY;
-
-      if (!url || !key) {
-        supabaseClient = null;
-        currentConversationId = null;
-        setDbBadge(false, 'Local');
-        return;
-      }
-
-      if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-        showToast('Supabase SDK failed to load. Check your internet connection.', 'error');
-        setDbBadge(false, 'Offline');
-        return;
-      }
-
-      try {
-        supabaseClient = window.supabase.createClient(url, key);
-        const ok = await fetchSupabaseSessions();
-        if (ok) {
-          setDbBadge(true, 'Supabase');
-          if (showFeedback) showToast('Connected to Supabase database!', 'success');
-        } else {
-          supabaseClient = null;
-          setDbBadge(false, 'DB Error');
-        }
-      } catch (err) {
-        console.error('Supabase init error:', err);
-        supabaseClient = null;
-        setDbBadge(false, 'DB Error');
-        if (showFeedback) showToast(`Supabase connection failed: ${err.message}`, 'error');
-      }
+    async function callHistory(historyAction, fields={}) {
+      if (memory.enabled) throw new Error('Shared history is paused in Memory mode');
+      const result=await fetch(`${DEFAULT_SUPABASE_URL}/functions/v1/joshua-continuity`,{
+        method:'POST',headers:{apikey:DEFAULT_SUPABASE_KEY,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(15000),
+        body:JSON.stringify({historyAction,...fields})});
+      if(!result.ok)throw new Error('History unavailable');
+      return await result.json();
     }
-
-    /**
-     * Fetches the list of saved conversations from Supabase.
-     */
-    async function fetchSupabaseSessions() {
-      if (!supabaseClient) return false;
-      try {
-        const { data, error } = await supabaseClient
-          .from('conversations')
-          .select('id, title, updated_at')
-          .order('updated_at', { ascending: false })
-          .limit(30);
-
-        if (error) {
-          console.error('Supabase fetch sessions error:', error);
-          showToast(`Supabase table error: ${error.message}. `, 'error');
-          return false;
-        }
-
-        savedSessions = data || [];
-        renderSessionDropdown();
-        return true;
-      } catch (err) {
-        console.error('Supabase network error:', err);
-        showToast('Could not reach Supabase. Check your Project URL.', 'error');
-        return false;
-      }
+    async function initSupabase() {
+      if(memory.enabled){setDbBadge(false,'Memory mode');return;}
+      supabaseClient=true;
+      const ok=await fetchSupabaseSessions();if(!memory.enabled)setDbBadge(ok,ok?'Supabase':'DB Error');
+    }
+    async function fetchSupabaseSessions(){
+      if(memory.enabled || !supabaseClient)return false;
+      try{const {sessions}=await callHistory('list');if(memory.enabled)return false;savedSessions=sessions||[];renderSessionDropdown();return true;}
+      catch {showToast('Could not load shared chats.','warn');return false;}
     }
 
     /**
@@ -541,16 +508,11 @@
      * Loads all messages for a selected conversation ID from Supabase.
      */
     async function loadConversationFromSupabase(conversationId) {
-      if (isRequestActive || !supabaseClient || !conversationId) return;
+      if (memory.enabled || isRequestActive || !supabaseClient || !conversationId) return;
       try {
-        const { data, error } = await supabaseClient
-          .from('messages')
-          .select('role, content')
-          .eq('conversation_id', conversationId)
-          .order('created_at', { ascending: true });
+        const {messages:data}=await callHistory('load',{id:conversationId});
 
-        if (error) throw error;
-
+        if (memory.enabled || isRequestActive) return;
         currentConversationId = conversationId;
         conversation = (data || []).map((m) => ({ role: m.role, content: m.content }));
         renderTranscript();
@@ -573,59 +535,22 @@
      * Ensures a conversation row exists in Supabase, then inserts a message row.
      */
     async function persistMessageToSupabase(role, content) {
-      if (!supabaseClient) return;
+      if (memory.enabled || !supabaseClient) return;
 
       try {
-        // Create a new conversation record if this is the first message
-        if (!currentConversationId) {
-          const title = content.length > 42 ? content.slice(0, 42).trim() + '...' : content;
-          const { data: convData, error: convErr } = await supabaseClient
-            .from('conversations')
-            .insert({ title })
-            .select('id, title, updated_at')
-            .single();
-
-          if (convErr) throw convErr;
-
-          currentConversationId = convData.id;
-          savedSessions.unshift(convData);
-          renderSessionDropdown();
-        } else {
-          // Bump updated_at timestamp on existing conversation
-          await supabaseClient
-            .from('conversations')
-            .update({ updated_at: new Date().toISOString() })
-            .eq('id', currentConversationId);
-        }
-
-        // Insert the message
-        const { error: msgErr } = await supabaseClient
-          .from('messages')
-          .insert({
-            conversation_id: currentConversationId,
-            role,
-            content
-          });
-
-        if (msgErr) throw msgErr;
-      } catch (err) {
-        console.error('Supabase save error:', err);
-        showToast(`Supabase sync warning: ${err.message}`, 'warn');
-      }
+        const result=await callHistory('save',{id:currentConversationId,role,content});
+        if (!memory.enabled) {currentConversationId=result.id;if(role==='assistant')await fetchSupabaseSessions();}
+      } catch {showToast('This message was not saved.','warn');}
     }
 
     /**
      * Deletes the currently selected conversation from Supabase (cascades to messages).
      */
     async function deleteCurrentSessionFromSupabase() {
-      if (isRequestActive || !supabaseClient || !currentConversationId) return;
+      if (memory.enabled || isRequestActive || !supabaseClient || !currentConversationId) return;
       try {
-        const { error } = await supabaseClient
-          .from('conversations')
-          .delete()
-          .eq('id', currentConversationId);
-
-        if (error) throw error;
+        const result=await callHistory('delete',{id:currentConversationId});
+        if(!result.deleted)throw new Error('Chat not deleted');
 
         savedSessions = savedSessions.filter((s) => s.id !== currentConversationId);
         startNewConversation(false);
@@ -838,9 +763,9 @@
         await persistMessageToSupabase('user',userText);
         const messages=conversation.slice(-10).map(m=>({role:m.role,content:m.content.slice(0,950)}));
         messages[messages.length-1].content=userText;
-        const response=await fetch(`${DEFAULT_SUPABASE_URL}/functions/v1/joshua-providers`,{
+        const response=await fetch(`${DEFAULT_SUPABASE_URL}/functions/v1/joshua-continuity`,{
           method:'POST',headers:{apikey:DEFAULT_SUPABASE_KEY,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(45000),
-          body:JSON.stringify({messages,systemPrompt:systemPromptInput.value.slice(0,1000),voice:voiceEnabled.checked})
+          body:JSON.stringify({messages,systemPrompt:systemPromptInput.value.slice(0,1000),voice:voiceEnabled.checked,useMemory:memory.enabled})
         });
         if (!response.ok) throw new Error(response.status===429?'Daily chat limit reached.':'Joshua is temporarily unavailable.');
         const {reply,audio,voiceError}=await response.json();
@@ -1081,9 +1006,12 @@
     openSettingsBtn.addEventListener('click', openSettings);
     closeSettingsBtn.addEventListener('click', closeSettings);
     saveSettingsBtn.addEventListener('click', async () => {
-      saveSettings();
-      closeSettings();
-      await initSupabase(true);
+      if (isRequestActive) { showToast('Wait for the current reply first.','warn'); return; }
+      const changingMode=memory.enabled !== memoryEnabled.checked;
+      if (changingMode && !confirm('Switching memory mode starts a fresh chat. Continue?')) return;
+      if (changingMode) { stopListening(true);startNewConversation(false); }
+      saveSettings();saveMemory();closeSettings();
+      if (changingMode) {supabaseClient=null;savedSessions=[];renderSessionDropdown();await initSupabase(false);}
     });
     settingsModal.addEventListener('click', (e) => {
       if (e.target === settingsModal) closeSettings();
@@ -1311,6 +1239,7 @@
     window.addEventListener('resize', resizeCanvas);
     window.onload = async function () {
       loadSettings();
+      readMemory();
       updateHandsFreeUI();
       renderTranscript();
       initSpeechRecognition();
