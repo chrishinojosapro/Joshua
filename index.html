@@ -305,12 +305,27 @@
           <label class="flex items-center gap-2 text-xs text-slate-300"><input id="memoryEnabled" type="checkbox" /> Use shared Supabase memory</label>
           <p class="text-xs text-slate-400">This is public shared memory. When this mode is on, Joshua can save preferences about reply style and units for everyone. Memory-mode chats are not added to shared chat history, but text goes to the AI provider. Anyone can add, correct, or remove individual preferences in this mode. Never share private information.</p>
           <label class="flex items-center gap-2 text-xs text-slate-300"><input id="personalContinuity" type="checkbox" aria-describedby="personalContinuityHelp" /> Remember me and resume this chat</label>
-          <p id="personalContinuityHelp" class="text-xs text-slate-400">Joshua saves your personal details, one ongoing-topic note, and recent turns in Supabase for this browser only, outside shared chat history. Anyone using this browser profile can resume it, and clearing site data loses access. Recent turns, your preferred name, and a short excerpt of your topic note go to the AI provider when you chat. This mode pauses shared history and shared memory. Start a new chat to clear the saved turns, or turn this off to remove everything saved in this mode.</p>
+          <p id="personalContinuityHelp" class="text-xs text-slate-400">Joshua saves your personal details, one ongoing-topic note, and recent turns in Supabase, outside shared chat history. You can link other devices below. Anyone using a linked browser profile can resume it. Clearing site data unlinks that browser, so keep at least one device linked. Recent turns, your preferred name, and a short excerpt of your topic note go to the AI provider when you chat. This mode pauses shared history and shared memory. Starting a new chat clears the saved turns on all linked devices. Turning this off deletes the saved personal chat on all linked devices.</p>
           <div id="preferredNameRow" class="hidden">
             <label for="preferredName" class="block text-xs font-medium text-slate-300 mb-1.5">What should Joshua call you?</label>
             <input id="preferredName" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090c12] border border-white/10 text-sm text-white" maxlength="60" autocomplete="off" placeholder="Optional preferred name" />
           </div>
           <p id="personalCommands" class="hidden text-xs text-slate-400">Try “My birthday is April 8”, “My favorite color is blue”, or “Remember where we left off: I tried the draft and still need to revise the ending.” You can ask what Joshua remembers, correct it, or ask him to forget it.</p>
+          <div class="rounded-xl border border-white/10 p-3 space-y-2">
+            <h3 class="text-xs font-semibold text-slate-100">Continue on another device</h3>
+            <p id="pairHelp" class="text-xs leading-relaxed text-slate-400">On the device with your saved chat, make a one-time code. On the other device, open this same Settings screen and enter it. Use only your own devices.</p>
+            <button id="pairIssueBtn" type="button" class="hidden rounded-lg border border-white/15 px-3 py-2 text-xs text-blue-200 disabled:opacity-50">Make a linking code</button>
+            <div id="pairCodeBox" class="hidden rounded-lg bg-black/30 p-2 space-y-2">
+              <output id="pairCode" aria-label="One-time linking code" class="block break-words font-mono text-sm text-slate-100"></output>
+              <p class="text-xs text-slate-400">Expires 10 minutes after creation. It works once. Making another code replaces it.</p>
+            </div>
+            <div id="pairClaimBox" class="space-y-2">
+              <label for="pairInput" class="block text-xs text-slate-200">One-time code from your other device</label>
+              <input id="pairInput" type="text" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="pairHelp" placeholder="Enter linking code" class="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 font-mono text-base text-slate-100" />
+              <button id="pairClaimBtn" type="button" class="rounded-lg border border-white/15 px-3 py-2 text-xs text-blue-200 disabled:opacity-50">Link this device</button>
+            </div>
+            <p id="pairStatus" role="status" class="text-xs leading-relaxed text-slate-300"></p>
+          </div>
           <!-- Conversation style -->
           <div>
             <label class="block text-xs font-medium text-slate-300 mb-1.5">Conversation style (optional)</label>
@@ -406,6 +421,87 @@
     }
     personalContinuity.addEventListener('change', refreshPersonalControls);
 
+    const pairIssueBtn = document.getElementById('pairIssueBtn');
+    const pairClaimBtn = document.getElementById('pairClaimBtn');
+    const pairClaimBox = document.getElementById('pairClaimBox');
+    const pairCodeBox = document.getElementById('pairCodeBox');
+    const pairCode = document.getElementById('pairCode');
+    const pairInput = document.getElementById('pairInput');
+    const pairStatus = document.getElementById('pairStatus');
+    const pairAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const bytesToHex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+    const hexToBytes = hex => Uint8Array.from(hex.match(/../g), b => parseInt(b,16));
+    const validChatKey = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key);
+    const pairDigest = async (purpose, code) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`joshua/device-pair/v1/${purpose}/${code}`)));
+    const pairKey = async code => crypto.subtle.importKey('raw', await pairDigest('encrypt', code), 'AES-GCM', false, ['encrypt','decrypt']);
+    let pairCodeTimer;
+    function hidePairCode() {
+      clearTimeout(pairCodeTimer);
+      pairCode.textContent = '';
+      pairCodeBox.classList.add('hidden');
+    }
+    function refreshPairControls() {
+      pairIssueBtn.classList.toggle('hidden', !hasLocalContext());
+      pairClaimBox.classList.toggle('hidden', hasLocalContext());
+    }
+    async function pairRpc(action, body) {
+      const result = await fetch(`${DEFAULT_SUPABASE_URL}/rest/v1/rpc/joshua_device_pair_${action}_v1`, {
+        method:'POST', headers:{apikey:DEFAULT_SUPABASE_KEY,'Content-Type':'application/json'},
+        redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000), body:JSON.stringify(body)
+      });
+      if (!result.ok) throw new Error('Could not reach device linking. Try again.');
+      return result.json();
+    }
+    function setPairBusy(busy) {
+      continuityBusy = busy;
+      pairIssueBtn.disabled = pairClaimBtn.disabled = pairInput.disabled = busy;
+    }
+    pairIssueBtn.addEventListener('click', async () => {
+      if (continuityBusy || isRequestActive) { pairStatus.textContent = 'Wait for the current request first.'; return; }
+      if (!continuityReady || !validChatKey(personal.key)) { pairStatus.textContent = 'Reload to resume your saved chat before linking.'; return; }
+      setPairBusy(true);
+      hidePairCode();
+      pairStatus.textContent = '';
+      try {
+        const sourceKey = personal.key;
+        const code = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => pairAlphabet[b & 31]).join('');
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv}, await pairKey(code), hexToBytes(sourceKey));
+        const created = await pairRpc('issue', {p_token:sourceKey,p_code_hash:bytesToHex(await pairDigest('lookup',code)),p_envelope:bytesToHex(iv)+bytesToHex(new Uint8Array(encrypted))});
+        if (!created.issued) throw new Error('No code was made. Wait a few seconds, then try again.');
+        if (settingsModal.classList.contains('hidden')) return;
+        pairCode.textContent = code.match(/.{4}/g).join('-');
+        pairCodeBox.classList.remove('hidden');
+        pairCodeTimer = setTimeout(hidePairCode, 599000);
+      } catch (err) { pairStatus.textContent = err.message || 'Could not make a linking code.'; }
+      finally { setPairBusy(false); }
+    });
+    pairClaimBtn.addEventListener('click', async () => {
+      if (continuityBusy || isRequestActive) { pairStatus.textContent = 'Wait for the current request first.'; return; }
+      const code = pairInput.value.toUpperCase().replace(/[\s-]/g,'');
+      if (code.length !== 24 || Array.from(code).some(c => !pairAlphabet.includes(c))) {
+        pairStatus.textContent = 'Enter the full code from your other device.'; return;
+      }
+      if (conversation.length) { pairStatus.textContent = 'This window already has a chat open. Use a fresh browser profile to keep it and link separately.'; return; }
+      setPairBusy(true);
+      pairStatus.textContent = '';
+      try {
+        if (hasLocalContext() || validChatKey(localStorage.getItem(browserKeySlot))) throw new Error('This browser already has a saved chat. Nothing was replaced.');
+        const {envelope} = await pairRpc('claim',{p_code_hash:bytesToHex(await pairDigest('lookup',code))});
+        if (typeof envelope !== 'string' || !/^[0-9a-f]{120}$/.test(envelope)) throw new Error('That code is invalid, expired or already used. Make a new one.');
+        const data = hexToBytes(envelope);
+        const clear = await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},await pairKey(code),data.slice(12));
+        const linkedKey = bytesToHex(new Uint8Array(clear));
+        if (!validChatKey(linkedKey)) throw new Error('Could not open the linked chat. Make a new code.');
+        if (validChatKey(localStorage.getItem(browserKeySlot))) throw new Error('This browser now has a saved chat. Nothing was replaced.');
+        localStorage.setItem(browserKeySlot,linkedKey);
+        pairInput.value = '';
+        window.location.reload();
+      } catch (err) { pairStatus.textContent = err.message || 'Could not link this device. Make a new code.'; }
+      finally { setPairBusy(false); }
+    });
+    pairInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pairClaimBtn.click(); } });
+
     async function browserContinuity(action, state = null) {
       const response = await fetch(`${DEFAULT_SUPABASE_URL}/rest/v1/rpc/joshua_browser_continuity`, {
         method:'POST', headers:{apikey:DEFAULT_SUPABASE_KEY,'Content-Type':'application/json'},
@@ -414,7 +510,7 @@
       });
       if (!response.ok) throw new Error('Supabase could not save or load this chat.');
       const data = await response.json();
-      if (data.conflict) throw new Error('This chat changed in another tab. Reload before continuing.');
+      if (data.conflict) throw new Error('This chat changed on another device or tab. Reload before continuing.');
       personal.revision = data.revision;
       personal.lastTurnAt = data.last_turn_at || null;
       return data.state;
@@ -439,6 +535,25 @@
         } catch (err) { showToast(err.message + ' Reload to try again.', 'warn'); }
       }
     }
+    async function refreshLinkedChat() {
+      const oldRevision = personal.revision;
+      const saved = await browserContinuity('load');
+      if (!saved || !Array.isArray(saved.messages)) throw new Error('This linked chat is no longer available.');
+      if (personal.revision !== oldRevision) {
+        const {messages,...profile} = saved;
+        personal.profile = profile;
+        conversation = messages;
+        renderTranscript();
+        modeCaption();
+      }
+    }
+    window.addEventListener('focus', async () => {
+      if (!hasLocalContext() || !continuityReady || continuityBusy || isRequestActive || !settingsModal.classList.contains('hidden')) return;
+      continuityBusy = true;
+      try { await refreshLinkedChat(); }
+      catch (err) { showToast(err.message,'warn'); }
+      finally { continuityBusy = false; }
+    });
     function timeSince(timestamp) {
       const minutes = Math.floor((Date.now() - Date.parse(timestamp)) / 60000);
       if (!timestamp || !Number.isFinite(minutes) || minutes < 0) return '';
@@ -686,7 +801,7 @@
     async function resetActiveChat(notify = true) {
       if (continuityBusy || isRequestActive) return;
       if (hasLocalContext()) {
-        if (!continuityReady) return;
+        if (!continuityReady || !window.confirm("Clear the saved turns on all linked devices? Your saved personal details will stay.")) return;
         continuityBusy = true;
         try { await savePersonal(personal.profile,[]); }
         catch (err) { showToast(err.message,'warn'); return; }
@@ -891,6 +1006,7 @@
       setAgentState('thinking','Joshua is thinking...');
       let recordTurn = false;
       try {
+        if (hasLocalContext()) await refreshLinkedChat();
         const command = hasLocalContext() && personalCommand(userText);
         if (command) {
           const commandResponse=await fetch(`${DEFAULT_SUPABASE_URL}/functions/v1/joshua-continuity`,{
@@ -1111,6 +1227,8 @@
     // =========================================================================
 
     function openSettings() {
+      pairStatus.textContent = "";
+      refreshPairControls();
       personalContinuity.checked = hasLocalContext();
       preferredNameInput.value = personal.profile.name;
       refreshPersonalControls();
@@ -1119,6 +1237,8 @@
     }
 
     function closeSettings() {
+      hidePairCode();
+      pairInput.value = "";
       settingsModal.classList.add('hidden');
       settingsModal.classList.remove('flex');
     }
@@ -1203,6 +1323,7 @@
             personal.key = null;personal.revision = 0;throw err;
           }
         } else if (wasPersonal && !wantPersonal) {
+          if (!window.confirm("Delete the saved personal chat and details from all linked devices?")) return;
           await browserContinuity('remove');
           try { localStorage.removeItem(browserKeySlot); } catch {}
           personal.key=null;personal.profile=blankProfile();continuityReady=false;
