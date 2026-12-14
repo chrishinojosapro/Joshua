@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BxzzYvReQp8DZB0g7fhUFosTKb1v+YW83KGXEAfHSHY=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-5v8Qrjf1dKpzAjUem+cAd6Kxun//QDsqa+wkvP3rvTs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Bss2+g2Pyh/dgwGIeyxaLMLgbe5X+1txFUK7AZ5DbGM=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-5v8Qrjf1dKpzAjUem+cAd6Kxun//QDsqa+wkvP3rvTs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -209,12 +209,6 @@
   let currentAudioUrl = null;
   let recognition = null;
   let isRequestActive = false;
-  let replyStream = null; // AbortController for the reply being streamed
-  let streamFinished = true;
-  const audioQueue = []; // sentences of Alok's voice waiting to play
-  let lastWarm = 0;
-  let announcePending = false; // his agent replied: Joshua speaks up once you're not mid-sentence
-  let userIsTalking = false;
 
   let audioCtx = null;
   let micAnalyser = null;
@@ -246,24 +240,15 @@
   // ---------------------------------------------------------------------------
   // Server calls
   // ---------------------------------------------------------------------------
-  function api(body, timeoutMs = 15000, signal = null, mode = '') {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const combined = signal && AbortSignal.any ? AbortSignal.any([timeout, signal]) : (signal || timeout);
-    return window.joshuaOwnerFetch(mode ? `${ENDPOINT}?mode=${mode}` : ENDPOINT, {
+  function api(body, timeoutMs = 15000) {
+    return window.joshuaOwnerFetch(ENDPOINT, {
       method: 'POST',
       headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
       redirect: 'error',
       cache: 'no-store',
-      signal: combined,
+      signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify(body)
     });
-  }
-
-  // Get Joshua's memories and recent conversation loaded while you're still talking.
-  function warmUp() {
-    if (Date.now() - lastWarm < 10000) return;
-    lastWarm = Date.now();
-    api({}, 8000, null, 'warm').catch(() => {});
   }
 
   async function historyCall(historyAction, fields = {}) {
@@ -464,11 +449,6 @@
   }
 
   function stopSpeaking() {
-    audioQueue.length = 0;
-    if (replyStream) {
-      replyStream.abort();
-      replyStream = null;
-    }
     if (!audioPlayer.paused) {
       audioPlayer.pause();
       audioPlayer.currentTime = 0;
@@ -478,41 +458,6 @@
       currentAudioUrl = null;
     }
     setAgentState('idle', 'Ready to talk');
-  }
-
-  function toAudioUrl(base64Audio) {
-    const bytes = Uint8Array.from(atob(base64Audio), (c) => c.charCodeAt(0));
-    return URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-  }
-
-  function finishSpeakingIfDone() {
-    if (streamFinished && !audioQueue.length && audioPlayer.paused) {
-      setAgentState('idle', 'Ready to talk');
-      if (announcePending && !isRequestActive) {
-        setTimeout(announceAgentReply, 600);
-        return;
-      }
-      scheduleAutoListen(250);
-    }
-  }
-
-  // Plays the next queued sentence; Joshua starts talking as soon as the first one arrives.
-  function playNext() {
-    if (!audioPlayer.paused && !audioPlayer.ended) return;
-    const next = audioQueue.shift();
-    if (!next) {
-      finishSpeakingIfDone();
-      return;
-    }
-    if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
-    currentAudioUrl = toAudioUrl(next);
-    audioPlayer.src = currentAudioUrl;
-    setAgentState('speaking', 'Joshua is speaking...');
-    audioPlayer.play().catch(() => {
-      audioQueue.length = 0;
-      showToast('Your browser blocked audio. Tap the mic once, then try again.', 'warn');
-      setAgentState('idle', 'Ready to talk');
-    });
   }
 
   async function playReply(base64Audio) {
@@ -528,17 +473,12 @@
       URL.revokeObjectURL(currentAudioUrl);
       currentAudioUrl = null;
     }
-    if (audioQueue.length) playNext();
-    else if (streamFinished) {
-      setAgentState('idle', 'Ready to talk');
-      scheduleAutoListen(250);
-    }
-    // otherwise the next sentence is still on its way; stay in "speaking"
+    setAgentState('idle', 'Ready to talk');
+    scheduleAutoListen(300);
   });
 
   audioPlayer.addEventListener('error', () => {
     if (!currentAudioUrl) return;
-    audioQueue.length = 0;
     showToast('Audio playback failed.', 'error');
     setAgentState('idle', 'Ready to talk');
     scheduleAutoListen(500);
@@ -552,6 +492,11 @@
     if (!userText || isRequestActive) return;
     if (userText.length > 2000) {
       showToast('Keep messages under 2,000 characters.', 'warn');
+      return;
+    }
+    const handoff = /^(?:tell|ask) silas\s*[:,]\s*(.+)$/is.exec(userText);
+    if (handoff && window.joshuaCorrespondenceEnabled?.() && window.joshuaPrepareCorrespondence?.(handoff[1])) {
+      openTranscript();
       return;
     }
 
@@ -568,12 +513,8 @@
       const savedUser = saveMessage('user', userText);
 
       // Joshua's server keeps the real context (time, memories, the ongoing thread).
-      const controller = new AbortController();
-      replyStream = controller;
-      const response = await api(
-        { messages: [{ role: 'user', content: userText }], systemPrompt: '', voice: true, stream: true },
-        90000, controller.signal
-      );
+      const response = await api({ messages: [{ role: 'user', content: userText }], systemPrompt: '', voice: true }, 45000);
+      await savedUser;
       if (!response.ok) {
         const detail = await response.json().catch(() => ({}));
         if (detail.code === 'text_provider_limit') throw new Error('Joshua\'s text provider is busy. Try again in a moment.');
@@ -582,14 +523,6 @@
         }
         throw new Error(detail.error || 'Joshua is temporarily unavailable.');
       }
-      if ((response.headers.get('content-type') || '').includes('ndjson')) {
-        await readReplyStream(response, controller);
-        await savedUser;
-        return;
-      }
-
-      // Older server without streaming: whole reply at once
-      await savedUser;
       const { reply, audio, voiceError } = await response.json();
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('Joshua did not return a reply.');
 
@@ -608,7 +541,6 @@
       }
       await playReply(audio);
     } catch (error) {
-      if (error?.name === 'AbortError' && !replyStream) return; // you interrupted him
       showToast(error.message || 'Joshua could not reply.', 'error');
       setAgentState('idle', 'Ready to talk');
       scheduleAutoListen(600);
@@ -616,133 +548,6 @@
       isRequestActive = false;
       sendTextBtn.disabled = false;
     }
-  }
-
-  function keepReply(text) {
-    if (!text) return;
-    localEdits++;
-    conversation.push({ role: 'assistant', content: text });
-    renderTranscript();
-    writeCache();
-    void saveMessage('assistant', text);
-  }
-
-  // Reads Joshua's reply sentence by sentence: caption updates and voice start immediately.
-  async function readReplyStream(response, controller) {
-    streamFinished = false;
-    let replyText = '';
-    let heardVoice = false;
-    let failure = null;
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += value;
-        let nl;
-        while ((nl = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, nl).trim();
-          buffer = buffer.slice(nl + 1);
-          if (!line) continue;
-          let event;
-          try { event = JSON.parse(line); } catch { continue; }
-          if (event.t === 'text') {
-            replyText = replyText ? `${replyText} ${event.text}` : event.text;
-            updateCaption('Joshua', replyText);
-          } else if (event.t === 'audio') {
-            heardVoice = true;
-            audioQueue.push(event.audio);
-            playNext();
-          } else if (event.t === 'voice_error') {
-            showToast(event.message || 'Alok\'s voice is unavailable, so Joshua replied in text.', 'warn');
-          } else if (event.t === 'done') {
-            replyText = event.reply || replyText;
-          } else if (event.t === 'error') {
-            failure = event.error || 'Joshua could not reply.';
-          }
-        }
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) failure = failure || 'Joshua lost the connection. Try again.';
-    } finally {
-      streamFinished = true;
-      if (replyStream === controller) replyStream = null;
-    }
-    keepReply(replyText.trim());
-    if (controller.signal.aborted) return; // interrupted: keep what he said so far
-    if (failure && !replyText) throw new Error(failure);
-    if (failure) showToast(failure, 'warn');
-    if (!heardVoice) {
-      setAgentState('idle', replyText ? 'Replied (text only)' : 'Ready to talk');
-      scheduleAutoListen(400);
-    } else {
-      finishSpeakingIfDone();
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // His agent: when it replies (column G of the Sheet), Joshua tells you on his own
-  // ---------------------------------------------------------------------------
-  let agentWaiting = false;
-
-  async function announceAgentReply() {
-    announcePending = false;
-    if (isRequestActive || agentState !== 'idle') {
-      announcePending = true; // try again at the next check
-      return;
-    }
-    isRequestActive = true;
-    sendTextBtn.disabled = true;
-    setAgentState('thinking', 'Your agent replied...');
-    try {
-      const controller = new AbortController();
-      replyStream = controller;
-      const response = await api({ announce: true, voice: true, stream: true }, 90000, controller.signal);
-      if (!response.ok) {
-        replyStream = null;
-        setAgentState('idle', 'Ready to talk');
-        scheduleAutoListen(300);
-        return;
-      }
-      await readReplyStream(response, controller);
-    } catch (error) {
-      if (!(error?.name === 'AbortError' && !replyStream)) {
-        setAgentState('idle', 'Ready to talk');
-        scheduleAutoListen(300);
-      }
-    } finally {
-      isRequestActive = false;
-      sendTextBtn.disabled = false;
-    }
-  }
-
-  async function checkAgentInbox() {
-    // keeps checking even when you've switched to another tab or app, so he can speak up when Silas is done
-    if (!window.joshuaOwnerFetch) return;
-    try {
-      const res = await api({}, 25000, null, 'agent-inbox');
-      if (!res.ok) return;
-      const { announce, waiting } = await res.json();
-      agentWaiting = waiting > 0 || announce > 0;
-      if (!announce) return;
-      if (agentState === 'listening' && !userIsTalking && recognition) {
-        // listening but you haven't said anything: pause the mic, let him speak, then listen again
-        announcePending = true;
-        try { recognition.abort(); } catch { announceAgentReply(); }
-      } else if (agentState === 'idle' && !isRequestActive) {
-        announceAgentReply();
-      } else {
-        announcePending = true;
-      }
-    } catch { /* offline: try later */ }
-  }
-
-  function scheduleInboxCheck() {
-    setTimeout(async () => {
-      await checkAgentInbox();
-      scheduleInboxCheck();
-    }, agentWaiting ? 20000 : 60000);
   }
 
   function scheduleAutoListen(delayMs = 300) {
@@ -766,13 +571,9 @@
     recognition.interimResults = true;
     recognition.continuous = true;
 
-    // How long a pause ends your turn: short once the browser has finalized your words,
-    // a little longer while it's still unsure (mid-word).
-    const PAUSE_AFTER_FINAL_MS = 700;
-    const PAUSE_MID_PHRASE_MS = 1300;
+    const END_OF_TURN_SILENCE_MS = 2000;
     let finalTranscript = '';
     let lastHeardText = '';
-    let lastHadInterim = false;
 
     const clearEndOfTurnTimer = () => {
       if (endOfTurnTimer) {
@@ -780,12 +581,12 @@
         endOfTurnTimer = null;
       }
     };
-    const armEndOfTurnTimer = (ms) => {
+    const armEndOfTurnTimer = () => {
       clearEndOfTurnTimer();
       endOfTurnTimer = setTimeout(() => {
         endOfTurnTimer = null;
         try { recognition.stop(); } catch { /* already stopped */ }
-      }, ms);
+      }, END_OF_TURN_SILENCE_MS);
     };
 
     recognition.onstart = () => {
@@ -793,12 +594,9 @@
       lastHeardText = '';
       clearEndOfTurnTimer();
       lastRecognitionError = null;
-      lastHadInterim = false;
-      userIsTalking = false;
       setAgentState('listening', 'Listening...');
       updateCaption('You', 'Listening...');
       startMicAnalyser();
-      warmUp();
     };
 
     recognition.onresult = (event) => {
@@ -811,13 +609,10 @@
       }
       const display = (finalTranscript + (needsGap(finalTranscript, interim) ? ' ' : '') + interim).trim();
       if (display) {
-        userIsTalking = true;
         updateCaption('You', display);
-        const hasInterim = Boolean(interim.trim());
-        if (display !== lastHeardText || hasInterim !== lastHadInterim) {
+        if (display !== lastHeardText) {
           lastHeardText = display;
-          lastHadInterim = hasInterim;
-          armEndOfTurnTimer(hasInterim ? PAUSE_MID_PHRASE_MS : PAUSE_AFTER_FINAL_MS);
+          armEndOfTurnTimer();
         }
       }
     };
@@ -835,12 +630,9 @@
       clearEndOfTurnTimer();
       stopMicAnalyser();
       const heard = finalTranscript.trim();
-      userIsTalking = false;
       if (heard) {
         if (isRequestActive) showToast('Joshua was still answering, so that was not sent. Say it again.', 'warn');
         handleUserMessage(heard);
-      } else if (announcePending) {
-        announceAgentReply();
       } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted') {
         setAgentState('idle', 'Listening...');
         scheduleAutoListen(250);
@@ -929,8 +721,6 @@
     toggleKeyboardBtn.classList.toggle('text-blue-300', !isHidden);
     if (!isHidden) textInput.focus();
   });
-
-  textInput.addEventListener('input', warmUp);
 
   textForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1114,11 +904,6 @@
     resizeCanvas();
     requestAnimationFrame(drawOrbFrame);
     await syncThread(false);
-    setTimeout(checkAgentInbox, 4000);
-    scheduleInboxCheck();
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkAgentInbox();
-    });
   };
 })();</script>
 <script>(()=>{function V(i,e){var t={};for(var r in i)Object.prototype.hasOwnProperty.call(i,r)&&e.indexOf(r)<0&&(t[r]=i[r]);if(i!=null&&typeof Object.getOwnPropertySymbols=="function")for(var s=0,r=Object.getOwnPropertySymbols(i);s<r.length;s++)e.indexOf(r[s])<0&&Object.prototype.propertyIsEnumerable.call(i,r[s])&&(t[r[s]]=i[r[s]]);return t}var pe="2.120.0";var $=30*1e3,re=3,ye=re*$,et=2*$,tt="http://localhost:9999",rt="supabase.auth.token";var st={"X-Client-Info":`gotrue-js/${pe}`};var oe="X-Supabase-Api-Version",je={"2024-01-01":{timestamp:Date.parse("2024-01-01T00:00:00.0Z"),name:"2024-01-01"}},it=/^([a-z0-9_-]{4})*($|[a-z0-9_-]{3}$|[a-z0-9_-]{2}$)$/i,q="sb_flow_id",nt=5,ot=600*1e3;var W=class extends Error{constructor(e,t,r){super(e),this.__isAuthError=!0,this.name="AuthError",this.status=t,this.code=r}toJSON(){return{name:this.name,message:this.message,status:this.status,code:this.code}}};function h(i){return typeof i=="object"&&i!==null&&"__isAuthError"in i}var ge=class extends W{constructor(e,t,r){super(e,t,r),this.name="AuthApiError",this.status=t,this.code=r}};function Ue(i){return h(i)&&i.name==="AuthApiError"}var x=class extends W{constructor(e,t){super(e),this.name="AuthUnknownError",this.originalError=t}},j=class extends W{constructor(e,t,r,s){super(e,r,s),this.name=t,this.status=r}},k=class extends j{constructor(){super("Auth session missing!","AuthSessionMissingError",400,void 0)}};function ce(i){return h(i)&&i.name==="AuthSessionMissingError"}var K=class extends j{constructor(){super("Auth session or user missing","AuthInvalidTokenResponseError",500,void 0)}},z=class extends j{constructor(e){super(e,"AuthInvalidCredentialsError",400,void 0)}},J=class extends j{constructor(e,t=null){super(e,"AuthImplicitGrantRedirectError",500,void 0),this.details=null,this.details=t}toJSON(){return Object.assign(Object.assign({},super.toJSON()),{details:this.details})}};function at(i){return h(i)&&i.name==="AuthImplicitGrantRedirectError"}var ae=class extends j{constructor(e,t=null){super(e,"AuthPKCEGrantCodeExchangeError",500,void 0),this.details=null,this.details=t}toJSON(){return Object.assign(Object.assign({},super.toJSON()),{details:this.details})}},ve=class extends j{constructor(){super("PKCE code verifier not found in storage. This can happen if the auth flow was initiated in a different browser or device, or if the storage was cleared. For SSR frameworks (Next.js, SvelteKit, etc.), use @supabase/ssr on both the server and client to store the code verifier in cookies.","AuthPKCECodeVerifierMissingError",400,"pkce_code_verifier_not_found")}};var H=class extends j{constructor(e,t){super(e,"AuthRetryableFetchError",t,void 0)}};function se(i){return h(i)&&i.name==="AuthRetryableFetchError"}var le=class extends j{constructor(e="Refresh result discarded: session state changed mid-flight (e.g., concurrent signOut)"){super(e,"AuthRefreshDiscardedError",409,void 0)}};function $e(i){return h(i)&&i.name==="AuthRefreshDiscardedError"}var ue=class extends j{constructor(e,t,r){super(e,"AuthWeakPasswordError",t,"weak_password"),this.reasons=r}toJSON(){return Object.assign(Object.assign({},super.toJSON()),{reasons:this.reasons})}};var G=class extends j{constructor(e){super(e,"AuthInvalidJwtError",400,"invalid_jwt")}};var be="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".split(""),lt=` 	
