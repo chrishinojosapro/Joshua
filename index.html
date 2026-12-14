@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+3pMPwlLQfSyNaO9pvJHIcjU6UVZopmS/SU5NvreV3g=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4n/D3rbFLqL7bBX1fBvj0aM4u81Zfiq+P7yHwrZq1KE=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -278,6 +278,9 @@
   let lastWarm = 0;
   let announcePending = false; // his agent replied: Joshua speaks up once you're not mid-sentence
   let userIsTalking = false;
+  let recognitionRunning = false; // the mic is really on (not just showing "Listening")
+  let listenStartedAt = 0;
+  let quietSince = Date.now(); // when Joshua last finished talking or thinking
 
   let audioCtx = null;
   let micAnalyser = null;
@@ -405,6 +408,7 @@
   const ALL_GRADIENT_CLASSES = [...new Set(Object.values(MIC_GRADIENTS).flat())];
 
   function setAgentState(newState, statusMsg) {
+    if ((agentState === 'speaking' || agentState === 'thinking') && newState !== agentState) quietSince = Date.now();
     agentState = newState;
     document.body.dataset.state = newState;
     ambientGlow.className = `fixed inset-0 pointer-events-none z-0 glow-${newState}`;
@@ -744,6 +748,7 @@
   // Talking to Joshua
   // ---------------------------------------------------------------------------
   async function handleUserMessage(rawText) {
+    cancelLook();
     const userText = rawText.trim();
     if (!userText || isRequestActive) return;
     if (userText.length > 2000) {
@@ -1152,10 +1157,14 @@
     return diff;
   }
 
+  // He only glances on his own when the conversation has clearly gone quiet:
+  // never right after he talked, and never while you might be about to answer.
   function canLook() {
     const now = Date.now();
-    return cam.stream && !document.hidden && !isRequestActive && !userIsTalking && !announcePending && !lookPending &&
-      (agentState === 'idle' || agentState === 'listening') && now - cam.lastLook > 25000 && now - cam.lastActivity > 5000;
+    if (!cam.stream || document.hidden || isRequestActive || userIsTalking || announcePending || lookPending) return false;
+    if (now - cam.lastLook < 30000 || now - cam.lastActivity < 15000 || now - quietSince < 20000) return false;
+    if (agentState === 'idle') return true;
+    return agentState === 'listening' && recognitionRunning && now - listenStartedAt > 15000;
   }
 
   function videoTick() {
@@ -1179,34 +1188,64 @@
     }
   }
 
+  let lookInFlight = false; // a glance is loading (nothing said yet)
+  let lookToken = 0; // bumps when you talk over a glance, so the glance lets go
+  function backToListening(delay = 200) {
+    if (agentState !== 'speaking' && agentState !== 'thinking') setAgentState('idle', 'Ready to talk');
+    scheduleAutoListen(delay);
+  }
+
   async function lookNow() {
     lookPending = false;
-    if (isRequestActive || !cam.stream) return;
-    const frames = videoFrames();
-    if (!frames.length) return;
+    const frames = !isRequestActive && cam.stream ? videoFrames() : [];
+    if (!frames.length) {
+      backToListening(); // the mic was stopped for this: always turn it back on
+      return;
+    }
+    const token = ++lookToken;
+    const mine = () => token === lookToken;
     isRequestActive = true;
+    lookInFlight = true;
     sendTextBtn.disabled = true;
+    const controller = new AbortController();
+    replyStream = controller;
     try {
-      const controller = new AbortController();
-      replyStream = controller;
-      const response = await api({ frames, voice: true }, 60000, controller.signal, 'look');
+      const response = await api({ frames, voice: true }, 45000, controller.signal, 'look');
+      if (!mine()) return; // you started talking; your message took over
+      lookInFlight = false;
       if (!response.ok) {
         replyStream = null;
-        if (agentState !== 'listening') setAgentState('idle', 'Ready to talk');
-        scheduleAutoListen(200);
+        isRequestActive = false;
+        backToListening();
         return;
       }
       setAgentState('thinking', 'Joshua noticed something...');
       await readReplyStream(response, controller);
     } catch (error) {
-      if (!(error?.name === 'AbortError' && !replyStream)) {
-        setAgentState('idle', 'Ready to talk');
-        scheduleAutoListen(300);
+      if (mine() && !(error?.name === 'AbortError' && !replyStream)) {
+        isRequestActive = false;
+        backToListening(300);
       }
     } finally {
-      isRequestActive = false;
-      sendTextBtn.disabled = false;
+      if (mine()) {
+        lookInFlight = false;
+        isRequestActive = false;
+        sendTextBtn.disabled = false;
+      }
     }
+  }
+
+  // you spoke while he was only glancing: drop the glance, your words go through
+  function cancelLook() {
+    if (!lookInFlight) return;
+    lookToken++;
+    lookInFlight = false;
+    if (replyStream) {
+      replyStream.abort();
+      replyStream = null;
+    }
+    isRequestActive = false;
+    sendTextBtn.disabled = false;
   }
 
   async function openCamera() {
@@ -1322,6 +1361,8 @@
     };
 
     recognition.onstart = () => {
+      recognitionRunning = true;
+      listenStartedAt = Date.now();
       finalTranscript = '';
       lastHeardText = '';
       clearEndOfTurnTimer();
@@ -1330,7 +1371,7 @@
       userIsTalking = false;
       setAgentState('listening', 'Listening...');
       updateCaption('You', 'Listening...');
-      startMicAnalyser();
+      if (!cam.stream) startMicAnalyser(); // on video, iPhones can't share the mic with a second feed
       warmUp();
     };
 
@@ -1366,11 +1407,13 @@
     };
 
     recognition.onend = () => {
+      recognitionRunning = false;
       clearEndOfTurnTimer();
       stopMicAnalyser();
       const heard = finalTranscript.trim();
       userIsTalking = false;
       if (heard) {
+        cancelLook(); // if he was only glancing at the camera, what you said comes first
         if (isRequestActive) showToast('Joshua was still answering, so that was not sent. Say it again.', 'warn');
         handleUserMessage(heard);
       } else if (announcePending) {
@@ -1640,6 +1683,36 @@
   // ---------------------------------------------------------------------------
   // Start (called by the sign-in script once the owner is verified)
   // ---------------------------------------------------------------------------
+  // Safety net: if the screen says "Listening" but the mic isn't actually on (iPhones sometimes
+  // silently refuse to restart it), try again twice, then honestly ask for a tap.
+  let listenMismatchSince = 0;
+  let listenRetries = 0;
+  setInterval(() => {
+    const saysListening = agentState === 'listening' || statusText.textContent.startsWith('Listening') || liveCaption.textContent === 'Listening...';
+    const shouldListen = handsFreeMode && isConversationActive && agentState === 'idle'; // hands-free: the mic should come back on
+    const broken = (saysListening || shouldListen) && !recognitionRunning && !isRequestActive && !lookPending && !announcePending &&
+      agentState !== 'speaking' && agentState !== 'thinking' && audioQueue.length === 0;
+    if (!broken) {
+      listenMismatchSince = 0;
+      if (recognitionRunning) listenRetries = 0;
+      return;
+    }
+    if (!listenMismatchSince) listenMismatchSince = Date.now();
+    else if (Date.now() - listenMismatchSince > 3000) {
+      listenMismatchSince = 0;
+      if (listenRetries < 2 && handsFreeMode && isConversationActive) {
+        listenRetries++;
+        setAgentState('idle', 'Ready to talk');
+        scheduleAutoListen(100);
+      } else {
+        listenRetries = 0;
+        isConversationActive = false;
+        setAgentState('idle', 'Tap the mic to talk');
+        updateCaption('', 'Tap the mic to talk');
+      }
+    }
+  }, 1000);
+
   window.addEventListener('resize', resizeCanvas);
   window.startJoshua = async function () {
     readCache();
