@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Bss2+g2Pyh/dgwGIeyxaLMLgbe5X+1txFUK7AZ5DbGM=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-5v8Qrjf1dKpzAjUem+cAd6Kxun//QDsqa+wkvP3rvTs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-pqHMWU0cXp5DiyPewxYxiY/ekxPzkdVtZqiU1XD8wOw=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-5v8Qrjf1dKpzAjUem+cAd6Kxun//QDsqa+wkvP3rvTs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -411,6 +411,9 @@
       if (!navigator.mediaDevices?.getUserMedia) return;
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') await audioCtx.resume();
+      // Reuse one open mic for the whole conversation. Opening a new one each turn,
+      // right as speech recognition starts, makes many phones drop the first word.
+      if (micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live')) return;
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const source = audioCtx.createMediaStreamSource(micStream);
       micAnalyser = audioCtx.createAnalyser();
@@ -553,7 +556,7 @@
   function scheduleAutoListen(delayMs = 300) {
     if (!handsFreeMode || !isConversationActive) return;
     setTimeout(() => {
-      if (handsFreeMode && isConversationActive && !isRequestActive && agentState === 'idle') startListening();
+      if (handsFreeMode && isConversationActive && !isRequestActive && agentState === 'idle') startMicAnalyser().finally(startListening);
     }, delayMs);
   }
 
@@ -596,7 +599,6 @@
       lastRecognitionError = null;
       setAgentState('listening', 'Listening...');
       updateCaption('You', 'Listening...');
-      startMicAnalyser();
     };
 
     recognition.onresult = (event) => {
@@ -620,15 +622,16 @@
     recognition.onerror = (event) => {
       clearEndOfTurnTimer();
       lastRecognitionError = event.error;
-      stopMicAnalyser();
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) isConversationActive = false;
+      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+        isConversationActive = false;
+        stopMicAnalyser();
+      }
       if (event.error !== 'no-speech' && event.error !== 'aborted') showToast(`Microphone error: ${event.error}`, 'error');
       if (agentState === 'listening') setAgentState('idle', 'Ready to talk');
     };
 
     recognition.onend = () => {
       clearEndOfTurnTimer();
-      stopMicAnalyser();
       const heard = finalTranscript.trim();
       if (heard) {
         if (isRequestActive) showToast('Joshua was still answering, so that was not sent. Say it again.', 'warn');
@@ -662,7 +665,7 @@
     if (recognition) {
       try { recognition.stop(); } catch { /* already stopped */ }
     }
-    stopMicAnalyser();
+    if (userInitiated) stopMicAnalyser();
     setAgentState('idle', 'Ready to talk');
   }
 
@@ -683,7 +686,8 @@
     }
     if (agentState === 'thinking') return;
     isConversationActive = true;
-    startListening();
+    // Open the mic first, then start recognition, so the two never fight over it.
+    startMicAnalyser().finally(startListening);
   }
 
   // ---------------------------------------------------------------------------
@@ -750,6 +754,10 @@
   };
   window.addEventListener('focus', resync);
   document.addEventListener('visibilitychange', resync);
+  // Release the microphone when the page goes to the background.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && agentState !== 'listening') stopMicAnalyser();
+  });
 
   // ---------------------------------------------------------------------------
   // Orb visualizer
