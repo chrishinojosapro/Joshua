@@ -49,7 +49,7 @@ jobs:
         continue-on-error: true
         run: |
           export SUPABASE_ACCESS_TOKEN="$(printf '%s' "$KEY" | tr -d '[:space:]')"
-          npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+          npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api --yes
       - name: Is the new brain alive?
         id: health
         if: steps.deploy.outcome == 'success'
@@ -92,7 +92,7 @@ jobs:
           done
           if [ "$DEPLOYED" = success ]; then
             export SUPABASE_ACCESS_TOKEN="$(printf '%s' "$KEY" | tr -d '[:space:]')"
-            npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+            npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api --yes
             echo "::error::The new version was broken, so the last working version is deployed again ($why)."
           else
             echo "::error::The new version never went live; it was taken back off GitHub so GitHub matches what's running ($why)."
