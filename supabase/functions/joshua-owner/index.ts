@@ -3109,7 +3109,6 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
 
   const encoder = new TextEncoder();
   let listenerGone = false;
-  let interrupted = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: Record<string, unknown>) => {
@@ -3139,25 +3138,9 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         });
       });
       try {
-        for await (const piece of streamDeltas(upstream)) {
-          if (interrupted) break;
-          splitter.push(piece);
-        }
-        if (interrupted) {
-          // Chris started talking: yield the floor. Keep only what was actually
-          // spoken so far (truncated mid-sentence), and don't run any commands
-          // or mark agent news as told for the part he never heard.
-          const partial = spoken.join(" ").trim();
-          if (partial) await addTurn("assistant", partial).catch(() => {});
-          return;
-        }
+        for await (const piece of streamDeltas(upstream)) splitter.push(piece);
         splitter.end();
         await audioInOrder;
-        if (interrupted) {
-          const partial = spoken.join(" ").trim();
-          if (partial) await addTurn("assistant", partial).catch(() => {});
-          return;
-        }
         const reply = spoken.join(" ").trim();
         if (!reply) {
           send({ t: "error", code: "empty_text_reply", error: "Joshua did not return a reply." });
@@ -3181,9 +3164,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       }
     },
     cancel() {
-      interrupted = true;
-      listenerGone = true; // you interrupted him: stop the reply and any audio still being made
-      upstream.body?.cancel().catch(() => {});
+      listenerGone = true; // you interrupted him: stop making audio, but still finish and remember the reply
     },
   });
   return new Response(stream, {
