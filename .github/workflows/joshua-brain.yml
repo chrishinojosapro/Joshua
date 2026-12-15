@@ -1,5 +1,6 @@
 # Deploys Joshua's brain (the Supabase edge function) whenever its code changes on main.
-# Checks it first, deploys, pings it, and if anything fails puts the last working version back.
+# Checks it, deploys, pings it. If a pushed change doesn't go live, that one commit is
+# taken back off GitHub so GitHub always matches what's running. A manual run never undoes anything.
 name: Deploy Joshua's brain
 on:
   push:
@@ -16,34 +17,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       REF: gmrirlqivnxbxmwxnhrh
+      KEY: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
     steps:
-      - name: Is the Supabase key saved in GitHub?
-        id: ready
-        run: |
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "::warning::Add the SUPABASE_ACCESS_TOKEN secret in this repo's settings, then re-run. Nothing was deployed."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
       - name: Check the code
         id: check
-        if: steps.ready.outputs.ok == 'true'
         continue-on-error: true
         run: deno check supabase/functions/joshua-owner/index.ts
+      - name: Is the Supabase key right?
+        id: key
+        continue-on-error: true
+        run: |
+          k="$(printf '%s' "$KEY" | tr -d '[:space:]')"
+          if [ -z "$k" ]; then
+            echo "::error::The SUPABASE_ACCESS_TOKEN secret is missing. Add it in this repo's Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          case "$k" in
+            sbp_*) ;;
+            *) echo "::error::The SUPABASE_ACCESS_TOKEN secret isn't a Supabase access token (those start with sbp_). Make one at supabase.com/dashboard/account/tokens and update the secret."; exit 1 ;;
+          esac
       - name: Deploy
         id: deploy
-        if: steps.check.outcome == 'success'
+        if: steps.check.outcome == 'success' && steps.key.outcome == 'success'
         continue-on-error: true
-        run: npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+        run: |
+          export SUPABASE_ACCESS_TOKEN="$(printf '%s' "$KEY" | tr -d '[:space:]')"
+          npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
       - name: Is the new brain alive?
         id: health
         if: steps.deploy.outcome == 'success'
@@ -54,17 +60,41 @@ jobs:
             if curl -fsS "https://$REF.supabase.co/functions/v1/joshua-owner/health" | grep -q '"ok":true'; then exit 0; fi
           done
           exit 1
-      - name: Put the last working version back
-        if: steps.ready.outputs.ok == 'true' && (steps.check.outcome != 'success' || steps.deploy.outcome != 'success' || steps.health.outcome != 'success')
+      - name: Manual run failed (nothing undone)
+        if: github.event_name != 'push' && steps.health.outcome != 'success'
         run: |
-          if ! git cat-file -e HEAD~1:supabase/functions/joshua-owner/index.ts 2>/dev/null; then
-            echo "::error::The first version of the brain failed its checks; there's no earlier version on GitHub to go back to. The running brain was not changed unless the deploy step succeeded."
+          echo "::error::Not deployed (check: ${{ steps.check.outcome }}, key: ${{ steps.key.outcome }}, deploy: ${{ steps.deploy.outcome }}, alive: ${{ steps.health.outcome }}). GitHub was not changed."
+          exit 1
+      - name: Take the change back
+        if: github.event_name == 'push' && steps.health.outcome != 'success'
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOYED: ${{ steps.deploy.outcome }}
+        run: |
+          why="check: ${{ steps.check.outcome }}, key: ${{ steps.key.outcome }}, deploy: ${{ steps.deploy.outcome }}, alive: ${{ steps.health.outcome }}"
+          if ! git cat-file -e "$SHA~1:supabase/functions/joshua-owner/index.ts" 2>/dev/null; then
+            echo "::error::This is the first version of the brain on GitHub, so there's nothing to go back to ($why)."
             exit 1
           fi
           git config user.name "Joshua rollback"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git revert --no-edit HEAD
-          git push origin HEAD:main
-          npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
-          echo "::error::The new version failed (check: ${{ steps.check.outcome }}, deploy: ${{ steps.deploy.outcome }}, alive: ${{ steps.health.outcome }}). The last working version is back."
+          for try in 1 2 3; do
+            git fetch -q origin main
+            git checkout -q --detach origin/main
+            if ! git revert --no-edit "$SHA"; then
+              git revert --abort || true
+              echo "::error::Couldn't take $SHA back automatically: later changes touch the same code ($why)."
+              exit 1
+            fi
+            if git push origin HEAD:main; then break; fi
+            [ "$try" = 3 ] && { echo "::error::Couldn't push the undo ($why)."; exit 1; }
+            sleep 5
+          done
+          if [ "$DEPLOYED" = success ]; then
+            export SUPABASE_ACCESS_TOKEN="$(printf '%s' "$KEY" | tr -d '[:space:]')"
+            npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+            echo "::error::The new version was broken, so the last working version is deployed again ($why)."
+          else
+            echo "::error::The new version never went live; it was taken back off GitHub so GitHub matches what's running ($why)."
+          fi
           exit 1
