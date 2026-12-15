@@ -661,6 +661,7 @@ async function* streamDeltas(res: Response): AsyncGenerator<string> {
       }
     }
   } finally {
+    try { await reader.cancel(); } catch { /* already done */ }
     reader.releaseLock();
   }
 }
@@ -3000,6 +3001,7 @@ async function withVisionModel<T>(run: (models: string[]) => Promise<T>): Promis
 /** The text reply, spoken sentence by sentence: the same ndjson events as a streamed chat reply. */
 function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: Record<string, unknown> = {}): Response {
   const encoder = new TextEncoder();
+  let stopped = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (e: Record<string, unknown>) => {
@@ -3014,6 +3016,7 @@ function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: R
       const voices = sentences.map((x) => (wantVoice ? speak(x) : Promise.resolve({} as { audio?: string; voiceError?: string })));
       let voiceOk = wantVoice;
       for (let i = 0; i < sentences.length; i++) {
+        if (stopped) break; // Chris started speaking: yield the floor mid-sentence
         send({ t: "text", text: sentences[i], i });
         if (!voiceOk) continue;
         const v = await voices[i];
@@ -3023,8 +3026,11 @@ function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: R
           send({ t: "voice_error", message: v.voiceError });
         }
       }
-      send({ t: "done", reply: sentences.join(" "), ...extra });
+      if (!stopped) send({ t: "done", reply: sentences.join(" "), ...extra });
       controller.close();
+    },
+    cancel() {
+      stopped = true;
     },
   });
   return new Response(stream, { headers: { ...cors(req), "Content-Type": "application/x-ndjson; charset=utf-8", "X-Accel-Buffering": "no" } });
@@ -3138,19 +3144,28 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         });
       });
       try {
-        for await (const piece of streamDeltas(upstream)) splitter.push(piece);
-        splitter.end();
-        await audioInOrder;
+        for await (const piece of streamDeltas(upstream)) {
+          if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
+          splitter.push(piece);
+        }
+        const interrupted = listenerGone;
+        if (!interrupted) {
+          splitter.end();
+          await audioInOrder;
+        }
         const reply = spoken.join(" ").trim();
         if (!reply) {
-          send({ t: "error", code: "empty_text_reply", error: "Joshua did not return a reply." });
+          if (!interrupted) send({ t: "error", code: "empty_text_reply", error: "Joshua did not return a reply." });
         } else {
-          if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
-          send({ t: "done", reply, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
+          // remember only what was actually said before the interruption; the unsent rest never happened
           await addTurn("assistant", reply);
-          if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
-          background(markTold(agent.newIds));
-          background(markCodeTold(agent.codeTold ?? []));
+          if (!interrupted) {
+            if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
+            send({ t: "done", reply, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
+            if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
+            background(markTold(agent.newIds));
+            background(markCodeTold(agent.codeTold ?? []));
+          }
         }
       } catch (e) {
         console.error("stream failed", e);
@@ -3164,7 +3179,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       }
     },
     cancel() {
-      listenerGone = true; // you interrupted him: stop making audio, but still finish and remember the reply
+      listenerGone = true; // Chris interrupted him: truncate here, save only what was already spoken
     },
   });
   return new Response(stream, {
