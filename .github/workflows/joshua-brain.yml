@@ -1,0 +1,70 @@
+# Deploys Joshua's brain (the Supabase edge function) whenever its code changes on main.
+# Checks it first, deploys, pings it, and if anything fails puts the last working version back.
+name: Deploy Joshua's brain
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/functions/joshua-owner/**"]
+  workflow_dispatch:
+concurrency:
+  group: joshua-brain
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      REF: gmrirlqivnxbxmwxnhrh
+    steps:
+      - name: Is the Supabase key saved in GitHub?
+        id: ready
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::warning::Add the SUPABASE_ACCESS_TOKEN secret in this repo's settings, then re-run. Nothing was deployed."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check the code
+        id: check
+        if: steps.ready.outputs.ok == 'true'
+        continue-on-error: true
+        run: deno check supabase/functions/joshua-owner/index.ts
+      - name: Deploy
+        id: deploy
+        if: steps.check.outcome == 'success'
+        continue-on-error: true
+        run: npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+      - name: Is the new brain alive?
+        id: health
+        if: steps.deploy.outcome == 'success'
+        continue-on-error: true
+        run: |
+          for i in 1 2 3 4 5 6; do
+            sleep 10
+            if curl -fsS "https://$REF.supabase.co/functions/v1/joshua-owner/health" | grep -q '"ok":true'; then exit 0; fi
+          done
+          exit 1
+      - name: Put the last working version back
+        if: steps.ready.outputs.ok == 'true' && (steps.check.outcome != 'success' || steps.deploy.outcome != 'success' || steps.health.outcome != 'success')
+        run: |
+          if ! git cat-file -e HEAD~1:supabase/functions/joshua-owner/index.ts 2>/dev/null; then
+            echo "::error::The first version of the brain failed its checks; there's no earlier version on GitHub to go back to. The running brain was not changed unless the deploy step succeeded."
+            exit 1
+          fi
+          git config user.name "Joshua rollback"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git revert --no-edit HEAD
+          git push origin HEAD:main
+          npx --yes supabase@latest functions deploy joshua-owner --project-ref "$REF" --no-verify-jwt --use-api
+          echo "::error::The new version failed (check: ${{ steps.check.outcome }}, deploy: ${{ steps.deploy.outcome }}, alive: ${{ steps.health.outcome }}). The last working version is back."
+          exit 1
