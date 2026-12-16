@@ -2049,6 +2049,7 @@ SOFTWARE.
   const startBtn = document.getElementById('timerStart');
   const pauseBtn = document.getElementById('timerPause');
   const resetBtn = document.getElementById('timerReset');
+  let startMs = DEFAULT_MS; // what Reset and a finished timer go back to
   let remaining = DEFAULT_MS;
   let endAt = 0;
   let tick = null;
@@ -2074,7 +2075,7 @@ SOFTWARE.
     if (remaining <= 0) {
       stopTicking();
       card.classList.remove('timer-done');
-      remaining = DEFAULT_MS;
+      remaining = startMs;
       card.hidden = true; // finished: the card goes away
     }
     render();
@@ -2097,7 +2098,7 @@ SOFTWARE.
 
   resetBtn.addEventListener('click', () => {
     stopTicking();
-    remaining = DEFAULT_MS;
+    remaining = startMs;
     card.classList.remove('timer-done');
     card.hidden = true; // reset: the card goes away
     render();
@@ -2108,10 +2109,28 @@ SOFTWARE.
     card.hidden = true;
   });
 
-  // Asking Joshua for a timer (voice or typed) shows the card
+  // Asking Joshua for a timer (voice or typed) shows the card, set to the duration asked for
   const TIMER_ASK = /\b(set|start|begin|run|make|put on)\b[^.?!]{0,40}\btimer\b|\btimer\b[^.?!]{0,20}\bfor\b\s*\d/i;
+  const MAX_MS = 24 * 60 * 60 * 1000;
+  const UNIT_MS = (u) => (/^h/.test(u) ? 3600000 : /^s/.test(u) ? 1000 : 60000);
+  // "10 minute", "90 seconds", "1 hour 30 minutes" -> total milliseconds (0 if no duration given)
+  const durationFrom = (text) => {
+    const parts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi)];
+    return parts.reduce((sum, p) => sum + parseFloat(p[1]) * UNIT_MS(p[2].toLowerCase()), 0);
+  };
+  function applyNewTimer(ms) {
+    stopTicking();
+    startMs = ms;
+    remaining = ms;
+    card.classList.remove('timer-done');
+    render();
+  }
   window.joshuaTimerRequested = (text) => {
-    if (typeof text === 'string' && TIMER_ASK.test(text)) card.hidden = false;
+    if (typeof text === 'string' && TIMER_ASK.test(text)) {
+      const asked = durationFrom(text);
+      applyNewTimer(asked >= 1000 ? Math.min(asked, MAX_MS) : DEFAULT_MS);
+      card.hidden = false;
+    }
   };
 
   render();
