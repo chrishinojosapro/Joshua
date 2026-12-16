@@ -30,6 +30,9 @@
   .weather-now { margin: 0.25rem 0 0; font-size: 1.5rem; font-weight: 600; color: #f8fafc; font-variant-numeric: tabular-nums; }
   .weather-sub { margin: 0.125rem 0 0; font-size: 0.75rem; color: #cbd5e1; }
   .weather-day { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; }
+  .video-tile { overflow: hidden !important; background: #000 !important; isolation: isolate; }
+  .video-tile::before, .video-tile::after { display: none !important; content: none !important; }
+  .video-tile #camVideo { position: absolute !important; inset: 0 !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: cover !important; filter: none !important; margin: 0 !important; border: 0 !important; }
   @media (max-width: 640px) {
     .timer-card, .side-card { width: calc((100vw - 3rem) / 3); padding: 0.625rem 0.5rem; }
     .timer-card, .alarm-card, .weather-card { top: 5rem; bottom: auto; }
