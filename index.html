@@ -754,6 +754,14 @@
   const WAKE = /\b(joshua|josh)\b/gi;
   const nameCount = (t) => (String(t).match(WAKE) || []).length;
 
+  // Wake word gate: a voice turn counts only if it starts with "Joshua" or "Jay".
+  // Test it in the console: joshuaWakeGate("Jay, what time is it?") → true
+  const WAKE_START = /^[\s"'“”‘’(\[-]*(joshua|jay)\b/i;
+  function addressedToJoshua(text) {
+    return WAKE_START.test(String(text || ''));
+  }
+  window.joshuaWakeGate = addressedToJoshua;
+
   /** You said his name while he was talking: he stops mid-sentence and listens. */
   function interruptByVoice() {
     if (agentState !== 'speaking') return;
@@ -1651,7 +1659,13 @@
         return;
       }
       stopMicAnalyser();
-      const heard = finalTranscript.trim();
+      let heard = finalTranscript.trim();
+      if (heard && !addressedToJoshua(heard)) {
+        // background speech with no name at the start: ignore it, don't send it
+        console.info(`wake word: ignored "${heard.slice(0, 80)}" (no "Joshua" or "Jay" at the start)`);
+        heard = '';
+        lastHeardText = '';
+      }
       talkOver.from = null;
       userIsTalking = false;
       talkOverResult(heard);
