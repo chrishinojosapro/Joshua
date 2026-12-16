@@ -379,6 +379,13 @@ type Ranked = {
 const shownMemories = (r: Ranked) =>
   [...r.core, ...r.pinned, ...r.threads, ...r.life, ...r.days, ...r.weeks, ...r.episodes, ...r.moods, ...r.relevant];
 
+// With Claude on, each reply loads only the recap/summary layer, the identity facts and a small set of relevant facts.
+const CLAUDE_FACTS = 8;
+function claudeLayer(all: Ranked): Ranked {
+  if (!CLAUDE) return all;
+  return { ...all, threads: [], life: [], moods: [], relevant: all.relevant.slice(0, CLAUDE_FACTS) };
+}
+
 function rankMemories(rows: Memory[], query: string, limit = RELEVANT_MEMORIES, sims = new Map<string, number>()): Ranked {
   const nowIso = new Date().toISOString();
   const all = rows.filter((m) => !m.expires_at || m.expires_at > nowIso);
@@ -1946,12 +1953,13 @@ function composeTurn(
   sims = new Map<string, number>(),
 ) {
   const { prompt, turns, rows, people } = ctx;
-  const mem = rankMemories(
+  const full = rankMemories(
     rows,
     [userText, ...turns.slice(-4).map((t) => t.content)].join(" "),
     ABOUT_ME.test(userText) ? 80 : RELEVANT_MEMORIES,
     sims,
   );
+  const mem = claudeLayer(full);
   const shown = new Set(shownMemories(mem).map((m) => m.content));
   let peopleInfo = "";
   try {
@@ -1982,7 +1990,7 @@ function composeTurn(
     { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${WEB_TOOL}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
     ...history,
   ];
-  return { messages, mem, turns };
+  return { messages, mem: full, turns };
 }
 
 const EMAIL_TOOL = `YOUR VIRTUAL MACHINE: ${AGENT_NAME.toUpperCase()}
