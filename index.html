@@ -21,6 +21,15 @@
   .timer-dismiss { position: absolute; top: 0.25rem; right: 0.5rem; background: none; border: 0; padding: 0.125rem 0.25rem; font-size: 1rem; line-height: 1; color: #94a3b8; cursor: pointer; }
   .timer-dismiss:hover { color: #f8fafc; }
   body.np-on .timer-card { top: auto; bottom: 8rem; }
+  .side-card { position: fixed; top: 5rem; left: 1rem; z-index: 30; width: 13rem; padding: 0.875rem 1rem; border-radius: 1rem; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(20, 25, 38, 0.9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45); color: #e2e8f0; }
+  .weather-card { top: auto; bottom: 8rem; }
+  .side-card .timer-display { font-size: 1.5rem; }
+  .alarm-card.alarm-ring .timer-display { color: #fbbf24; }
+  .side-input { flex: 1; min-width: 0; border-radius: 0.625rem; border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(0, 0, 0, 0.3); color: #f8fafc; padding: 0.3rem 0.4rem; font-size: 0.75rem; }
+  .side-status { margin: 0.5rem 0 0; font-size: 0.6875rem; color: #94a3b8; line-height: 1.4; }
+  .weather-now { margin: 0.25rem 0 0; font-size: 1.5rem; font-weight: 600; color: #f8fafc; font-variant-numeric: tabular-nums; }
+  .weather-sub { margin: 0.125rem 0 0; font-size: 0.75rem; color: #cbd5e1; }
+  .weather-day { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; }
 </style>
 </head>
 <body class="h-[100dvh] w-full flex flex-col relative select-none">
@@ -67,6 +76,24 @@
     </div>
   </section>
 
+  <section id="alarmCard" class="side-card alarm-card" aria-label="Alarm" hidden>
+    <button type="button" id="alarmDismiss" class="timer-dismiss" aria-label="Close alarm">×</button>
+    <p class="timer-label">Alarm</p>
+    <p id="alarmDisplay" class="timer-display">--:--</p>
+    <div class="timer-row">
+      <input id="alarmTime" type="time" class="side-input" aria-label="Alarm time" />
+      <button type="button" id="alarmSet" class="timer-btn">Set</button>
+      <button type="button" id="alarmClear" class="timer-btn" disabled>Clear</button>
+    </div>
+    <p id="alarmStatus" class="side-status" role="status"></p>
+  </section>
+
+  <section id="weatherCard" class="side-card weather-card" aria-label="Weather" hidden>
+    <button type="button" id="weatherDismiss" class="timer-dismiss" aria-label="Close weather">×</button>
+    <p class="timer-label">Weather</p>
+    <div id="weatherBody"></div>
+  </section>
+
   <!-- Top bar -->
   <header class="relative z-20 flex items-center justify-between px-4 sm:px-6 py-4">
     <div class="flex items-center gap-3">
@@ -94,6 +121,17 @@
     <div class="flex items-center gap-2">
       <button id="npReopen" type="button" hidden class="np-reopen" title="Now playing" aria-label="Show now playing">
         <span class="np-eq is-playing" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+      <button id="alarmBtn" type="button" class="p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Alarm" aria-label="Show alarm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <circle cx="12" cy="13" r="7" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v3l2 2M5 4L2.5 6.5M19 4l2.5 2.5" />
+        </svg>
+      </button>
+      <button id="weatherBtn" type="button" class="p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Weather" aria-label="Show weather">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 18a4 4 0 010-8 5 5 0 019.6-1.2A4 4 0 0117 18H7z" />
+        </svg>
       </button>
       <button id="openTranscriptBtn" class="p-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition" title="Conversation" aria-label="Open conversation">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -2158,6 +2196,206 @@ SOFTWARE.
   };
 
   render();
+})();</script>
+<script>(() => {
+  // Alarm: rings only while this page is open. Not saved anywhere.
+  const card = document.getElementById('alarmCard');
+  const display = document.getElementById('alarmDisplay');
+  const input = document.getElementById('alarmTime');
+  const setBtn = document.getElementById('alarmSet');
+  const clearBtn = document.getElementById('alarmClear');
+  const dismissBtn = document.getElementById('alarmDismiss');
+  const alarmBtn = document.getElementById('alarmBtn');
+  const status = document.getElementById('alarmStatus');
+  let target = null; // "HH:MM"
+  let lastRungKey = '';
+  let ringing = false;
+  let ringTimer = null;
+  let chimeCtx = null;
+
+  function render() {
+    display.textContent = target || '--:--';
+    clearBtn.disabled = !target;
+    status.textContent = ringing
+      ? 'Alarm! Tap Clear or × to stop.'
+      : target ? `Rings at ${target} while this page is open.` : 'Set a time. It rings only while this page is open.';
+  }
+
+  function chime() {
+    try {
+      chimeCtx = chimeCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (chimeCtx.state === 'suspended') chimeCtx.resume().catch(() => {});
+      [0, 0.4, 0.8].forEach((at) => {
+        const osc = chimeCtx.createOscillator();
+        const gain = chimeCtx.createGain();
+        const t = chimeCtx.currentTime + at;
+        osc.type = 'triangle';
+        osc.frequency.value = 660;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+        osc.connect(gain).connect(chimeCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.35);
+      });
+    } catch { /* no audio: the card still shows the alarm */ }
+  }
+
+  function stopRinging() {
+    ringing = false;
+    clearInterval(ringTimer);
+    ringTimer = null;
+    card.classList.remove('alarm-ring');
+  }
+
+  function startRinging() {
+    ringing = true;
+    card.hidden = false;
+    card.classList.add('alarm-ring');
+    chime();
+    ringTimer = setInterval(chime, 2500);
+    render();
+  }
+
+  setBtn.addEventListener('click', () => {
+    const value = input.value;
+    if (!value) {
+      status.textContent = 'Pick a time first.';
+      return;
+    }
+    stopRinging();
+    target = value;
+    lastRungKey = '';
+    render();
+  });
+
+  clearBtn.addEventListener('click', () => {
+    stopRinging();
+    target = null;
+    render();
+  });
+
+  // Dismiss hides the card; it also silences a ringing alarm. A set alarm keeps its time.
+  dismissBtn.addEventListener('click', () => {
+    if (ringing) stopRinging();
+    card.hidden = true;
+    render();
+  });
+
+  alarmBtn.addEventListener('click', () => {
+    card.hidden = !card.hidden;
+    if (!card.hidden) render();
+  });
+
+  setInterval(() => {
+    if (!target || ringing) return;
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const key = now.toDateString() + ' ' + target;
+    if (hhmm === target && lastRungKey !== key) {
+      lastRungKey = key;
+      startRinging();
+    }
+  }, 1000);
+
+  render();
+})();</script>
+<script>(() => {
+  // Weather: current conditions and today's forecast for your location (Open-Meteo, no key).
+  const card = document.getElementById('weatherCard');
+  const body = document.getElementById('weatherBody');
+  const weatherBtn = document.getElementById('weatherBtn');
+  const dismissBtn = document.getElementById('weatherDismiss');
+  const CODES = {
+    0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog',
+    51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle',
+    61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain',
+    71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains',
+    80: 'Light showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Heavy snow showers',
+    95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm'
+  };
+  const label = (code) => CODES[code] || 'Unknown';
+  const MAX_AGE = 15 * 60 * 1000;
+  let loadedAt = 0;
+  let loading = false;
+
+  function showMessage(text) {
+    body.textContent = '';
+    const p = document.createElement('p');
+    p.className = 'side-status';
+    p.textContent = text;
+    body.appendChild(p);
+  }
+
+  function addLine(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    body.appendChild(el);
+    return el;
+  }
+
+  function render(data) {
+    body.textContent = '';
+    const c = data.current;
+    const d = data.daily;
+    addLine('p', 'weather-now', `${Math.round(c.temperature_2m)}°F`);
+    addLine('p', 'weather-sub', label(c.weather_code));
+    const day = document.createElement('div');
+    day.className = 'weather-day';
+    const hi = document.createElement('span');
+    hi.textContent = `High ${Math.round(d.temperature_2m_max[0])}°`;
+    const lo = document.createElement('span');
+    lo.textContent = `Low ${Math.round(d.temperature_2m_min[0])}°`;
+    day.append(hi, lo);
+    body.appendChild(day);
+    addLine('p', 'weather-sub', `Today: ${label(d.weather_code[0])}`);
+  }
+
+  function getPosition() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error('Location is not available in this browser.'));
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve(p.coords),
+        () => reject(new Error('Allow location to see the weather.')),
+        { maximumAge: 600000, timeout: 15000 }
+      );
+    });
+  }
+
+  async function load() {
+    if (loading) return;
+    loading = true;
+    if (!body.childElementCount) showMessage('Loading weather...');
+    try {
+      const { latitude, longitude } = await getPosition();
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(3)}&longitude=${longitude.toFixed(3)}` +
+        '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min' +
+        '&temperature_unit=fahrenheit&timezone=auto&forecast_days=1';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Weather service did not answer.');
+      render(await res.json());
+      loadedAt = Date.now();
+    } catch (e) {
+      showMessage(e?.message || 'Weather unavailable.');
+    } finally {
+      loading = false;
+    }
+  }
+
+  weatherBtn.addEventListener('click', () => {
+    card.hidden = !card.hidden;
+    if (!card.hidden && Date.now() - loadedAt > MAX_AGE) load();
+  });
+
+  dismissBtn.addEventListener('click', () => {
+    card.hidden = true;
+  });
+
+  // While the card is open, keep the forecast fresh
+  setInterval(() => {
+    if (!card.hidden && !document.hidden && Date.now() - loadedAt > MAX_AGE) load();
+  }, 60000);
 })();</script>
 </body>
 </html>
