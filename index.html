@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Qh1O7Fyay8LcVdqFbZNsYm2TcURiO61VSUisbwLHJSo=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nE4i+Lef9w36UXsRqqU2Q+zErFZIK+ADFNhj/G4BylM=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -653,8 +653,11 @@
   }
 
   const overhear = { on: false, off: false, said: '' };
+  // iPhone Safari can't keep the mic on while he talks: after it's stopped, Safari often won't start it
+  // again, and he stops hearing you. On the phone, tap the button to stop him.
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function startOverhear() {
-    if (overhear.off || talkOver.off || overhear.on || !recognition || recognitionRunning) return;
+    if (IS_IOS || overhear.off || talkOver.off || overhear.on || !recognition || recognitionRunning) return;
     overhear.on = true;
     try { recognition.start(); } catch { overhear.on = false; }
   }
@@ -669,7 +672,7 @@
     return n > 0 && n > nameCount(captionSentences.join(' '));
   }
   function talkOverDiagnostics() {
-    return `listening for his name while he talks: ${talkOver.off ? 'turned off' : overhear.off ? 'unavailable' : overhear.on ? 'on' : 'not running'}${overhear.said ? `; last heard: "${overhear.said.slice(-120)}"` : ''}`;
+    return `listening for his name while he talks: ${IS_IOS ? 'off on iPhone' : talkOver.off ? 'turned off' : overhear.off ? 'unavailable' : overhear.on ? 'on' : 'not running'}${overhear.said ? `; last heard: "${overhear.said.slice(-120)}"` : ''}`;
   }
 
   /** After a talk-over: did you actually say something? If his own voice keeps setting it off, turn it off. */
