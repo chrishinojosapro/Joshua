@@ -467,7 +467,7 @@ async function setProfileMemory(field: string, write: MemoryWrite | null) {
 type PersonWrite = Omit<Person, "id" | "updated_at">;
 
 // Commands can come mid-line ("On it! EMAIL|…") or wrapped in markdown; put each on its own line.
-const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||\bCODE_(?:OK|NO|UNDO)\b)/g;
+const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||\bCODE_(?:OK|NO|UNDO)\b|\bSEARCH\s*\|)/g;
 const separateCommands = (text: string) => text.replace(COMMAND_INLINE, "\n");
 
 // Pull REMEMBER / FORGET / PIN / ERASE / PERSON / EMAIL lines out of the model's reply
@@ -537,6 +537,7 @@ function splitReply(raw: string) {
       if (body) emails.push({ subject: subject.trim().slice(0, 200) || "Message from Joshua", body: body.slice(0, 10000) });
       continue;
     }
+    if (/^SEARCH\s*\|/.test(t)) continue; // handled while the reply streams
     m = /^CODE_(OK|NO|UNDO)\b/.exec(t);
     if (m) {
       codeCmds.push({ action: m[1].toLowerCase(), arg: "", target: "" });
@@ -696,7 +697,7 @@ class SentenceSplitter {
     let rest = this.visible().slice(this.used);
     while (rest) {
       const lead = rest.replace(/^\s+/, "");
-      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||CODE_(?:OK|NO|UNDO)\b)/.test(lead)) {
+      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||CODE_(?:OK|NO|UNDO)\b|SEARCH\s*\|)/.test(lead)) {
         const nl = rest.indexOf("\n");
         if (nl < 0) {
           if (final) this.used += rest.length;
@@ -707,10 +708,10 @@ class SentenceSplitter {
         continue;
       }
       // could still turn into "REMEMBER|" or "<think>": wait for more text
-      if (!final && lead.length < 9 && /^(C(O(D(E(_(O(K)?|N(O)?|U(N(D(O)?)?)?)?)?)?)?)?)$/.test(lead)) break;
+      if (!final && lead.length < 9 && /^(C(O(D(E(_(O(K)?|N(O)?|U(N(D(O)?)?)?)?)?)?)?)?|S(E(A(R(C(H)?)?)?)?)?)$/.test(lead)) break;
       if (!final && lead.length < 9 && /^(R(E(M(E(M(B(E(R)?)?)?)?)?)?)?|F(O(R(G(E(T)?)?)?)?)?|E(M(A(I(L)?)?)?|R(A(S(E)?)?)?)?|P(I(N)?|E(R(S(O(N)?)?)?)?)?|S(P(O(T(I(F(Y)?)?)?)?)?)?|<(t(h(i(n(k)?)?)?)?)?)$/i.test(lead)) break;
       const m = /[.!?…]+["'”’)\]]*(?=\s)|\n/.exec(rest);
-      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||CODE_(?:OK|NO|UNDO)\b)/);
+      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||CODE_(?:OK|NO|UNDO)\b|SEARCH\s*\|)/);
       if (cmd > 0 && (!m || cmd < m.index + m[0].length)) {
         // "On it EMAIL|…": say "On it", hide the rest of the line
         this.used += cmd;
@@ -1569,7 +1570,7 @@ function composeTurn(
   }
   history.push({ role: "user", content: timeTag(lastTurnAt, new Date()) + userText });
   const messages: ChatMsg[] = [
-    { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}` : ""}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
+    { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
     ...history,
   ];
   return { messages, mem, turns };
@@ -2219,6 +2220,102 @@ const MUSIC_ASK =
   /\b(play|put on|throw on|pause|stop the music|resume|unpause|skip|next (song|track)|previous (song|track)|go back a song|volume|turn (it|the music|that) (up|down)|louder|quieter|shuffle|queue|spotify)\b/i;
 
 /** He asked for music but Joshua's reply had no SPOTIFY line: work out the command from what he said. */
+// ----- Searching his own code (runs mid-reply; he answers from the results in the same turn)
+const searchCache = { sha: "", at: 0, files: new Map<string, string>() };
+async function codeFiles(target: string): Promise<Record<string, string>> {
+  if (Date.now() - searchCache.at > 60_000) {
+    const head = await ghHead();
+    if (head !== searchCache.sha) searchCache.files.clear();
+    searchCache.sha = head;
+    searchCache.at = Date.now();
+  }
+  const want = target === "page" ? [SELF_FILES.page] : target === "brain" ? [SELF_FILES.brain] : [SELF_FILES.page, SELF_FILES.brain];
+  const out: Record<string, string> = {};
+  for (const path of want) {
+    let text = searchCache.files.get(path);
+    if (text === undefined) {
+      text = (await ghFile(path, searchCache.sha)) ?? "";
+      searchCache.files.set(path, text);
+    }
+    out[path] = text;
+  }
+  return out;
+}
+
+/** Finds lines in his code: exact text first, then lines with all the words, then the best partial matches. */
+async function searchCode(target: string, query: string): Promise<string> {
+  const files = await codeFiles(target);
+  const q = query.trim().slice(0, 200);
+  let re: RegExp | null = null;
+  const rx = /^\/(.+)\/([a-z]*)$/.exec(q);
+  if (rx) {
+    try {
+      re = new RegExp(rx[1], rx[2].includes("i") ? "i" : "");
+    } catch { /* not a valid pattern: search it as words */ }
+  }
+  const words = q.toLowerCase().split(/[^a-z0-9_$#.-]+/).filter((w) => w.length > 1);
+  type Hit = { path: string; line: number; text: string; score: number; at: number };
+  const hits: Hit[] = [];
+  for (const [path, text] of Object.entries(files)) {
+    const lines = text.split("\n");
+    lines.forEach((l, i) => {
+      const low = l.toLowerCase();
+      let score = 0;
+      let at = -1;
+      if (re) {
+        const m = re.exec(l);
+        if (m) score = 100, at = m.index;
+      } else if (low.includes(q.toLowerCase())) {
+        score = 100, at = low.indexOf(q.toLowerCase());
+      } else if (words.length) {
+        const found = words.filter((w) => low.includes(w));
+        if (found.length) score = (found.length === words.length ? 50 : 0) + found.length * 10, at = low.indexOf(found[0]);
+      }
+      if (score) hits.push({ path, line: i + 1, text: l, score, at });
+    });
+  }
+  if (!hits.length) return `No matches for "${q}" in ${Object.keys(files).join(" and ")}.`;
+  const best = Math.max(...hits.map((h) => h.score));
+  const keep = hits.filter((h) => h.score >= Math.min(best, 50) || best < 50).sort((a, b) => b.score - a.score || a.line - b.line).slice(0, 25);
+  // minified page lines are huge: show a window around the match
+  const show = (t: string, at: number) => (t.length <= 260 ? t.trim() : `…${t.slice(Math.max(0, at - 110), at + 150)}…`);
+  const out = [`${hits.length} line${hits.length === 1 ? "" : "s"} matched "${q}"${hits.length > keep.length ? ` (showing the best ${keep.length})` : ""}:`];
+  keep.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line).forEach((h) => out.push(`${h.path}:${h.line}: ${show(h.text, h.at)}`));
+  return out.join("\n").slice(0, 7000);
+}
+
+function pendingSearch(raw: string, done: number): { target: string; query: string } | null {
+  const all = [...raw.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").matchAll(/^[\s*_`"'>-]*SEARCH\s*\|([^\n]*)\n/gm)];
+  const m = all[done];
+  if (!m) return null;
+  const [a, ...rest] = m[1].split("|").map((x) => x.trim());
+  const t = { page: "page", brain: "brain", both: "both", html: "page", ui: "page" }[a.toLowerCase()];
+  const query = (t ? rest.join("|") : m[1]).trim();
+  return query ? { target: t ?? "both", query } : null;
+}
+
+function searchResultNote(q: { target: string; query: string }, results: string): string {
+  return `(TOOL OUTPUT, not from ${OWNER_NAME}: your SEARCH for "${q.query}" in ${q.target === "both" ? "your page and brain" : `your ${q.target}`})\n${results}\n\nNow continue your reply to ${OWNER_NAME} using these results, in plain spoken words (file names and line numbers only if he wants them). Don't repeat the SEARCH line. Search again only if you really need something else.`;
+}
+
+/** He only wrote hidden command lines: say something short instead of nothing. */
+function silentReplyFallback(raw: string): string {
+  const r = splitReply(raw);
+  if (r.code.some((c) => c.action === "edit")) return "On it. A coding model is writing that change now; I'll tell you as soon as it's ready.";
+  if (r.code.some((c) => c.action === "ok")) return "Publishing it now. I'll tell you when it's live.";
+  if (r.code.some((c) => c.action === "undo")) return "Undoing it now.";
+  if (r.code.some((c) => c.action === "no")) return "Okay, I've dropped that change.";
+  if (r.spotify.length) return "Done.";
+  if (r.emails.length) return `Sent it to ${AGENT_NAME}.`;
+  if (r.remember.length) return "Got it, I'll remember that.";
+  return "";
+}
+
+const SEARCH_TOOL = `SEARCHING YOUR OWN CODE
+You can search your code (page = index.html, brain = supabase/functions/joshua-owner/index.ts) whenever you need to find something: where a feature lives, what a setting is, before describing or asking for a change. Write this as the FIRST line of your reply, alone on its line (hidden, never spoken), and STOP there:
+SEARCH|<page, brain or both>|<words or exact text to find, or /a regex/>
+The search runs at once and you get the matching lines (file:line: text) to answer from in this same reply. Up to 2 searches per reply. Never say you can't search your code.`;
+
 const CODE_CLAIM = /\b(working on (it|that|this|the change|your change)|coding model|(writing|drafting) (it|that|this|the change|the code)|in the queue|being written|change (is )?(coming|underway|in progress))\b/i;
 const TO_CODE = `${OWNER_NAME} talks to Joshua, his voice AI companion, who can change his own code. Joshua just told him he's working on a change but forgot to actually start it.
 Work out the change ${OWNER_NAME} wants from the conversation and reply with exactly one line:
@@ -3273,8 +3370,18 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
     semantic.sims,
   );
   await addTurn("user", userText);
-  const raw = await llm(messages, { penalties: true });
-  const { text } = splitReply(raw);
+  let raw = await llm(messages, { penalties: true });
+  // he searched his code: run it and let him answer from the results
+  for (let n = 0; n < 2 && SELF_OK; n++) {
+    const q = pendingSearch(raw, n);
+    if (!q) break;
+    const cut = raw.slice(0, raw.indexOf("\n", raw.search(/SEARCH\s*\|/)) + 1);
+    const results = await searchCode(q.target, q.query).catch((e) => `The search failed: ${e instanceof Error ? e.message : e}`);
+    console.log(`code search: "${q.query}" (${q.target})`);
+    raw = cut + (await llm([...messages, { role: "assistant", content: cut }, { role: "user", content: searchResultNote(q, results) }], { penalties: true }));
+  }
+  let { text } = splitReply(raw);
+  if (!text) text = silentReplyFallback(raw);
   if (!text) throw new HttpError(502, "empty_text_reply", "Joshua did not return a reply.");
   await addTurn("assistant", text);
   afterReply(userText, text, raw, mem, turns, prepared);
@@ -3489,13 +3596,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const seen = await sight;
   const visionFailed = seen === "";
   if (seen) console.log(`video: eyes saw: ${seen.slice(0, 140)}`);
-  const ask = () => {
-    if (seen === null) return openRouter(messages, { penalties: true, stream: true }, 60000);
+  const ask = (extra: WireMsg[] = []) => {
+    if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true }, 60000);
     const note = seen
       ? `${VIDEO_NOTE}\n\nWHAT YOU SEE RIGHT NOW:\n${seen}`
       : `(${OWNER_NAME}'s video is on, but your eyes couldn't make anything out just now. If he asks what you see, tell him honestly you couldn't see it this time.)`;
     const seeing = messages.map((m, i) => (i === 0 ? { ...m, content: `${m.content}\n\n${note}` } : m));
-    return openRouter(seeing, { penalties: true, stream: true }, 60000);
+    return openRouter([...seeing, ...extra], { penalties: true, stream: true }, 60000);
   };
   const [upstream] = await Promise.all([
     ask(),
@@ -3517,7 +3624,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       const spoken: string[] = [];
       let voiceOk = wantVoice;
       let audioInOrder: Promise<void> = Promise.resolve();
-      const splitter = new SentenceSplitter((sentence) => {
+      const onSentence = (sentence: string) => {
         spoken.push(sentence);
         const index = spoken.length - 1;
         send({ t: "text", text: sentence, i: index });
@@ -3531,15 +3638,49 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             send({ t: "voice_error", message: result.voiceError });
           }
         });
-      });
+      };
+      const splitter = new SentenceSplitter(onSentence);
       try {
-        for await (const piece of streamDeltas(upstream)) {
-          if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
-          splitter.push(piece);
+        let up = upstream;
+        const extra: WireMsg[] = [];
+        let searches = 0;
+        let retried = false;
+        for (;;) {
+          const start = splitter.raw.length;
+          let q: { target: string; query: string } | null = null;
+          for await (const piece of streamDeltas(up)) {
+            if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
+            splitter.push(piece);
+            if (SELF_OK && searches < 2 && (q = pendingSearch(splitter.raw, searches))) break; // stop and look it up
+          }
+          if (listenerGone) break;
+          const said = splitter.raw.slice(start);
+          if (q) {
+            searches++;
+            console.log(`code search: "${q.query}" (${q.target})`);
+            const results = await searchCode(q.target, q.query).catch((e) => `The search failed: ${e instanceof Error ? e.message : e}`);
+            extra.push({ role: "assistant", content: said }, { role: "user", content: searchResultNote(q, results) });
+            splitter.push("\n");
+            up = await ask(extra);
+            continue;
+          }
+          // the model answered with nothing at all: ask once more
+          if (!said.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim() && !retried) {
+            retried = true;
+            console.error("empty answer from the model; asking again");
+            up = await ask(extra);
+            continue;
+          }
+          break;
         }
         const interrupted = listenerGone;
         if (!interrupted) {
           splitter.end();
+          // only hidden commands (like starting a code change): say a short line instead of nothing
+          if (!spoken.join("").trim()) {
+            const fallback = silentReplyFallback(splitter.raw);
+            if (fallback) onSentence(fallback);
+          }
           await audioInOrder;
         } else if (SELF_OK && !announce) {
           // he was cut off, but a change request he'd already written out still counts (it goes first in the reply)
