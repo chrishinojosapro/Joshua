@@ -2219,6 +2219,36 @@ const MUSIC_ASK =
   /\b(play|put on|throw on|pause|stop the music|resume|unpause|skip|next (song|track)|previous (song|track)|go back a song|volume|turn (it|the music|that) (up|down)|louder|quieter|shuffle|queue|spotify)\b/i;
 
 /** He asked for music but Joshua's reply had no SPOTIFY line: work out the command from what he said. */
+const CODE_CLAIM = /\b(working on (it|that|this|the change|your change)|coding model|(writing|drafting) (it|that|this|the change|the code)|in the queue|being written|change (is )?(coming|underway|in progress))\b/i;
+const TO_CODE = `${OWNER_NAME} talks to Joshua, his voice AI companion, who can change his own code. Joshua just told him he's working on a change but forgot to actually start it.
+Work out the change ${OWNER_NAME} wants from the conversation and reply with exactly one line:
+CODE|<page, brain or both>|<the change, specific and complete, in ${OWNER_NAME}'s terms>
+page = how Joshua looks or behaves in the browser (colors, the orb, glow, captions, buttons, layout, the camera, the mic). brain = memory, knowledge, tasks, Spotify, how he thinks and replies. Not sure: both.
+If ${OWNER_NAME} did not ask for any change to Joshua himself, reply exactly: NONE`;
+
+/** Joshua said he's working on a change but wrote no CODE line: start it from the conversation. */
+async function recoverCode(userText: string, reply: string, turns: Turn[]) {
+  try {
+    const since = new Date(Date.now() - 3 * 60_000).toISOString();
+    const { data } = await db.from("joshua_code_changes").select("id").gte("created_at", since).limit(1);
+    if ((data ?? []).length) return; // one was just started
+    const recent = turns.slice(-6).map((t) => `${t.role === "user" ? OWNER_NAME : "Joshua"}: ${t.content.slice(0, 400)}`).join("\n");
+    const raw = await llm(
+      [{ role: "system", content: TO_CODE }, { role: "user", content: `${recent}\n${OWNER_NAME}: ${userText.slice(0, 800)}\nJoshua: ${reply.slice(0, 400)}` }],
+      { maxTokens: 300, temperature: 0 },
+    );
+    const cmds = splitReply(raw).code.filter((c) => c.action === "edit");
+    if (!cmds.length) {
+      console.log("self-edit: Joshua mentioned a change, but no change to him was asked for");
+      return;
+    }
+    console.log(`self-edit: Joshua said he was working on a change but didn't start it; starting it: ${cmds[0].arg.slice(0, 120)}`);
+    await runCodeCommands(cmds.slice(0, 1));
+  } catch (e) {
+    console.error("self-edit: couldn't recover the change request", e instanceof Error ? e.message : e);
+  }
+}
+
 async function recoverSpotify(userText: string, reply: string) {
   try {
     const raw = await llm(
@@ -2985,7 +3015,11 @@ async function codeChangesContext(userText = ""): Promise<{ text: string; untold
   const { data } = await db.from("joshua_code_changes").select("*")
     .gte("updated_at", since).order("updated_at", { ascending: false }).limit(5);
   const rows = (data ?? []) as CodeChange[];
-  if (!rows.length && !asked) return { text: "", untold: [] };
+  const writing = rows.filter((c) => c.status === "drafting" || c.status === "ready");
+  const nowLine = writing.length
+    ? `RIGHT NOW you have exactly ${writing.length} change${writing.length === 1 ? "" : "s"} in progress: ${writing.map((c) => `"${c.request.slice(0, 80)}" (${c.status === "ready" ? "READY" : "being written"})`).join(", ")}. Nothing else is in progress or queued, whatever earlier replies said.`
+    : "RIGHT NOW no change to your code is being written or waiting. If an earlier reply said one was in progress or queued, that was wrong: say so, and start it with a CODE line if he still wants it.";
+  if (!rows.length && !asked) return { text: `YOUR CODE CHANGES: ${nowLine}`, untold: [] };
   const say: Record<string, string> = {
     drafting: "you're still writing it",
     ready: "READY and waiting for his OK. Tell him in plain words what it will change and ask if you should publish it",
@@ -3019,6 +3053,7 @@ async function codeChangesContext(userText = ""): Promise<{ text: string; untold
       for (const f of c.files) lines.push(`  THE CODE (${f.path}; - removed, + added; only explain it in plain words unless he asks for code):\n${lineDiff(f.before, f.after, n === 0 ? 2500 : 900).text}`);
     }
   });
+  lines.push(nowLine);
   if (asked) lines.push("", await githubActivity());
   return { text: lines.join("\n"), untold };
 }
@@ -3186,6 +3221,9 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
     console.log(`self-edit: ${codeCmds.map((c) => c.action === "edit" ? `change requested (${c.target})` : c.action).join(", ")}`);
     if (SELF_OK) background(runCodeCommands(codeCmds));
     else console.error("self-edit NOT run: Joshua's GitHub token isn't set in Supabase (run the self-edit setup)");
+  } else if (SELF_OK && CODE_CLAIM.test(reply)) {
+    // he said he's working on a change but never wrote the CODE line: make it true
+    background(recoverCode(userText, reply, turns));
   }
   if (spotifyCmds.length) {
     console.log(`spotify command in Joshua's reply: ${spotifyCmds.map((c) => [c.action, c.arg, c.kind].filter(Boolean).join(" ")).join("; ")}`);
