@@ -1739,7 +1739,7 @@ function latestUserText(body: Body): string {
 }
 
 // Sits right after his newest message, where a small model actually pays attention.
-const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before.]`;
+const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: before you say anything, silently check CONTEXT first — everything given about ${OWNER_NAME} (core and pinned memories, people, and relevant memories), recent events (the recent turns, calendar, records and related moments, and your glitch log), and anything pending (open threads, waiting or failed tasks, and code changes in progress or ready). Let that check shape your first sentence; never speak a filler, promise to check, or answer from a vague feeling before you've looked, and if the check turns up something recent or pending that changes the answer, deal with it naturally. Then answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before.]`;
 
 function composeTurn(
   ctx: Prepared,
