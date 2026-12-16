@@ -343,6 +343,7 @@
   let agentState = 'idle';
   let handsFreeMode = true;
   let listeningPaused = false; // "stop listening" was said: ignore voice until "Joshua" or "Jay" is heard
+  let joshuaAwake = false; // called by name and not yet told "stop listening": every turn is answered
   const STOP_LISTENING = /\bstop listening\b/i;
   let isConversationActive = false;
   let lastRecognitionError = null;
@@ -1665,16 +1666,18 @@
       if (heard && STOP_LISTENING.test(heard)) {
         // "stop listening" anywhere in what you said: go quiet, send nothing
         listeningPaused = true;
+        joshuaAwake = false;
         console.info('stop listening: Joshua is quiet until he hears "Joshua" or "Jay"');
         heard = '';
         lastHeardText = '';
-      } else if (heard && !addressedToJoshua(heard)) {
-        // no "Joshua" or "Jay" at the start (or still paused): ignore it, don't send it
+      } else if (heard && !joshuaAwake && !addressedToJoshua(heard)) {
+        // asleep (fresh page or after "stop listening") and no "Joshua" or "Jay" at the start: ignore it, don't send it
         console.info(`wake word: ignored "${heard.slice(0, 80)}" (no "Joshua" or "Jay" at the start)`);
         heard = '';
         lastHeardText = '';
       } else if (heard) {
-        listeningPaused = false; // he was called by name: wake up and answer
+        joshuaAwake = true; // called by name (or already awake): stay awake and answer
+        listeningPaused = false;
       }
       talkOver.from = null;
       userIsTalking = false;
