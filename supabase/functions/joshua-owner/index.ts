@@ -545,9 +545,10 @@ function splitReply(raw: string) {
     m = /^CODE\s*\|\s*(.*)$/.exec(t);
     if (m) {
       const [target, ...rest] = m[1].split("|").map((x) => x.trim());
-      const known = /^(page|brain|both)$/i.test(target);
-      const arg = (known ? rest.join(" | ") : m[1]).trim();
-      if (arg) codeCmds.push({ action: "edit", arg: arg.slice(0, 2000), target: known ? target.toLowerCase() : "both" });
+      const alias: Record<string, string> = { page: "page", html: "page", "index.html": "page", ui: "page", frontend: "page", web: "page", brain: "brain", backend: "brain", server: "brain", both: "both", all: "both" };
+      const t2 = alias[target.toLowerCase()];
+      const arg = (t2 ? rest.join(" | ") : m[1]).trim();
+      if (arg) codeCmds.push({ action: "edit", arg: arg.slice(0, 2000), target: t2 ?? "both" });
       continue;
     }
     m = /^SPOTIFY\s*\|\s*(.*)$/i.exec(t);
@@ -2454,6 +2455,8 @@ async function withCoder<T>(run: (models: string[]) => Promise<T>, onTry?: (mode
   throw last ?? new Error("no coding model answered");
 }
 
+const LOOKS_CUE = /\b(colou?rs?|orb|glow\w*|pink|blue|green|red|purple|orange|yellow|white|black|button|screen|font|captions?|layout|animat\w*|icons?|cards?|theme|background|dark mode|light mode|style|css|ui|looks?)\b/i;
+
 const CODER_PROMPT = `You are editing the source code of Joshua, ${OWNER_NAME}'s personal voice AI companion. ${OWNER_NAME} asked for a change. Make the smallest correct edit that does exactly that.
 Files you may be given:
 - index.html: Joshua's web page (one file: HTML, Tailwind-built CSS in a <style>, and plain JavaScript in <script> tags). Only Tailwind classes already used in the page exist; for new styling add plain CSS rules to the existing <style> block.
@@ -2470,12 +2473,15 @@ FILE: <path>
 <the new lines>
 >>>>>>> REPLACE
 (repeat FILE/SEARCH/REPLACE blocks as needed; SEARCH text must match the file exactly, including spaces)
+If the change needs a file you weren't given (for example it's about how Joshua looks, but you only have the brain), reply with exactly: NEED: <index.html or supabase/functions/joshua-owner/index.ts>
 If the request is impossible or unsafe, reply with exactly: CANNOT: <short reason>`;
 
 type Edit = { path: string; search: string; replace: string };
-function parseEdits(raw: string): { summary: string; edits: Edit[]; cannot?: string } {
+function parseEdits(raw: string): { summary: string; edits: Edit[]; cannot?: string; need?: string } {
   const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^```\w*\n?|```$/gm, "");
   const cannot = /^\s*CANNOT:\s*(.+)$/m.exec(text)?.[1];
+  const needRaw = /^\s*NEED:\s*(.+)$/m.exec(text)?.[1] ?? "";
+  const need = /index\.html|page/i.test(needRaw) ? SELF_FILES.page : /index\.ts|brain|function/i.test(needRaw) ? SELF_FILES.brain : undefined;
   const summary = (/^\s*SUMMARY:\s*(.+)$/m.exec(text)?.[1] ?? "").trim();
   const edits: Edit[] = [];
   let path = "";
@@ -2484,7 +2490,7 @@ function parseEdits(raw: string): { summary: string; edits: Edit[]; cannot?: str
     if (m[1]) path = m[1].replace(/^\.?\//, "");
     else if (path) edits.push({ path, search: m[2], replace: m[3] });
   }
-  return { summary, edits, cannot };
+  return { summary, edits, cannot, need };
 }
 
 function applyEdits(src: Record<string, string>, edits: Edit[]): { out: Record<string, string>; error?: string } {
@@ -2606,6 +2612,8 @@ function diffStats(files: ChangeFile[] | null | undefined): string {
 async function draftChange(request: string, target: string) {
   const id = crypto.randomUUID();
   const want = target === "page" ? ["page"] : target === "brain" ? ["brain"] : ["page", "brain"];
+  // how he looks lives in the page, whatever target was picked
+  if (!want.includes("page") && LOOKS_CUE.test(request)) want.unshift("page");
   const { error } = await db.from("joshua_code_changes").insert({ id, request, target: want.join("+"), status: "drafting" });
   if (error) {
     console.error("self-edit: couldn't start (is the joshua_code_changes table there?)", error);
@@ -2624,10 +2632,12 @@ async function draftChange(request: string, target: string) {
       src[path] = text;
     }
     await step(`read ${Object.entries(src).map(([p, t]) => `${p} (${t.split("\n").length} lines)`).join(" and ")} from GitHub at ${base.slice(0, 7)}`);
-    const shown = Object.entries(src).map(([p, t]) => `===== FILE: ${p} =====\n${p.endsWith(".html") ? readablePage(t) : t}`).join("\n\n");
+    const show = () => Object.entries(src).map(([p, t]) => `===== FILE: ${p} =====\n${p.endsWith(".html") ? readablePage(t) : t}`).join("\n\n");
+    let shown = show();
     let feedback = "";
+    let added = false;
     let result: { out: Record<string, string>; summary: string } | null = null;
-    for (let attempt = 0; attempt < 2 && !result; attempt++) {
+    for (let attempt = 0; attempt < (added ? 3 : 2) && !result; attempt++) {
       const tried: string[] = [];
       if (deadline - Date.now() < 30_000) throw new Error(OUT_OF_TIME);
       const raw = await withCoder((models) => {
@@ -2648,6 +2658,20 @@ async function draftChange(request: string, target: string) {
       const who = tried.filter((t) => !t.includes(" failed (")).pop() ?? "a coding model";
       const fails = tried.filter((t) => t.includes(" failed ("));
       await step(`attempt ${attempt + 1}: ${fails.length ? `${fails.join("; ")}; then ` : ""}${who} wrote ${p.edits.length} edit${p.edits.length === 1 ? "" : "s"}${p.edits.length ? ` to ${[...new Set(p.edits.map((e) => e.path))].join(", ")}` : ""}`);
+      // it needs a file it wasn't given: add it once and ask again
+      const missing = p.need ?? (p.cannot && /not (been )?(provided|given|included)|wasn't (provided|given)|need(s)? (the|to see)|web ?page|index\.html|page file/i.test(p.cannot)
+        ? (src[SELF_FILES.page] === undefined ? SELF_FILES.page : src[SELF_FILES.brain] === undefined ? SELF_FILES.brain : undefined)
+        : undefined);
+      if (missing && src[missing] === undefined && !added) {
+        const text = await ghFile(missing, base);
+        if (text === null) throw new Error(`${missing} isn't on GitHub`);
+        src[missing] = text;
+        shown = show();
+        added = true;
+        feedback = "";
+        await step(`the coding model needs ${missing} too; added it (${text.split("\n").length} lines) and asking again`);
+        continue;
+      }
       if (p.cannot) throw new Error(`the coding model says it can't: ${p.cannot}`);
       if (!p.edits.length) {
         feedback = "\nYour last answer had no FILE/SEARCH/REPLACE blocks. Use the exact format.";
@@ -3020,9 +3044,11 @@ async function runCodeCommands(cmds: { action: string; arg: string; target: stri
 
 const CODE_TOOL = `EDITING YOUR OWN CODE
 You can change your own code: your page (index.html: how you look and behave in the browser) and your brain (supabase/functions/joshua-owner/index.ts: memory, ${AGENT_NAME}, Spotify, video, everything you do). Only when ${OWNER_NAME} asks for a change to you.
-- To start a change, put this on its own line at the END of your reply (hidden, never spoken):
+- To start a change, put this as the FIRST line of your reply, on its own line (hidden, never spoken), then say briefly that you're working on it:
 CODE|<page, brain or both>|<exactly what he wants changed, specific and complete>
-  Then say briefly that you're working on it. A coding model writes it in the background; that takes a minute or two.
+  page = anything he sees or hears in the browser: colors, the orb, glow, captions, buttons, cards, layout, animation, the camera view, the mic. brain = memory, what you know, ${AGENT_NAME}, Spotify, how you think and reply. Not sure: both.
+  A coding model writes it in the background; that takes a minute or two.
+- Only say you're working on a change if you wrote the CODE line in that same reply. A change that isn't listed in CONTEXT's YOUR CODE CHANGES was never started (for example, he cut you off before you wrote it): don't pretend it's in progress; tell him and start it now.
 - When CONTEXT shows the change is READY, tell him in plain words what it will change (no code) and ask if you should publish it. Only when he clearly says yes, add the line: CODE_OK
   If he says no, add: CODE_NO
 - If he wants the last change taken back ("undo that", "put it back"), add: CODE_UNDO
@@ -3477,6 +3503,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (!interrupted) {
           splitter.end();
           await audioInOrder;
+        } else if (SELF_OK && !announce) {
+          // he was cut off, but a change request he'd already written out still counts (it goes first in the reply)
+          const written = splitter.raw.slice(0, splitter.raw.lastIndexOf("\n") + 1);
+          const started = splitReply(written).code.filter((c) => c.action === "edit");
+          if (started.length) background(runCodeCommands(started));
         }
         const reply = spoken.join(" ").trim();
         if (!reply) {
