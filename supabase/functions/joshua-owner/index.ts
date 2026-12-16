@@ -256,6 +256,7 @@ type Memory = {
   updated_at: string | null;
   expires_at?: string | null;
   pinned?: boolean;
+  short_note?: string | null;
 };
 type Person = {
   id: string;
@@ -354,15 +355,17 @@ const prepareContext = async (force = false): Promise<Prepared> => {
 
 async function fetchMemoryRows(): Promise<Memory[]> {
   const nowIso = new Date().toISOString();
-  return must(
+  const rows = must(
     await db
       .from("joshua_brain_memory")
-      .select("id,kind,content,importance,emotion,about,created_at,updated_at,expires_at,pinned")
+      .select("id,kind,content,short_note,importance,emotion,about,created_at,updated_at,expires_at,pinned")
       .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
       .order("importance", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(800),
   ) as Memory[];
+  // replies load only the short note of an emotional memory; the full detail stays in storage
+  return rows.map((m) => (m.short_note?.trim() ? { ...m, content: m.short_note } : m));
 }
 
 type Ranked = {
