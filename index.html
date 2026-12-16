@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-blMePKVrelkMnJXerfmVIJH1k1D0A2aG8pTl8eyAPjg=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-N1g2aOqOzK0WbEtgL5e4OAGWjl8iuLcAjAkFHhatXJs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-126LZl4okLvCP80VKjM4vr4Y57S3+x1M+1WHlrFaWYw=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-N1g2aOqOzK0WbEtgL5e4OAGWjl8iuLcAjAkFHhatXJs=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -1465,6 +1465,7 @@
     let finalTranscript = '';
     let lastHeardText = '';
     let lastHadInterim = false;
+    let keptWords = ''; // words on screen when the mic stopped on its own; shown again when it restarts
 
     const clearEndOfTurnTimer = () => {
       if (endOfTurnTimer) {
@@ -1498,7 +1499,8 @@
       lastHadInterim = false;
       userIsTalking = false;
       setAgentState('listening', 'Listening...');
-      updateCaption('You', 'Listening...');
+      updateCaption('You', keptWords || 'Listening...');
+      keptWords = '';
       if (!cam.stream) startMicAnalyser(); // on video, iPhones can't share the mic with a second feed
       warmUp();
     };
@@ -1590,6 +1592,7 @@
       } else if (lookPending) {
         lookNow();
       } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted') {
+        keptWords = lastHeardText; // mic stopped on its own: keep the words on screen while it restarts
         setAgentState('idle', 'Listening...');
         scheduleAutoListen(250);
       } else if (agentState === 'listening') {
@@ -1870,7 +1873,7 @@
     if (!listenMismatchSince) listenMismatchSince = Date.now();
     else if (Date.now() - listenMismatchSince > 3000) {
       listenMismatchSince = 0;
-      if (listenRetries < 2 && handsFreeMode && isConversationActive) {
+      if (handsFreeMode && isConversationActive) {
         listenRetries++;
         reportGlitch('mic_restart', 'the screen said listening but the mic was off, so it restarted the mic');
         setAgentState('idle', 'Ready to talk');
