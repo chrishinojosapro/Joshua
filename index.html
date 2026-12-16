@@ -342,6 +342,8 @@
 
   let agentState = 'idle';
   let handsFreeMode = true;
+  let listeningPaused = false; // "stop listening" was said: ignore voice until "Joshua" or "Jay" is heard
+  const STOP_LISTENING = /\bstop listening\b/i;
   let isConversationActive = false;
   let lastRecognitionError = null;
   let endOfTurnTimer = null;
@@ -1660,11 +1662,19 @@
       }
       stopMicAnalyser();
       let heard = finalTranscript.trim();
-      if (heard && !addressedToJoshua(heard)) {
-        // background speech with no name at the start: ignore it, don't send it
+      if (heard && STOP_LISTENING.test(heard)) {
+        // "stop listening" anywhere in what you said: go quiet, send nothing
+        listeningPaused = true;
+        console.info('stop listening: Joshua is quiet until he hears "Joshua" or "Jay"');
+        heard = '';
+        lastHeardText = '';
+      } else if (heard && !addressedToJoshua(heard)) {
+        // no "Joshua" or "Jay" at the start (or still paused): ignore it, don't send it
         console.info(`wake word: ignored "${heard.slice(0, 80)}" (no "Joshua" or "Jay" at the start)`);
         heard = '';
         lastHeardText = '';
+      } else if (heard) {
+        listeningPaused = false; // he was called by name: wake up and answer
       }
       talkOver.from = null;
       userIsTalking = false;
@@ -1679,7 +1689,7 @@
         lookNow();
       } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted') {
         keptWords = lastHeardText; // mic stopped on its own: keep the words on screen while it restarts
-        setAgentState('idle', 'Listening...');
+        setAgentState('idle', listeningPaused ? 'Paused. Say "Joshua" to wake me.' : 'Listening...');
         scheduleAutoListen(250);
       } else if (agentState === 'listening') {
         setAgentState('idle', 'Ready to talk');
