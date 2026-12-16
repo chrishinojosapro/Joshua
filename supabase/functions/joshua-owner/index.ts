@@ -54,6 +54,7 @@ const SHORT_TERM_TURNS = 40; // recent turns sent to the model every reply
 const SUMMARIZE_AFTER = 60; // unsummarized turns before older ones get folded into memory
 const SUMMARIZE_BATCH = 20;
 const RELEVANT_MEMORIES = 30;
+const FULL_TURNS = 10; // recent turns he sees word for word; older ones are shortened
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -1737,6 +1738,9 @@ function latestUserText(body: Body): string {
   return userText;
 }
 
+// Sits right after his newest message, where a small model actually pays attention.
+const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before.]`;
+
 function composeTurn(
   ctx: Prepared,
   userText: string,
@@ -1769,11 +1773,14 @@ function composeTurn(
   const lastTurnAt = turns.at(-1)?.created_at ?? null;
   const history: ChatMsg[] = [];
   let prev: string | null = null;
-  for (const t of turns) {
-    history.push({ role: t.role, content: (t.role === "user" ? timeTag(prev, new Date(t.created_at)) : "") + t.content });
+  turns.forEach((t, i) => {
+    // the last few exchanges in full; older ones shortened, so a small model isn't buried in (and copying) its own old replies
+    const old = i < turns.length - FULL_TURNS;
+    const content = old && t.content.length > (t.role === "assistant" ? 300 : 700) ? `${t.content.slice(0, t.role === "assistant" ? 240 : 600).replace(/\s+\S*$/, "")} …` : t.content;
+    history.push({ role: t.role, content: (t.role === "user" ? timeTag(prev, new Date(t.created_at)) : "") + content });
     prev = t.created_at;
-  }
-  history.push({ role: "user", content: timeTag(lastTurnAt, new Date()) + userText });
+  });
+  history.push({ role: "user", content: `${timeTag(lastTurnAt, new Date())}${userText}\n\n${NOW_NOTE}` });
   const messages: ChatMsg[] = [
     { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${WEB_TOOL}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
     ...history,
@@ -3393,6 +3400,27 @@ async function checkDeploys() {
   await sweepStaleDrafts();
 }
 
+/** A ready change whose files changed on GitHub since (newer code was uploaded) can't be published; set it aside so he doesn't think it's waiting. */
+let outdatedCheckedAt = 0;
+async function sweepOutdatedReady() {
+  if (Date.now() - outdatedCheckedAt < 120_000) return;
+  outdatedCheckedAt = Date.now();
+  const { data } = await db.from("joshua_code_changes").select("id,files,request").eq("status", "ready").limit(5);
+  const ready = (data ?? []) as Pick<CodeChange, "id" | "files" | "request">[];
+  if (!ready.length) return;
+  const head = await ghHead();
+  for (const c of ready) {
+    const moved: string[] = [];
+    for (const f of c.files ?? []) if ((await ghFile(f.path, head)) !== f.before) moved.push(f.path);
+    if (moved.length) {
+      await note(c.id, `set aside: ${moved.join(" and ")} changed on GitHub after this was written (newer code was uploaded), so it can't be published as is`, {
+        status: "declined",
+        error: "out of date: newer code was uploaded to GitHub after you wrote this, so it was set aside. Look at what's live now before offering it again.",
+      });
+    }
+  }
+}
+
 /** A draft whose background job was stopped partway shouldn't hang forever. */
 async function sweepStaleDrafts() {
   const { data } = await db.from("joshua_code_changes").select("id").eq("status", "drafting").lt("updated_at", new Date(Date.now() - 6 * 60_000).toISOString()).limit(5);
@@ -3432,6 +3460,7 @@ async function codeChangesContext(userText = ""): Promise<{ text: string; untold
   const since = new Date(Date.now() - 2 * 864e5).toISOString();
   const { data: active } = await db.from("joshua_code_changes").select("id").in("status", ["published", "undone"]).gte("updated_at", since).limit(3);
   const asked = CODE_CUE.test(userText) || CHANGE_ASK.test(userText);
+  await Promise.race([sweepOutdatedReady().catch((e) => console.error("self-edit: couldn't check ready changes", e instanceof Error ? e.message : e)), new Promise((r) => setTimeout(r, 6000))]);
   // fresh status when something is deploying or he asks
   if ((active ?? []).length || asked) await Promise.race([checkDeploys(), new Promise((r) => setTimeout(r, 8000))]);
   const { data } = await db.from("joshua_code_changes").select("*")
@@ -3446,7 +3475,7 @@ async function codeChangesContext(userText = ""): Promise<{ text: string; untold
     drafting: "you're still writing it",
     ready: "READY and waiting for his OK. Tell him in plain words what it will change and ask if you should publish it",
     failed: "it didn't work",
-    declined: "he said no, so it was dropped",
+    declined: "set aside (he said no, or it went out of date); it won't be published",
     published: "pushed to GitHub; GitHub is checking and deploying it now",
     live: "LIVE now (GitHub's checks passed)",
     rolled_back: "it FAILED on GitHub, so it was taken back; your last working version is what's running, nothing is broken",
