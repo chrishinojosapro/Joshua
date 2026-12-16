@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-P1Qik2oqtnhOb2SRiR7XTDT+bmf3ny3XKsmsIUXZvjM=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-i+KWnsi9oR+3XV7XmRS3uyidmwo+v3510JKjktPI/PU=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -422,6 +422,8 @@
 
   function setAgentState(newState, statusMsg) {
     if ((agentState === 'speaking' || agentState === 'thinking') && newState !== agentState) quietSince = Date.now();
+    if (newState === 'speaking') startTalkOver();
+    else if (agentState === 'speaking') stopTalkOver();
     agentState = newState;
     document.body.dataset.state = newState;
     ambientGlow.className = `fixed inset-0 pointer-events-none z-0 glow-${newState}`;
@@ -627,6 +629,82 @@
       currentAudioUrl = null;
     }
     setAgentState('idle', 'Ready to talk');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Talking over Joshua: while he speaks, the mic listens quietly (echo-cancelled,
+  // so his own voice doesn't count). Start talking and he stops mid-sentence and listens.
+  // ---------------------------------------------------------------------------
+  const talkOver = { stream: null, analyser: null, timer: null, starting: false, buf: null, floor: 0, loud: 0, since: 0, pending: false, misses: 0, off: false };
+
+  async function startTalkOver() {
+    if (talkOver.timer || talkOver.starting || talkOver.off || cam.stream || !navigator.mediaDevices?.getUserMedia) return;
+    talkOver.starting = true;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+      if (agentState !== 'speaking') {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      talkOver.stream = stream;
+      talkOver.analyser = audioCtx.createAnalyser();
+      talkOver.analyser.fftSize = 1024;
+      audioCtx.createMediaStreamSource(stream).connect(talkOver.analyser);
+      talkOver.buf = new Float32Array(talkOver.analyser.fftSize);
+      talkOver.floor = 0;
+      talkOver.loud = 0;
+      talkOver.since = Date.now();
+      talkOver.timer = setInterval(checkTalkOver, 50);
+    } catch (e) {
+      console.warn('Talking over Joshua is unavailable:', e);
+    } finally {
+      talkOver.starting = false;
+    }
+  }
+
+  function stopTalkOver() {
+    if (talkOver.timer) clearInterval(talkOver.timer);
+    talkOver.timer = null;
+    if (talkOver.stream) talkOver.stream.getTracks().forEach((t) => t.stop());
+    talkOver.stream = null;
+    talkOver.analyser = null;
+  }
+
+  function checkTalkOver() {
+    if (agentState !== 'speaking' || !talkOver.analyser) return stopTalkOver();
+    talkOver.analyser.getFloatTimeDomainData(talkOver.buf);
+    let sum = 0;
+    for (const v of talkOver.buf) sum += v * v;
+    const level = Math.sqrt(sum / talkOver.buf.length);
+    // how loud his own voice and the room come back through the mic; it adapts as he talks
+    const threshold = Math.max(0.03, talkOver.floor * 3.2);
+    if (level > threshold) talkOver.loud++;
+    else {
+      talkOver.loud = Math.max(0, talkOver.loud - 1);
+      talkOver.floor = talkOver.floor ? talkOver.floor * 0.92 + level * 0.08 : level;
+    }
+    // a third of a second of you clearly talking (ignored for the first half second while it settles)
+    if (talkOver.loud >= 7 && Date.now() - talkOver.since > 500) {
+      stopTalkOver();
+      talkOver.pending = true;
+      stopSpeaking(); // he stops mid-sentence; the brain keeps only what he actually said
+      isConversationActive = true;
+      startListening();
+    }
+  }
+
+  /** After a talk-over: did you actually say something? If his own voice keeps setting it off, turn it off. */
+  function talkOverResult(heard) {
+    if (!talkOver.pending) return;
+    talkOver.pending = false;
+    talkOver.misses = heard ? 0 : talkOver.misses + 1;
+    if (talkOver.misses >= 2) {
+      talkOver.off = true;
+      reportGlitch('talk_over_off', 'talking over Joshua kept going off with nobody speaking (probably his own voice through the speakers), so it was turned off for now');
+      showToast("Talking over Joshua kept triggering on his own voice, so it's off for now. Headphones help, or tap the button to stop him.", 'warn');
+    }
   }
 
   function toAudioUrl(base64Audio) {
@@ -1427,6 +1505,7 @@
       stopMicAnalyser();
       const heard = finalTranscript.trim();
       userIsTalking = false;
+      talkOverResult(heard);
       if (heard) {
         cancelLook(); // if he was only glancing at the camera, what you said comes first
         if (isRequestActive) showToast('Joshua was still answering, so that was not sent. Say it again.', 'warn');
