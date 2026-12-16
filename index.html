@@ -2130,6 +2130,7 @@ SOFTWARE.
       const asked = durationFrom(text);
       applyNewTimer(asked >= 1000 ? Math.min(asked, MAX_MS) : DEFAULT_MS);
       card.hidden = false;
+      startBtn.click(); // start counting right away
     }
   };
 
