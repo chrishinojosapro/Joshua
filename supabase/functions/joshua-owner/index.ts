@@ -599,6 +599,7 @@ type LlmOpts = {
   stream?: boolean;
   effort?: "low" | "medium" | "high";
   timeoutMs?: number;
+  web?: boolean;
 };
 
 async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
@@ -620,6 +621,7 @@ async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number)
         temperature: opts.temperature ?? 0.9,
         ...(opts.penalties ? { frequency_penalty: 0.5, presence_penalty: 0.4 } : {}),
         ...(opts.stream ? { stream: true } : {}),
+        ...(opts.web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
         reasoning: opts.effort ? { effort: opts.effort, exclude: true } : { exclude: true },
       }),
       signal: AbortSignal.timeout(timeoutMs),
@@ -1226,7 +1228,7 @@ function capabilitiesSection(): string {
       ? `- You control ${OWNER_NAME}'s Spotify directly (play songs, albums, artists, his playlists and liked songs; pause, skip, volume, shuffle, queue, switch devices) and can see what's playing. It needs Spotify open on one of his devices, and Premium.`
       : "",
     "- Live video: when he turns on video on the Joshua page, you watch his camera live while you talk (you see him, what he holds up and his surroundings). When video is off, you can't see anything.",
-    `- On your own you can't: browse the web or look up news, see his screen (or his camera while video is off), send texts, ${EMAIL_OK ? `email anyone except ${AGENT_NAME} (though ${AGENT_NAME} can)` : "send emails"}, make calls, or message him first. You only talk when he talks to you, so you can't set alarms or timers; you can remember something and bring it up next time.${EMAIL_OK ? ` For anything you can't do yourself, ask ${AGENT_NAME} to do it.` : ""}`,
+    `- You can look up current information on the web yourself (weather, news, tonight's shows and events, scores, prices and similar) and answer from what you find; you don't need ${AGENT_NAME} for a quick lookup. On your own you can't: see his screen (or his camera while video is off), send texts, ${EMAIL_OK ? `email anyone except ${AGENT_NAME} (though ${AGENT_NAME} can)` : "send emails"}, make calls, or message him first. You only talk when he talks to you, so you can't set alarms or timers; you can remember something and bring it up next time.${EMAIL_OK ? ` For anything you can't do yourself, ask ${AGENT_NAME} to do it.` : ""}`,
     SELF_OK
       ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change, you explain it, and it's published only after he says yes. GitHub checks brain changes and restores the last working version automatically if anything breaks, and he can say "undo that". You can't change your sign-in lock, security rules or secret keys, and you never see API keys or passwords.`
       : "- You can't change your own code, settings or instructions; he does that. You never see API keys or passwords.",
@@ -3350,23 +3352,62 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
   );
 }
 
+const WEB_CUE =
+  /\b(weather|forecast|temperature|raining|rain today|sunny|cloudy|humidity|wind speed|news|headlines?|latest news|current events?|who'?s playing|playing (at|tonight|today|nearby)|concerts?|shows? (tonight|today|nearby|this week)|events? (tonight|today|nearby|this week)|tickets?|score|game (tonight|today)|stock|price of|traffic|open now|opening hours|exchange rate|look (it |this |that )?up|search (the web|online|for)|google|check online|find out online)\b/i;
+
+async function webSearchContext(userText: string, recent: Turn[]): Promise<string> {
+  const recentText = recent.slice(-2).map((t) => t.content).join(" ");
+  const asked = WEB_CUE.test(userText) ||
+    (WEB_CUE.test(recentText) && userText.length < 120 && /\?|\b(what|when|where|who|how|which)\b/i.test(userText));
+  if (!asked || !OPENROUTER_KEY) return "";
+  const query = (WEB_CUE.test(userText) ? userText : `${recentText} ${userText}`).trim().slice(0, 300);
+  const head = "WEB SEARCH (you just looked this up on the web yourself; answer from this, in plain spoken words, and don't guess beyond it):";
+  try {
+    const r = await openRouter(
+      [
+        { role: "system", content: "Search the web and answer the question concisely from current sources. Include the key facts, dates, times and places. If the sources disagree or are unclear, say so." },
+        { role: "user", content: query },
+      ],
+      { maxTokens: 700, temperature: 0.2, web: true },
+      20000,
+    );
+    const data = await r.json().catch(() => null);
+    const msg = data?.choices?.[0]?.message as { content?: unknown; annotations?: unknown } | undefined;
+    const text = typeof msg?.content === "string" ? msg.content.trim() : "";
+    if (!text) return `${head}\n- The web search came back empty. Say plainly that you couldn't look it up just now instead of guessing.`;
+    const lines = [head, text.slice(0, 3000)];
+    const anns = Array.isArray(msg?.annotations) ? msg.annotations : [];
+    const cites: string[] = [];
+    for (const a of anns) {
+      const c = (a as { url_citation?: { title?: string; url?: string } })?.url_citation;
+      if (c?.url) cites.push(`${c.title || c.url} (${c.url})`);
+    }
+    if (cites.length) lines.push(`Sources: ${[...new Set(cites)].slice(0, 5).join("; ")}`);
+    return lines.join("\n");
+  } catch (e) {
+    console.error("web search failed", e);
+    return `${head}\n- The web search didn't work just now. Say plainly that you couldn't look it up instead of guessing.`;
+  }
+}
+
 async function handleChat(body: Body, ctx: Promise<Prepared>) {
   const userText = latestUserText(body);
   const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticSearch(userText, ctx)]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, webInfo] = await Promise.all([
     codeContext(userText, prepared.turns),
     selfContext(userText),
     agentContext(userText),
     sheetContext(userText, prepared.turns),
     spotifyContext(userText, prepared.turns),
+    webSearchContext(userText, prepared.turns),
   ]);
   const { messages, mem, turns } = composeTurn(
     prepared,
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo, webInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   await addTurn("user", userText);
@@ -3577,12 +3618,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     announce ? noSemantic() : semanticSearch(userText, ctx),
   ]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, webInfo] = await Promise.all([
     announce ? "" : codeContext(userText, prepared.turns),
     selfContext(announce ? "" : userText),
     agentContext(announce ? "" : userText),
     announce ? "" : sheetContext(userText, prepared.turns),
     announce ? "" : spotifyContext(userText, prepared.turns),
+    announce ? "" : webSearchContext(userText, prepared.turns),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -3590,7 +3632,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo, webInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
