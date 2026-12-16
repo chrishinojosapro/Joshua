@@ -2071,13 +2071,35 @@ SOFTWARE.
     tick = null;
   }
 
+  let chimeCtx = null;
+  function chime() {
+    try {
+      chimeCtx = chimeCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (chimeCtx.state === 'suspended') chimeCtx.resume().catch(() => {});
+      [0, 0.35, 0.7].forEach((at) => {
+        const osc = chimeCtx.createOscillator();
+        const gain = chimeCtx.createGain();
+        const t = chimeCtx.currentTime + at;
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+        osc.connect(gain).connect(chimeCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+    } catch { /* no audio available: the card still shows it finished */ }
+  }
+
   function step() {
     remaining = Math.max(0, endAt - Date.now());
     if (remaining <= 0) {
       stopTicking();
-      card.classList.remove('timer-done');
       remaining = startMs;
-      card.hidden = true; // finished: the card goes away
+      card.hidden = false; // finished: stay up until he dismisses it
+      card.classList.add('timer-done');
+      chime();
     }
     render();
   }
