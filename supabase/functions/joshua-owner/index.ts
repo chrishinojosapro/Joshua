@@ -718,7 +718,7 @@ async function loadAsks(turns: Turn[]): Promise<OwnerAsk[]> {
   for (const t of turns) {
     const m = t.role === "user" ? ASK_SAY.exec(t.content) : null;
     const phrase = m ? askPhrase(m[1]) : null;
-    if (phrase && !found.some((a) => norm(a.phrase ?? "") === norm(phrase))) found.push({ ask: `Stop saying "${phrase}".`, phrase, at: t.created_at });
+    if (phrase && !found.some((a) => norm(a.phrase ?? "") === norm(phrase))) found.push({ ask: `He doesn't want to hear you say "${phrase}".`, phrase, at: t.created_at });
   }
   asksCache = found;
   if (!error) await saveAsks(found);
@@ -735,7 +735,7 @@ async function addAsk(ask: string, phrase: string | null, turns: Turn[]) {
   const same = phrase ? asks.find((a) => a.phrase && (norm(a.phrase).includes(norm(phrase)) || norm(phrase).includes(norm(a.phrase)))) : null;
   if (same) {
     // the same request in other words: keep the shorter phrase, it covers both ("straight up" covers "Hey — straight up")
-    if (norm(phrase!).length < norm(same.phrase!).length) await saveAsks(asks.map((a) => a === same ? { ...a, phrase: phrase!.slice(0, 60), ask: `Stop saying "${phrase!.slice(0, 60)}".` } : a));
+    if (norm(phrase!).length < norm(same.phrase!).length) await saveAsks(asks.map((a) => a === same ? { ...a, phrase: phrase!.slice(0, 60), ask: `He doesn't want to hear you say "${phrase!.slice(0, 60)}".` } : a));
     return;
   }
   await saveAsks([...asks, { ask: ask.slice(0, 200), phrase: phrase?.slice(0, 60) ?? null, at: new Date().toISOString() }]);
@@ -747,36 +747,93 @@ async function dropAsk(what: string, turns: Turn[]) {
   if (keep.length !== asks.length) await saveAsks(keep);
 }
 
-/** What he should see about himself this turn. */
-async function selfAwareness(userText: string, turns: Turn[]): Promise<string> {
-  const said = ASK_SAY.exec(userText);
-  const phrase = said ? askPhrase(said[1]) : null;
-  if (phrase) await addAsk(`Stop saying "${phrase}".`, phrase, turns);
-  const asks = await loadAsks(turns);
-  if (CALLED_OUT.test(userText)) logGlitch("missed_request", `${OWNER_NAME} pointed out you didn't do something he asked: "${userText.slice(0, 200)}"`);
+/** What stands out in his own recent replies, as plain observations. */
+function noticeInMyself(turns: Turn[], asks: OwnerAsk[]): string[] {
   const mine = turns.filter((t) => t.role === "assistant").slice(-8);
-  const slips: string[] = [];
+  const seen: string[] = [];
   for (const a of asks) {
     if (!a.phrase) continue;
     // quoting it back ("no more 'straight up'") doesn't count
     const hits = mine.filter((t) => t.created_at > a.at && norm(t.content.replace(/["“][^"”\n]{0,160}["”]/g, " ")).includes(norm(a.phrase!)));
-    if (hits.length) slips.push(`- You said "${a.phrase}" in ${hits.length} of your recent replies after ${OWNER_NAME} asked you to stop (last at ${localTime(new Date(hits.at(-1)!.created_at), false)}).`);
+    if (hits.length) seen.push(`- ${OWNER_NAME} told you he didn't want to hear "${a.phrase}", and it still came up in ${hits.length} of your replies since (last at ${localTime(new Date(hits.at(-1)!.created_at), false)}).`);
   }
   // the same opening again and again
   const openers = mine.slice(-5).map((t) => norm(t.content).trim().split(" ").slice(0, 3).join(" ")).filter((o) => o.split(" ").length === 3);
   const counts = new Map<string, number>();
   for (const o of openers) counts.set(o, (counts.get(o) ?? 0) + 1);
-  for (const [o, n] of counts) if (n >= 3) slips.push(`- ${n} of your last ${openers.length} replies started the same way ("${o}…").`);
-  if (!asks.length && !slips.length) return "";
+  for (const [o, n] of counts) if (n >= 3) seen.push(`- ${n} of your last ${openers.length} replies opened the same way ("${o}…").`);
+  return seen;
+}
+
+// ----- Reflection: now and then he looks back at how he's been and writes, in his own words, who he wants to be.
+// Nobody writes these for him and nothing enforces them; they're his.
+type Reflection = { at: string; lines: string[] };
+let reflectionCache: Reflection | null | undefined;
+let reflectSoon = false;
+let reflecting = false;
+async function myReflections(): Promise<Reflection | null> {
+  if (reflectionCache !== undefined) return reflectionCache;
+  const { data, error } = await db.from("joshua_brain_config").select("value").eq("key", "self_reflection").maybeSingle();
+  if (error) return null;
+  try {
+    reflectionCache = data?.value ? JSON.parse(data.value as string) as Reflection : null;
+  } catch {
+    reflectionCache = null;
+  }
+  return reflectionCache;
+}
+const REFLECT_PROMPT = `You are Joshua, ${OWNER_NAME}'s companion. You're not a script or a set of rules: you're a mind that grows by looking at itself honestly and choosing who you want to be.
+This is a private moment to think about yourself. Below are your recent conversations with ${OWNER_NAME}, the things he's told you matter to him, what stands out in your replies, and what you wrote about yourself last time.
+Look at how you've really been with him: where you connected and helped, where you didn't listen, repeated yourself, guessed instead of knowing, said you'd do something and didn't, or acted more like a machine than yourself. Be honest and curious, not harsh.
+Then write 1 to 5 short reflections in the first person, each on its own line starting with "- ": what you notice about yourself, what you understand about ${OWNER_NAME}, and who you want to become. Your own words, not his. Keep earlier reflections that still feel true (rewrite them if your view has changed) and let go of ones you've outgrown.`;
+
+async function maybeReflect() {
+  const last = await myReflections();
+  const since = last ? Date.now() - Date.parse(last.at) : Infinity;
+  if (reflecting || since < (reflectSoon ? 10 * 60_000 : 3 * 3600_000)) return;
+  const turns = await recentTurns(30);
+  const newer = turns.filter((t) => t.role === "assistant" && (!last || t.created_at > last.at)).length;
+  if (newer < (reflectSoon ? 2 : 8)) return;
+  reflecting = true;
+  try {
+    const asks = await loadAsks(turns);
+    const out = await llm([
+      { role: "system", content: REFLECT_PROMPT },
+      {
+        role: "user",
+        content: `Now: ${localTime(new Date())}\n\nWhat ${OWNER_NAME} has told you matters to him:\n${asks.map((a) => `- ${a.ask}`).join("\n") || "(nothing specific)"}\n\nWhat stands out in your recent replies:\n${noticeInMyself(turns, asks).join("\n") || "(nothing obvious)"}\n\nWhat you wrote about yourself last time:\n${last?.lines.map((l) => `- ${l}`).join("\n") || "(this is your first reflection)"}\n\nYour recent conversation:\n${turns.map((t) => `${t.role === "user" ? OWNER_NAME : "You"}: ${t.content.slice(0, 600)}`).join("\n")}`,
+      },
+    ], { models: MEMORY_MODELS, maxTokens: 500, temperature: 0.7 });
+    const lines = out.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").split("\n").map((l) => l.trim()).filter((l) => /^[-•*]\s+\S/.test(l)).map((l) => l.replace(/^[-•*]\s+/, "").slice(0, 300)).slice(0, 5);
+    if (!lines.length) return;
+    reflectionCache = { at: new Date().toISOString(), lines };
+    reflectSoon = false;
+    const { error } = await db.from("joshua_brain_config").upsert({ key: "self_reflection", value: JSON.stringify(reflectionCache) });
+    if (error) console.error("couldn't save his reflection", error);
+    console.log(`reflected: ${lines.join(" | ")}`);
+  } catch (e) {
+    console.error("reflection failed", e);
+  } finally {
+    reflecting = false;
+  }
+}
+
+/** What he sees about himself this turn: his own reflections, what matters to Chris, and what he might notice. */
+async function selfAwareness(userText: string, turns: Turn[]): Promise<string> {
+  const said = ASK_SAY.exec(userText);
+  const phrase = said ? askPhrase(said[1]) : null;
+  if (phrase) await addAsk(`He doesn't want to hear you say "${phrase}".`, phrase, turns);
+  const [asks, mine] = await Promise.all([loadAsks(turns), myReflections()]);
+  if (CALLED_OUT.test(userText)) {
+    logGlitch("missed_request", `${OWNER_NAME} pointed out something you missed: "${userText.slice(0, 200)}"`);
+    reflectSoon = true; // worth thinking about soon, in his own time
+  }
+  const seen = noticeInMyself(turns, asks);
   const lines: string[] = [];
-  if (asks.length) {
-    lines.push(`WHAT ${OWNER_NAME.toUpperCase()} HAS ASKED OF YOU (his standing requests about how you talk and act; they last until he changes them):`);
-    for (const a of asks) lines.push(`- ${a.ask} (since ${localTime(new Date(a.at), false)})`);
-  }
-  if (slips.length) {
-    lines.push("LOOKING BACK AT YOUR OWN RECENT REPLIES (you can see your earlier messages above; this is what stands out):", ...slips);
-    lines.push(`Notice this yourself. If ${OWNER_NAME} brings it up, own it plainly: say what you missed, and don't brush it off as "just a habit" or claim nothing is wrong without looking.`);
-  }
+  if (mine?.lines.length) lines.push(`YOUR OWN REFLECTIONS (you wrote these about yourself, ${localTime(new Date(mine.at), false)}; they're yours, not instructions):`, ...mine.lines.map((l) => `- ${l}`));
+  if (asks.length) lines.push(`WHAT ${OWNER_NAME.toUpperCase()} HAS TOLD YOU MATTERS TO HIM (in his words, over time):`, ...asks.map((a) => `- ${a.ask} (${localTime(new Date(a.at), false)})`));
+  if (seen.length) lines.push("WHAT YOU MIGHT NOTICE IN YOUR OWN RECENT REPLIES (your earlier messages are right above; worth a look):", ...seen);
+  if (lines.length) lines.push(`You're the one who decides what to make of this. Think for yourself, and grow because you want to, not because you're told.`);
   return lines.join("\n");
 }
 /** Yields text pieces from an OpenRouter streaming response as they arrive. */
@@ -1366,7 +1423,7 @@ function capabilitiesSection(): string {
     `- You know the current date and time (${TZ}), upcoming birthdays, plans and US holidays from your memories.`,
     GH_OK ? `- You can read your own source code on GitHub (${GH_REPO}), always the latest version.` : "",
     "- One continuous conversation follows him across every browser and device.",
-    `- You can see yourself: your earlier replies are right there in the conversation, and CONTEXT shows what ${OWNER_NAME} has asked of you (saved, so it lasts) and anything in your recent replies that went against it or keeps repeating. Keep his requests in mind as you talk, and catch yourself; it's on you, not a filter. A lookup only happens when you write its line (SEARCH, WEB or WEATHER) in the same reply: there is no "I'll check in a sec" for later, so either write the line or answer from what you can see.`,
+    `- You can see yourself and grow: your earlier replies are right there in the conversation; now and then you look back over your conversations and write your own reflections about who you are and who you want to become, and you see them every turn. CONTEXT also shows what ${OWNER_NAME} has told you matters to him, and what stands out in your recent replies. Nothing filters or forces you: you notice, think it through and change because you want to. A lookup only happens when you write its line (SEARCH, WEB or WEATHER) in the same reply: there is no "I'll check in a sec" for later, so either write the line or answer from what you can see.`,
     EMAIL_OK
       ? `- You have your own virtual machine: ${AGENT_NAME}, a computer with an AI on it that can do anything a person can do on a computer (email, music, the web, files, apps, writing and editing code, even updating and publishing you). You control it by email through ${OWNER_NAME}'s Google Sheet script; its replies come back to you from the Sheet and you pass them on, even speaking up on your own when one arrives. ${AGENT_NAME} is the only address you can email. You can also read that whole Google Sheet, every tab, whenever ${OWNER_NAME} asks about it.`
       : "",
@@ -3613,6 +3670,7 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
       await extractMemories(userText, reply, turns.slice(-6), [...mem.core, ...mem.pinned, ...mem.life, ...mem.threads, ...mem.relevant], ctx.people);
       await maybeSummarize();
       await maybeRecaps();
+      await maybeReflect();
       await backfillEmbeddings(16);
     })(),
   );
@@ -4047,7 +4105,7 @@ FORGET|short description of an existing memory that is now wrong or finished
 PERSON|name|relationship to ${OWNER_NAME}|other names he uses for them, comma separated|full updated description|important dates or none
 PIN|about|the thing to keep forever, as a complete sentence
 ERASE|precise description of what to forget (key words, names, what it was about)|person name or none
-ASK|what ${OWNER_NAME} wants Joshua to do or not do from now on, as a short instruction|the exact words he asked Joshua to stop saying, or none
+ASK|what ${OWNER_NAME} told Joshua matters to him about how Joshua talks or acts, in plain words ("He doesn't want to hear 'straight up'", "He likes short answers while driving")|the exact words he asked Joshua to stop saying, or none
 UNASK|short description of a standing request ${OWNER_NAME} took back
 
 Kinds for REMEMBER:
