@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WAHUrSF5C3looaHGBZTnV3c3xF1ddBa7Ezkw8nrNfDg=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AMzWsbK4Bz2uvFyj3PLqh9pWueaNZXP+0qrREAutGVo=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -422,13 +422,8 @@
 
   function setAgentState(newState, statusMsg) {
     if ((agentState === 'speaking' || agentState === 'thinking') && newState !== agentState) quietSince = Date.now();
-    if (newState === 'speaking') {
-      startTalkOver();
-      startOverhear();
-    } else if (agentState === 'speaking') {
-      stopTalkOver();
-      stopOverhear();
-    }
+    if (newState === 'speaking') startOverhear();
+    else if (agentState === 'speaking') stopOverhear();
     agentState = newState;
     document.body.dataset.state = newState;
     ambientGlow.className = `fixed inset-0 pointer-events-none z-0 glow-${newState}`;
@@ -637,101 +632,30 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Talking over Joshua: while he speaks, the mic listens quietly (echo-cancelled,
-  // so his own voice doesn't count). Start talking and he stops mid-sentence and listens.
+  // Stopping Joshua by name: while he talks, the mic keeps listening, but nothing you
+  // say stops him until you say "Joshua". Then he stops mid-sentence and listens.
+  // (Words that are just his own voice coming back through the speaker don't count.)
   // ---------------------------------------------------------------------------
-  const talkOver = { stream: null, analyser: null, timer: null, starting: false, buf: null, floor: 0, loud: 0, since: 0, peak: 0, pending: false, misses: 0, off: false };
-  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const talkOver = { pending: false, misses: 0, off: false, skip: 0, fromName: false };
+  const WAKE = /\b(joshua|josh)\b/gi;
+  const nameCount = (t) => (String(t).match(WAKE) || []).length;
 
-  async function startTalkOver() {
-    if (talkOver.timer || talkOver.starting || talkOver.off || cam.stream || !navigator.mediaDevices?.getUserMedia) return;
-    talkOver.starting = true;
-    try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
-      if (agentState !== 'speaking') {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      talkOver.stream = stream;
-      talkOver.analyser = audioCtx.createAnalyser();
-      talkOver.analyser.fftSize = 1024;
-      audioCtx.createMediaStreamSource(stream).connect(talkOver.analyser);
-      talkOver.buf = new Float32Array(talkOver.analyser.fftSize);
-      talkOver.floor = 0;
-      talkOver.peak = 0;
-      talkOver.loud = 0;
-      talkOver.since = Date.now();
-      talkOver.timer = setInterval(checkTalkOver, 50);
-    } catch (e) {
-      console.warn('Talking over Joshua is unavailable:', e);
-    } finally {
-      talkOver.starting = false;
-    }
-  }
-
-  function stopTalkOver() {
-    if (talkOver.timer) clearInterval(talkOver.timer);
-    talkOver.timer = null;
-    if (talkOver.stream) talkOver.stream.getTracks().forEach((t) => t.stop());
-    talkOver.stream = null;
-    talkOver.analyser = null;
-  }
-
-  function checkTalkOver() {
-    if (agentState !== 'speaking' || !talkOver.analyser) return stopTalkOver();
-    talkOver.analyser.getFloatTimeDomainData(talkOver.buf);
-    let sum = 0;
-    for (const v of talkOver.buf) sum += v * v;
-    const level = Math.sqrt(sum / talkOver.buf.length);
-    const settling = Date.now() - talkOver.since < 500;
-    // how loud his own voice and the room come back through the mic: learned in the first half second, then adapts
-    if (settling) {
-      talkOver.floor = Math.max(talkOver.floor, level);
-      return;
-    }
-    if (level > talkOver.peak) talkOver.peak = level;
-    const threshold = Math.max(0.006, talkOver.floor * 2.5);
-    if (level > threshold) talkOver.loud++;
-    else {
-      talkOver.loud = Math.max(0, talkOver.loud - 1);
-      talkOver.floor = talkOver.floor * 0.95 + level * 0.05;
-    }
-    // about a quarter second of you clearly talking
-    if (talkOver.loud >= 5) interruptByVoice('loud');
-  }
-
-  /** You started talking while he was: he stops mid-sentence and listens. */
-  function interruptByVoice(how) {
+  /** You said his name while he was talking: he stops mid-sentence and listens. */
+  function interruptByVoice() {
     if (agentState !== 'speaking') return;
-    stopTalkOver();
     talkOver.pending = true;
-    console.info(`talk-over: you interrupted him (${how})`);
-    if (overhear.on && recognitionRunning && how === 'words') {
-      // the browser is already hearing you: keep listening, no words lost
-      overhear.on = false;
-      overhear.converted = true;
-      stopSpeaking();
-      setAgentState('listening', 'Listening...');
-      return;
-    }
-    const quietMicOn = overhear.on && recognitionRunning;
-    stopOverhear(); // when it has ended, the mic comes back on for you
+    console.info('talk-over: you said his name, so he stopped');
+    // the browser is already hearing you: keep listening, no words lost
+    overhear.on = false;
     stopSpeaking(); // the brain keeps only what he actually said
     isConversationActive = true;
-    if (!quietMicOn) setTimeout(startListening, 120);
+    setAgentState('listening', 'Listening...');
   }
 
-  // ---------------------------------------------------------------------------
-  // On a computer the browser can also listen for words while he talks. Words that
-  // match what he's saying are just his own voice coming back; anything else is you.
-  // ---------------------------------------------------------------------------
-  const overhear = { on: false, converted: false, misses: 0, off: false };
+  const overhear = { on: false, off: false, said: '' };
   function startOverhear() {
-    if (IS_IOS || overhear.off || overhear.on || !recognition || recognitionRunning || cam.stream) return;
+    if (overhear.off || talkOver.off || overhear.on || !recognition || recognitionRunning) return;
     overhear.on = true;
-    overhear.converted = false;
     try { recognition.start(); } catch { overhear.on = false; }
   }
   function stopOverhear() {
@@ -739,14 +663,20 @@
       try { recognition.abort(); } catch { /* already stopped */ }
     }
   }
-  const wordsOf = (t) => (t.toLowerCase().match(/[a-z0-9']+/g) || []).map((w) => w.replace(/'/g, ''));
-  /** Words he heard that Joshua isn't saying right now. */
-  function notHisWords(heard) {
-    const his = new Set(wordsOf(captionSentences.join(' ')));
-    return wordsOf(heard).filter((w) => !his.has(w) && (w.length > 2 || ['no', 'oh', 'ok', 'up', 'go'].includes(w)));
+  /** Did you say his name? His own "Joshua" coming back through the speaker doesn't count. */
+  function heardHisName(heard) {
+    const n = nameCount(heard);
+    return n > 0 && n > nameCount(captionSentences.join(' '));
+  }
+  /** Keep what you said from his name on ("…I'm Joshua… Joshua wait" → "Joshua wait"): skip the times he said it himself. */
+  function fromHisName(text) {
+    const all = [...String(text).matchAll(WAKE)];
+    if (!all.length) return text;
+    const m = all[Math.min(talkOver.skip, all.length - 1)];
+    return text.slice(m.index).trim();
   }
   function talkOverDiagnostics() {
-    return `loudness check: ${talkOver.stream ? `peak ${talkOver.peak.toFixed(4)}, room ${talkOver.floor.toFixed(4)}, needed ${Math.max(0.006, talkOver.floor * 2.5).toFixed(4)}` : talkOver.off ? 'turned off' : cam.stream ? 'off (camera on)' : 'not running'}; word check: ${IS_IOS ? 'not on iPhone' : overhear.off ? 'turned off' : overhear.on ? 'listening' : 'not running'}`;
+    return `listening for his name while he talks: ${talkOver.off ? 'turned off' : overhear.off ? 'unavailable' : overhear.on ? 'on' : 'not running'}${overhear.said ? `; last heard: "${overhear.said.slice(-120)}"` : ''}`;
   }
 
   /** After a talk-over: did you actually say something? If his own voice keeps setting it off, turn it off. */
@@ -756,8 +686,8 @@
     talkOver.misses = heard ? 0 : talkOver.misses + 1;
     if (talkOver.misses >= 2 && !talkOver.off) {
       talkOver.off = true;
-      reportGlitch('talk_over_off', 'talking over Joshua kept going off with nobody speaking (probably his own voice through the speakers), so it was turned off for now');
-      showToast("Talking over Joshua kept triggering on his own voice, so it's off for now. Headphones help, or tap the button to stop him.", 'warn');
+      reportGlitch('talk_over_off', 'stopping Joshua by name kept going off with nobody speaking, so it was turned off for now');
+      showToast("Stopping Joshua by saying his name kept going off by itself, so it's off for now. Tap the button to stop him.", 'warn');
     }
   }
 
@@ -1539,11 +1469,24 @@
       }
       const display = (finalTranscript + (needsGap(finalTranscript, interim) ? ' ' : '') + interim).trim();
       if (overhear.on) {
-        if (notHisWords(display).length >= 2) {
-          finalTranscript = ''; // drop the echo; keep only what you say from here
-          interruptByVoice('words');
+        overhear.said = display;
+        if (heardHisName(display)) {
+          // you said his name: keep what you said from there on, drop his echo before it
+          talkOver.skip = nameCount(captionSentences.join(' '));
+          finalTranscript = fromHisName(finalTranscript);
+          talkOver.fromName = true;
+          interruptByVoice();
+          if (display) {
+            updateCaption('You', fromHisName(display));
+            armEndOfTurnTimer(PAUSE_MID_PHRASE_MS);
+          }
         }
         return;
+      }
+      if (display && talkOver.fromName) {
+        // this turn started with his name mid-reply: anything before it was his own voice
+        const cut = fromHisName(display);
+        if (cut !== display && finalTranscript) finalTranscript = fromHisName(finalTranscript);
       }
       if (display) {
         userIsTalking = true;
@@ -1579,12 +1522,12 @@
         overhear.on = false;
         finalTranscript = '';
         if (agentState === 'speaking') setTimeout(startOverhear, 150); // the browser stopped on its own: keep going
-        else if (talkOver.pending) setTimeout(startListening, 50); // you just talked over him
         else scheduleAutoListen(150);
         return;
       }
       stopMicAnalyser();
-      const heard = finalTranscript.trim();
+      const heard = (talkOver.fromName ? fromHisName(finalTranscript) : finalTranscript).trim();
+      talkOver.fromName = false;
       userIsTalking = false;
       talkOverResult(heard);
       if (heard) {
