@@ -30,6 +30,7 @@
   .weather-now { margin: 0.25rem 0 0; font-size: 1.5rem; font-weight: 600; color: #f8fafc; font-variant-numeric: tabular-nums; }
   .weather-sub { margin: 0.125rem 0 0; font-size: 0.75rem; color: #cbd5e1; }
   .weather-day { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; }
+  @media (max-width: 640px) { .timer-card, .side-card { width: calc(50% - 1.5rem); } }
 </style>
 </head>
 <body class="h-[100dvh] w-full flex flex-col relative select-none">
@@ -933,6 +934,7 @@
       return;
     }
 
+    if (window.joshuaVoiceCommand?.(userText)) return; // handled on the page: timer, alarm, weather, Spotify
     window.joshuaTimerRequested?.(userText);
     stopSpeaking();
     isRequestActive = true;
@@ -2396,6 +2398,91 @@ SOFTWARE.
   setInterval(() => {
     if (!card.hidden && !document.hidden && Date.now() - loadedAt > MAX_AGE) load();
   }, 60000);
+})();</script>
+<script>(() => {
+  // Page-wide voice and typed commands: open or set the matching card, using the same logic as its buttons.
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const ALARM_WORD = /\balarm\b/i;
+  const ALARM_VERB = /\b(set|make|put|create|turn on)\b/i;
+  const TIMER_WORD = /\btimer\b/i;
+  const TIMER_VERB = /\b(set|start|begin|run|make|put on)\b/i;
+  const SHOW_VERB = /\b(show|open|pull up|bring up|display|put up)\b/i;
+
+  function say(message, type = 'success') {
+    const box = $('toastContainer');
+    if (!box) return;
+    const toast = document.createElement('div');
+    toast.className = 'pointer-events-auto px-4 py-3 rounded-2xl border backdrop-blur-xl text-xs sm:text-sm font-medium shadow-xl transition-all duration-300 opacity-0 -translate-y-2 ' +
+      (type === 'warn' ? 'bg-amber-500/20 border-amber-400/40 text-amber-200' : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200');
+    toast.textContent = message;
+    box.appendChild(toast);
+    requestAnimationFrame(() => toast.classList.remove('opacity-0', '-translate-y-2'));
+    setTimeout(() => {
+      toast.classList.add('opacity-0', '-translate-y-2');
+      setTimeout(() => toast.remove(), 300);
+    }, 4200);
+  }
+
+  // "11:00 p.m." -> "23:00", "7 am" -> "07:00", "23:30" -> "23:30"
+  function alarmHHMM(text) {
+    let m = /\b(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?\s*m\b/i.exec(text);
+    if (m) {
+      const h = Number(m[1]);
+      if (h < 1 || h > 12) return '';
+      const hour = (h % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0);
+      return `${pad(hour)}:${m[2] || '00'}`;
+    }
+    m = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text);
+    return m ? `${pad(Number(m[1]))}:${m[2]}` : '';
+  }
+
+  window.joshuaVoiceCommand = (text) => {
+    if (typeof text !== 'string') return false;
+    const t = text.trim();
+    if (!t) return false;
+
+    if (ALARM_WORD.test(t)) {
+      const hhmm = alarmHHMM(t);
+      if (hhmm) {
+        if ($('alarmCard').hidden) $('alarmBtn').click();
+        $('alarmTime').value = hhmm;
+        $('alarmSet').click();
+        say(`Alarm set for ${hhmm}.`);
+        return true;
+      }
+      if (ALARM_VERB.test(t)) {
+        say('Tell me the time, like 11:00 p.m.', 'warn');
+        return true;
+      }
+      if (SHOW_VERB.test(t)) {
+        if ($('alarmCard').hidden) $('alarmBtn').click();
+        return true;
+      }
+      return false;
+    }
+
+    if (TIMER_WORD.test(t) && TIMER_VERB.test(t)) {
+      window.joshuaTimerRequested?.(t); // same start logic as the Start button
+      say('Timer started.');
+      return true;
+    }
+
+    if (SHOW_VERB.test(t) && /\bweather\b/i.test(t)) {
+      if ($('weatherCard').hidden) $('weatherBtn').click();
+      return true;
+    }
+
+    if (SHOW_VERB.test(t) && /\bspotify\b/i.test(t)) {
+      if ($('nowPlaying').hidden) {
+        if ($('npReopen').hidden) say("Spotify isn't playing anything right now.", 'warn');
+        else $('npReopen').click();
+      }
+      return true;
+    }
+
+    return false;
+  };
 })();</script>
 </body>
 </html>
