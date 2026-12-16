@@ -46,6 +46,11 @@ const CHAT_MODELS = CLAUDE
 // Models that can see the live video frames (defaults to the chat models; Nemotron "omni" models read images)
 const VISION_MODELS = CLAUDE ? CHAT_MODELS : env("JOSHUA_VISION_MODEL") ? modelList(env("JOSHUA_VISION_MODEL")) : [];
 const SUMMARY_SETTING = env(CLAUDE ? "ANTHROPIC_SUMMARY_MODEL" : "OPENROUTER_SUMMARY_MODEL");
+// With Claude on, background work (memories, summaries, reflections) runs on free OpenRouter models
+// to save money, and only falls back to Claude when they fail. Only ":free" models are used here.
+const FREE_BG = CLAUDE && OPENROUTER_KEY && env("JOSHUA_BACKGROUND", "free") !== "claude"
+  ? modelList(env("OPENROUTER_SUMMARY_MODEL") || env("OPENROUTER_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")).filter((m) => m.endsWith(":free"))
+  : [];
 const MEMORY_MODELS = modelList(SUMMARY_SETTING).length ? modelList(SUMMARY_SETTING) : CHAT_MODELS;
 const FISH_KEY = env("FISH_AUDIO_API_KEY");
 const FISH_VOICE = env("FISH_AUDIO_VOICE_ID");
@@ -611,6 +616,9 @@ type LlmOpts = {
   stream?: boolean;
   effort?: "low" | "medium" | "high";
   timeoutMs?: number;
+  free?: boolean; // background: use the free OpenRouter models even though Claude is on
+  claude?: boolean; // always Claude (his eyes and his code changes)
+  quiet?: boolean; // a failure here has a fallback, so don't put it in his glitch log
 };
 
 // ----- Claude: the same answers the rest of the brain expects, so every caller keeps working.
@@ -758,7 +766,8 @@ async function askClaude(messages: WireMsg[], opts: LlmOpts, timeoutMs: number):
 }
 
 async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
-  if (CLAUDE) return askClaude(messages, opts, timeoutMs);
+  if (CLAUDE && !opts.free) return askClaude(messages, opts, timeoutMs);
+  const logGlitch = opts.quiet ? (kind: string, detail: string) => console.error(`free background model: ${kind}: ${detail}`) : glitchLog;
   const models = opts.models?.length ? opts.models : CHAT_MODELS;
   if (!OPENROUTER_KEY) throw new HttpError(503, "text_provider_error", "Joshua's text provider is not configured.");
   let r: Response;
@@ -810,6 +819,7 @@ async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number)
 type Glitch = { at: string; source: string; kind: string; detail: string };
 const glitchMem: Glitch[] = []; // also kept here in case the table isn't there yet
 let glitchTable = true;
+const glitchLog = (kind: string, detail: string) => logGlitch(kind, detail);
 function logGlitch(kind: string, detail: string, source = "brain") {
   const g = { at: new Date().toISOString(), source, kind: kind.slice(0, 40), detail: detail.slice(0, 500) };
   console.error(`glitch (${source}): ${kind}: ${g.detail}`);
@@ -1109,6 +1119,17 @@ class SentenceSplitter {
  * and try once more with even more room if the answer still came back empty.
  */
 async function llm(messages: WireMsg[], opts: LlmOpts = {}) {
+  if (FREE_BG.length && !opts.claude) {
+    try {
+      return await llmOnce(messages, { ...opts, models: FREE_BG, free: true, quiet: true });
+    } catch (e) {
+      console.error(`free background model didn't answer (${e instanceof Error ? e.message : e}); using Claude for this one`);
+    }
+  }
+  return llmOnce(messages, { ...opts, free: false, quiet: false });
+}
+
+async function llmOnce(messages: WireMsg[], opts: LlmOpts) {
   let lastReason = "";
   for (const room of [Math.max(opts.maxTokens ?? 0, 4000), Math.max(opts.maxTokens ?? 0, 10000)]) {
     const r = await openRouter(messages, { effort: "low", ...opts, maxTokens: room }, opts.timeoutMs ?? 60000);
@@ -1573,7 +1594,7 @@ function capabilitiesSection(): string {
     "WHAT YOU CAN AND CAN'T DO (true facts about yourself; never claim abilities beyond these):",
     `- You hear ${OWNER_NAME} through the microphone on the Joshua web page (the browser turns his speech into text) or read what he types.${voice ? ` You speak out loud in Alok's voice (Fish Audio, model ${FISH_MODEL}).` : " Your voice isn't configured right now, so you reply in text."}`,
     CLAUDE
-      ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API.`
+      ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live in a Supabase project: your memories, every conversation turn and your instructions are stored in its database, and your logic runs in an edge function called joshua-owner. Only ${OWNER_NAME}'s account can talk to you.`,
     "- Memory: everything you save lasts across days, weeks and devices; you never start over. After each exchange your memory system saves facts, people (with their names, nicknames and dates), plans, open threads and ongoing situations, and updates or removes what changed. Small moods fade in days; big life events last weeks or months. You write a recap of every day and every week.",
@@ -3331,6 +3352,7 @@ async function draftChange(request: string, target: string) {
           temperature: 0.1,
           effort: "medium",
           timeoutMs: Math.min(120_000, left),
+          claude: true, // code changes need the stronger model
         });
       }, (models, err) => {
         tried.push(`${models.join(" / ")}${err ? ` failed (${err})` : ""}`);
@@ -4047,7 +4069,7 @@ async function describeFrames(frames: string[], said: string): Promise<string> {
     { role: "system", content: EYES_PROMPT },
     { role: "user", content: [{ type: "text", text }, ...frames.map((url) => ({ type: "image_url" as const, image_url: { url } }))] },
   ];
-  const raw = await withVisionModel((models) => llm(msgs, { models, maxTokens: 700, temperature: 0.2 }));
+  const raw = await withVisionModel((models) => llm(msgs, { models, maxTokens: 700, temperature: 0.2, claude: true }));
   return raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 1500);
 }
 
