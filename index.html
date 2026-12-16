@@ -30,7 +30,15 @@
   .weather-now { margin: 0.25rem 0 0; font-size: 1.5rem; font-weight: 600; color: #f8fafc; font-variant-numeric: tabular-nums; }
   .weather-sub { margin: 0.125rem 0 0; font-size: 0.75rem; color: #cbd5e1; }
   .weather-day { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; }
-  @media (max-width: 640px) { .timer-card, .side-card { width: calc(50% - 1.5rem); } }
+  @media (max-width: 640px) {
+    .timer-card, .side-card { width: calc((100vw - 3rem) / 3); padding: 0.625rem 0.5rem; }
+    .timer-card, .alarm-card, .weather-card { top: 5rem; bottom: auto; }
+    .alarm-card { left: 1rem; right: auto; }
+    .timer-card { left: calc(1rem + (100vw - 3rem) / 3 + 0.5rem); right: auto; }
+    .weather-card { left: calc(1rem + 2 * ((100vw - 3rem) / 3 + 0.5rem)); right: auto; }
+    body.np-on .timer-card, body.np-on .weather-card { top: 5rem; bottom: auto; }
+    .timer-btn { font-size: 0.625rem; padding: 0.25rem 0.125rem; }
+  }
 </style>
 </head>
 <body class="h-[100dvh] w-full flex flex-col relative select-none">
