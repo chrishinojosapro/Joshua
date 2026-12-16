@@ -690,6 +690,95 @@ async function glitchContext(userText: string): Promise<string> {
   return lines.join("\n");
 }
 
+// ----- Self-awareness: what Chris has asked of him, and whether his own recent replies kept to it.
+// Nothing here changes or blocks what he says; it shows him, so he can notice and correct himself.
+type OwnerAsk = { ask: string; phrase: string | null; at: string };
+const ASK_SAY = /\b(?:stop|quit|don'?t|do not|never|no more)\s+(?:ever\s+)?(?:saying|say|using|starting (?:with|off with|your (?:replies|answers|sentences) with))\s+(.+)/i;
+const CALLED_OUT = /\b(i (?:just |already )?told you (?:not )?to|you (?:did|said) it again|(?:you(?:'re| are)|you keep) (?:still |again )?(?:saying|doing) (?:it|that)|you didn'?t (?:listen|follow|catch)|(?:after|when) i told you (?:not )?to|again after i)\b/i;
+let asksCache: OwnerAsk[] | null = null;
+
+function askPhrase(raw: string): string | null {
+  const p = raw.replace(/^[\s"'“”‘’`*_—–-]+/, "").split(/[:.?!"“”]|\s[—–-]{2,}\s|\bor\b|\banymore\b|\bplease\b/i)[0]
+    .replace(/[\s"'“”‘’`*_,—–-]+$/, "").trim();
+  const words = p.split(/\s+/).filter(Boolean);
+  return words.length && words.length <= 8 && p.length >= 3 ? p : null;
+}
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9']+/g, " ").trim()} `;
+
+async function loadAsks(turns: Turn[]): Promise<OwnerAsk[]> {
+  if (asksCache) return asksCache;
+  const { data, error } = await db.from("joshua_brain_config").select("value").eq("key", "owner_asks").maybeSingle();
+  if (!error && data?.value) {
+    try {
+      return (asksCache = JSON.parse(data.value as string) as OwnerAsk[]);
+    } catch { /* rebuild below */ }
+  }
+  // first time: pick up what he already asked in the recent conversation
+  const found: OwnerAsk[] = [];
+  for (const t of turns) {
+    const m = t.role === "user" ? ASK_SAY.exec(t.content) : null;
+    const phrase = m ? askPhrase(m[1]) : null;
+    if (phrase && !found.some((a) => norm(a.phrase ?? "") === norm(phrase))) found.push({ ask: `Stop saying "${phrase}".`, phrase, at: t.created_at });
+  }
+  asksCache = found;
+  if (!error) await saveAsks(found);
+  return found;
+}
+async function saveAsks(asks: OwnerAsk[]) {
+  asksCache = asks.slice(-25);
+  const { error } = await db.from("joshua_brain_config").upsert({ key: "owner_asks", value: JSON.stringify(asksCache) });
+  if (error) console.error("couldn't save Chris's requests", error);
+}
+async function addAsk(ask: string, phrase: string | null, turns: Turn[]) {
+  const asks = await loadAsks(turns);
+  if (asks.some((a) => norm(a.ask) === norm(ask))) return;
+  const same = phrase ? asks.find((a) => a.phrase && (norm(a.phrase).includes(norm(phrase)) || norm(phrase).includes(norm(a.phrase)))) : null;
+  if (same) {
+    // the same request in other words: keep the shorter phrase, it covers both ("straight up" covers "Hey — straight up")
+    if (norm(phrase!).length < norm(same.phrase!).length) await saveAsks(asks.map((a) => a === same ? { ...a, phrase: phrase!.slice(0, 60), ask: `Stop saying "${phrase!.slice(0, 60)}".` } : a));
+    return;
+  }
+  await saveAsks([...asks, { ask: ask.slice(0, 200), phrase: phrase?.slice(0, 60) ?? null, at: new Date().toISOString() }]);
+}
+async function dropAsk(what: string, turns: Turn[]) {
+  const asks = await loadAsks(turns);
+  const words = norm(what).trim().split(" ").filter((w) => w.length > 2);
+  const keep = asks.filter((a) => words.filter((w) => norm(a.ask).includes(` ${w} `)).length < Math.max(1, Math.ceil(words.length / 2)));
+  if (keep.length !== asks.length) await saveAsks(keep);
+}
+
+/** What he should see about himself this turn. */
+async function selfAwareness(userText: string, turns: Turn[]): Promise<string> {
+  const said = ASK_SAY.exec(userText);
+  const phrase = said ? askPhrase(said[1]) : null;
+  if (phrase) await addAsk(`Stop saying "${phrase}".`, phrase, turns);
+  const asks = await loadAsks(turns);
+  if (CALLED_OUT.test(userText)) logGlitch("missed_request", `${OWNER_NAME} pointed out you didn't do something he asked: "${userText.slice(0, 200)}"`);
+  const mine = turns.filter((t) => t.role === "assistant").slice(-8);
+  const slips: string[] = [];
+  for (const a of asks) {
+    if (!a.phrase) continue;
+    // quoting it back ("no more 'straight up'") doesn't count
+    const hits = mine.filter((t) => t.created_at > a.at && norm(t.content.replace(/["“][^"”\n]{0,160}["”]/g, " ")).includes(norm(a.phrase!)));
+    if (hits.length) slips.push(`- You said "${a.phrase}" in ${hits.length} of your recent replies after ${OWNER_NAME} asked you to stop (last at ${localTime(new Date(hits.at(-1)!.created_at), false)}).`);
+  }
+  // the same opening again and again
+  const openers = mine.slice(-5).map((t) => norm(t.content).trim().split(" ").slice(0, 3).join(" ")).filter((o) => o.split(" ").length === 3);
+  const counts = new Map<string, number>();
+  for (const o of openers) counts.set(o, (counts.get(o) ?? 0) + 1);
+  for (const [o, n] of counts) if (n >= 3) slips.push(`- ${n} of your last ${openers.length} replies started the same way ("${o}…").`);
+  if (!asks.length && !slips.length) return "";
+  const lines: string[] = [];
+  if (asks.length) {
+    lines.push(`WHAT ${OWNER_NAME.toUpperCase()} HAS ASKED OF YOU (his standing requests about how you talk and act; they last until he changes them):`);
+    for (const a of asks) lines.push(`- ${a.ask} (since ${localTime(new Date(a.at), false)})`);
+  }
+  if (slips.length) {
+    lines.push("LOOKING BACK AT YOUR OWN RECENT REPLIES (you can see your earlier messages above; this is what stands out):", ...slips);
+    lines.push(`Notice this yourself. If ${OWNER_NAME} brings it up, own it plainly: say what you missed, and don't brush it off as "just a habit" or claim nothing is wrong without looking.`);
+  }
+  return lines.join("\n");
+}
 /** Yields text pieces from an OpenRouter streaming response as they arrive. */
 async function* streamDeltas(res: Response): AsyncGenerator<string> {
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -1277,6 +1366,7 @@ function capabilitiesSection(): string {
     `- You know the current date and time (${TZ}), upcoming birthdays, plans and US holidays from your memories.`,
     GH_OK ? `- You can read your own source code on GitHub (${GH_REPO}), always the latest version.` : "",
     "- One continuous conversation follows him across every browser and device.",
+    `- You can see yourself: your earlier replies are right there in the conversation, and CONTEXT shows what ${OWNER_NAME} has asked of you (saved, so it lasts) and anything in your recent replies that went against it or keeps repeating. Keep his requests in mind as you talk, and catch yourself; it's on you, not a filter. A lookup only happens when you write its line (SEARCH, WEB or WEATHER) in the same reply: there is no "I'll check in a sec" for later, so either write the line or answer from what you can see.`,
     EMAIL_OK
       ? `- You have your own virtual machine: ${AGENT_NAME}, a computer with an AI on it that can do anything a person can do on a computer (email, music, the web, files, apps, writing and editing code, even updating and publishing you). You control it by email through ${OWNER_NAME}'s Google Sheet script; its replies come back to you from the Sheet and you pass them on, even speaking up on your own when one arrives. ${AGENT_NAME} is the only address you can email. You can also read that whole Google Sheet, every tab, whenever ${OWNER_NAME} asks about it.`
       : "",
@@ -2344,6 +2434,11 @@ async function searchCode(target: string, query: string): Promise<string> {
 
 type ToolCall = { kind: "SEARCH" | "WEB" | "WEATHER"; target: string; query: string };
 /** The n-th lookup line he has fully written so far (code search, web search or weather). */
+// He said he'd look something up ("let me check", "searching my code for…") but wrote no lookup line, so nothing ran.
+const PROMISED_LOOKUP = /\b(let me|i'?ll|i will|i'?m going to|give me a (sec|second|moment)|one sec|hold on|searching|checking|pulling up|digging|looking (into|up|through|at))\b[^.!?\n]{0,90}?\b(code|brain|page|html|log|glitch\w*|search\w*|look\w*|check\w*|pull\w*|find|web|online|weather|implementation|entries)\b[^.!?\n]{0,90}[.!?…]*\s*$/i;
+const LOOKUP_NUDGE = `(Note from your system, not from ${OWNER_NAME}: you just said you'd look into something, but nothing runs unless you write the lookup line, so nothing was searched. Do it now if it needs a lookup: write the SEARCH, WEB or WEATHER line first. If the answer is already in what you can see (your glitch log, your changes, your memories, the conversation), just answer from it. Pick up naturally from what you said; don't repeat it or announce the check again.)`;
+const promisedLookup = (said: string) => PROMISED_LOOKUP.test(said.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim().slice(-260));
+
 function pendingTool(raw: string, done: number): ToolCall | null {
   const lines = [...raw.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").matchAll(/^[\s*_`"'>-]*(SEARCH|WEB|WEATHER)\s*\|([^\n]*)\n/gm)]
     .filter((m) => m[1] !== "SEARCH" || SELF_OK);
@@ -3527,20 +3622,21 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
   const userText = latestUserText(body);
   const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticSearch(userText, ctx)]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo] = await Promise.all([
     codeContext(userText, prepared.turns),
     selfContext(userText),
     agentContext(userText),
     sheetContext(userText, prepared.turns),
     spotifyContext(userText, prepared.turns),
     glitchContext(userText).catch(() => ""),
+    selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), "")),
   ]);
   const { messages, mem, turns } = composeTurn(
     prepared,
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   await addTurn("user", userText);
@@ -3565,6 +3661,21 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
     extra.push({ role: "assistant", content: cut.slice(used) }, { role: "user", content: toolNote(q, await runTool(q)) });
     used = cut.length;
     raw = cut + (await llm([...messages, ...extra], { penalties: true }));
+  }
+  if (promisedLookup(raw.slice(used)) && !pendingTool(`${raw}\n`, 0)) {
+    console.log("he promised a lookup without writing one; giving him the chance to do it");
+    const said = raw.replace(/\n?$/, "\n");
+    const more = [...extra, { role: "assistant", content: said.slice(used) }, { role: "user", content: LOOKUP_NUDGE }] as ChatMsg[];
+    raw = said + (await llm([...messages, ...more], { penalties: true }));
+    const q = pendingTool(`${raw.slice(said.length)}\n`, 0);
+    if (q) {
+      const head = raw.slice(0, said.length);
+      const tail = raw.slice(said.length);
+      const cutAt = tail.search(/\n|$/);
+      const line = tail.slice(0, cutAt + 1).replace(/\n?$/, "\n");
+      more.push({ role: "assistant", content: line }, { role: "user", content: toolNote(q, await runTool(q)) });
+      raw = head + line + (await llm([...messages, ...more], { penalties: true }));
+    }
   }
   let { text } = splitReply(raw);
   if (!text) text = silentReplyFallback(raw);
@@ -3763,13 +3874,14 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     announce ? noSemantic() : semanticSearch(userText, ctx),
   ]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo] = await Promise.all([
     announce ? "" : codeContext(userText, prepared.turns),
     selfContext(announce ? "" : userText),
     agentContext(announce ? "" : userText),
     announce ? "" : sheetContext(userText, prepared.turns),
     announce ? "" : spotifyContext(userText, prepared.turns),
     announce ? "" : glitchContext(userText).catch(() => ""),
+    announce ? "" : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), "")),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -3777,7 +3889,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
@@ -3833,6 +3945,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         const extra: WireMsg[] = [];
         let lookups = 0;
         let retried = false;
+        let nudged = false;
         for (;;) {
           const start = splitter.raw.length;
           let q: ToolCall | null = null;
@@ -3849,6 +3962,14 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             lookups++;
             const results = await runTool(q);
             extra.push({ role: "assistant", content: said }, { role: "user", content: toolNote(q, results) });
+            splitter.push("\n");
+            up = await ask(extra);
+            continue;
+          }
+          if (!nudged && lookups < 3 && promisedLookup(said)) {
+            nudged = true;
+            console.log("he promised a lookup without writing one; giving him the chance to do it");
+            extra.push({ role: "assistant", content: said }, { role: "user", content: LOOKUP_NUDGE });
             splitter.push("\n");
             up = await ask(extra);
             continue;
@@ -3926,6 +4047,8 @@ FORGET|short description of an existing memory that is now wrong or finished
 PERSON|name|relationship to ${OWNER_NAME}|other names he uses for them, comma separated|full updated description|important dates or none
 PIN|about|the thing to keep forever, as a complete sentence
 ERASE|precise description of what to forget (key words, names, what it was about)|person name or none
+ASK|what ${OWNER_NAME} wants Joshua to do or not do from now on, as a short instruction|the exact words he asked Joshua to stop saying, or none
+UNASK|short description of a standing request ${OWNER_NAME} took back
 
 Kinds for REMEMBER:
 - fact: stable details about ${OWNER_NAME} (job, places, likes, dislikes, routines, health context, plans with dates)
@@ -3942,6 +4065,7 @@ People:
 
 His commands (follow exactly):
 - "remember this forever", "always remember", "never forget", "don't ever forget": output PIN with the thing he means.
+- When he tells Joshua how to talk or act from now on ("stop saying X", "don't call me that", "keep it shorter", "always tell me when a change is ready"), output ASK. When he takes one back ("you can say that again", "never mind that rule"), output UNASK. Not for one-off requests.
 - "forget that", "forget this ever happened", "erase that", "delete that memory": output ERASE describing exactly what he means (from the conversation). Add the person's name only if he wants everything about that person forgotten. After ERASE, don't REMEMBER anything about that topic.
 
 Rules:
@@ -3967,7 +4091,7 @@ async function extractMemories(userText: string, reply: string, earlier: Turn[],
       { role: "system", content: EXTRACT_PROMPT },
       {
         role: "user",
-        content: `Today: ${localTime(new Date())}\n\nPeople Joshua knows:\n${roster}\n\nMemories Joshua already has:\n${memories}\n\nEarlier context:\n${context || "(none)"}\n\nLatest exchange:\n${OWNER_NAME}: ${userText}\nJoshua: ${reply}${
+        content: `Today: ${localTime(new Date())}\n\nPeople Joshua knows:\n${roster}\n\nMemories Joshua already has:\n${memories}\n\nStanding requests already saved (don't ASK these again):\n${(asksCache ?? []).map((a) => `- ${a.ask}`).join("\n") || "(none yet)"}\n\nEarlier context:\n${context || "(none)"}\n\nLatest exchange:\n${OWNER_NAME}: ${userText}\nJoshua: ${reply}${
           command ? `\n\n(${OWNER_NAME} gave a memory command in his latest message: carry it out with PIN or ERASE.)` : ""
         }`,
       },
@@ -3975,6 +4099,11 @@ async function extractMemories(userText: string, reply: string, earlier: Turn[],
     { models: MEMORY_MODELS, maxTokens: 900, temperature: 0.2 },
   );
   const { remember, forget, pins, erases, people: who } = splitReply(out);
+  for (const m of out.matchAll(/^[\s*-]*ASK\s*\|([^|\n]+)(?:\|([^\n]*))?$/gm)) {
+    const phrase = (m[2] ?? "").replace(/["“”'`]/g, "").trim();
+    await addAsk(m[1].trim(), /^(none|null|n\/a|-|)$/i.test(phrase) ? null : askPhrase(phrase), earlier).catch((e) => console.error(e));
+  }
+  for (const m of out.matchAll(/^[\s*-]*UNASK\s*\|([^\n]+)$/gm)) await dropAsk(m[1], earlier).catch((e) => console.error(e));
   for (const e of erases) await eraseTopic(e.what, e.person);
   await applyMemoryOps(erases.length ? [] : remember, forget);
   for (const p of pins) await pinMemory(p);
