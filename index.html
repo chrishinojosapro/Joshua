@@ -18,6 +18,8 @@
   .timer-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
   .timer-btn:disabled { opacity: 0.4; cursor: default; }
   .timer-card.timer-done .timer-display { color: #6ee7b7; }
+  .timer-dismiss { position: absolute; top: 0.25rem; right: 0.5rem; background: none; border: 0; padding: 0.125rem 0.25rem; font-size: 1rem; line-height: 1; color: #94a3b8; cursor: pointer; }
+  .timer-dismiss:hover { color: #f8fafc; }
 </style>
 </head>
 <body class="h-[100dvh] w-full flex flex-col relative select-none">
@@ -53,7 +55,8 @@
   </div>
   <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-md pointer-events-none"></div>
 
-  <section id="timerCard" class="timer-card" aria-label="Timer">
+  <section id="timerCard" class="timer-card" aria-label="Timer" hidden>
+    <button type="button" id="timerDismiss" class="timer-dismiss" aria-label="Dismiss timer">×</button>
     <p class="timer-label">Timer</p>
     <p id="timerDisplay" class="timer-display" role="timer" aria-live="off">05:00</p>
     <div class="timer-row">
@@ -891,6 +894,7 @@
       return;
     }
 
+    window.joshuaTimerRequested?.(userText);
     stopSpeaking();
     isRequestActive = true;
     sendTextBtn.disabled = true;
@@ -2069,7 +2073,9 @@ SOFTWARE.
     remaining = Math.max(0, endAt - Date.now());
     if (remaining <= 0) {
       stopTicking();
-      card.classList.add('timer-done');
+      card.classList.remove('timer-done');
+      remaining = DEFAULT_MS;
+      card.hidden = true; // finished: the card goes away
     }
     render();
   }
@@ -2093,8 +2099,20 @@ SOFTWARE.
     stopTicking();
     remaining = DEFAULT_MS;
     card.classList.remove('timer-done');
+    card.hidden = true; // reset: the card goes away
     render();
   });
+
+  // Dismiss: hide the card (the timer keeps its state)
+  document.getElementById('timerDismiss').addEventListener('click', () => {
+    card.hidden = true;
+  });
+
+  // Asking Joshua for a timer (voice or typed) shows the card
+  const TIMER_ASK = /\b(set|start|begin|run|make|put on)\b[^.?!]{0,40}\btimer\b|\btimer\b[^.?!]{0,20}\bfor\b\s*\d/i;
+  window.joshuaTimerRequested = (text) => {
+    if (typeof text === 'string' && TIMER_ASK.test(text)) card.hidden = false;
+  };
 
   render();
 })();</script>
