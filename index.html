@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-X+BBky8LVI9xh1j2PcJzhXxm/vp/eGad8LMvXAZLt4M=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4n/D3rbFLqL7bBX1fBvj0aM4u81Zfiq+P7yHwrZq1KE=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -1552,12 +1552,12 @@
   }
 
   const orbPalettesRGB = {
-    idle: [[250, 204, 21], [245, 158, 11], [253, 224, 71]],
-    listening: [[253, 224, 71], [250, 204, 21], [234, 179, 8]],
-    thinking: [[251, 191, 36], [245, 158, 11], [253, 224, 71]],
-    speaking: [[250, 204, 21], [234, 179, 8], [245, 158, 11]]
+    idle: [[56, 189, 248], [129, 140, 248], [168, 85, 247]],
+    listening: [[34, 211, 238], [59, 130, 246], [99, 102, 241]],
+    thinking: [[192, 132, 252], [244, 114, 182], [96, 165, 250]],
+    speaking: [[96, 165, 250], [167, 139, 250], [56, 189, 248]]
   };
-  const currentColors = [[250, 204, 21], [245, 158, 11], [253, 224, 71]];
+  const currentColors = [[56, 189, 248], [129, 140, 248], [168, 85, 247]];
 
   function lerpColors(target, factor = 0.05) {
     for (let i = 0; i < 3; i++) for (let c = 0; c < 3; c++) currentColors[i][c] += (target[i][c] - currentColors[i][c]) * factor;
@@ -1591,8 +1591,8 @@
     ctx.closePath();
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
     grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-    grad.addColorStop(0.55, `rgba(254, 249, 195, ${alpha * 0.85})`);
-    grad.addColorStop(1, `rgba(253, 224, 71, ${alpha * 0.15})`);
+    grad.addColorStop(0.55, `rgba(224, 242, 254, ${alpha * 0.85})`);
+    grad.addColorStop(1, `rgba(165, 180, 252, ${alpha * 0.15})`);
     ctx.fillStyle = grad;
     ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
     ctx.shadowBlur = size * 0.6;
