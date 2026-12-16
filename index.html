@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4n/D3rbFLqL7bBX1fBvj0aM4u81Zfiq+P7yHwrZq1KE=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-P1Qik2oqtnhOb2SRiR7XTDT+bmf3ny3XKsmsIUXZvjM=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -290,7 +290,20 @@
   // ---------------------------------------------------------------------------
   // Toasts
   // ---------------------------------------------------------------------------
+  // Tells Joshua's brain what went wrong on screen, so he can explain it instead of guessing.
+  const glitchSeen = new Map();
+  function reportGlitch(kind, detail) {
+    if (!window.joshuaOwnerFetch || !detail) return;
+    const key = `${kind}:${detail}`;
+    if (Date.now() - (glitchSeen.get(key) || 0) < 20000) return; // same thing again: once is enough
+    glitchSeen.set(key, Date.now());
+    try {
+      api({ kind, detail: String(detail).slice(0, 400), state: typeof agentState === 'string' ? agentState : '' }, 8000, null, 'glitch').catch(() => {});
+    } catch { /* never let reporting break anything */ }
+  }
+
   function showToast(message, type = 'info') {
+    if (type === 'error' || type === 'warn') reportGlitch(type === 'error' ? 'screen_error' : 'screen_warning', message);
     const container = $('toastContainer');
     const toast = document.createElement('div');
     const colors = {
@@ -657,6 +670,7 @@
       audioQueue.unshift(next);
       audioBlocked = true;
       audioUnlockBtn.hidden = false;
+      reportGlitch('audio_blocked', 'the phone blocked his voice from playing until he tapped the screen');
       setAgentState('idle', 'Tap to hear Joshua');
     });
   }
@@ -779,6 +793,7 @@
       );
       if (!response.ok) {
         const detail = await response.json().catch(() => ({}));
+        if (detail.code === 'text_daily_limit') throw new Error(detail.error || 'Joshua has used up today\'s free AI messages.');
         if (detail.code === 'text_provider_limit') throw new Error('Joshua\'s text provider is busy. Try again in a moment.');
         if (['text_provider_error', 'empty_text_reply', 'text_upstream', 'text_response'].includes(detail.code)) {
           throw new Error('Joshua could not answer just now. Try again.');
@@ -1702,11 +1717,13 @@
       listenMismatchSince = 0;
       if (listenRetries < 2 && handsFreeMode && isConversationActive) {
         listenRetries++;
+        reportGlitch('mic_restart', 'the screen said listening but the mic was off, so it restarted the mic');
         setAgentState('idle', 'Ready to talk');
         scheduleAutoListen(100);
       } else {
         listenRetries = 0;
         isConversationActive = false;
+        reportGlitch('mic_stopped', 'the mic stopped listening on its own and would not restart, so the screen asked him to tap the mic');
         setAgentState('idle', 'Tap the mic to talk');
         updateCaption('', 'Tap the mic to talk');
       }
