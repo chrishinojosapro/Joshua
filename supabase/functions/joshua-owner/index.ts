@@ -624,15 +624,70 @@ async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number)
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (e) {
+    const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+    logGlitch("ai_no_answer", timedOut ? `the AI service didn't answer within ${Math.round(timeoutMs / 1000)} s` : "couldn't reach the AI service");
     throw new HttpError(502, "text_upstream", "The text provider did not answer.");
   }
-  if (r.status === 429) throw new HttpError(503, "text_provider_limit", "The text provider is busy.");
+  if (r.status === 429) {
+    const why = (await r.text().catch(() => "")).slice(0, 600);
+    if (/per[- ]day|daily|free-models-per-day/i.test(why)) {
+      const reset = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1));
+      const msg = `Joshua has used up today's free AI messages. They reset at ${localTime(reset, false)}.`;
+      logGlitch("ai_daily_limit", `OpenRouter's free models allow a limited number of requests a day and today's are used up; they reset at ${localTime(reset, false)}`);
+      throw new HttpError(503, "text_daily_limit", msg);
+    }
+    logGlitch("ai_busy", "the free AI service said too many requests (it allows about 20 a minute)");
+    throw new HttpError(503, "text_provider_limit", "The text provider is busy.");
+  }
   if (!r.ok) {
-    console.error("OpenRouter error", r.status, (await r.text().catch(() => "")).slice(0, 500));
+    const why = (await r.text().catch(() => "")).slice(0, 500);
+    console.error("OpenRouter error", r.status, why);
+    logGlitch("ai_error", `the AI service returned an error (${r.status})${r.status === 402 ? ": the OpenRouter account is out of credits" : ""}`);
     throw new HttpError(502, "text_provider_error", "The text provider could not answer.");
   }
   return r;
+}
+
+// ----- His own glitch log: what went wrong, so he can tell Chris instead of guessing
+type Glitch = { at: string; source: string; kind: string; detail: string };
+const glitchMem: Glitch[] = []; // also kept here in case the table isn't there yet
+let glitchTable = true;
+function logGlitch(kind: string, detail: string, source = "brain") {
+  const g = { at: new Date().toISOString(), source, kind: kind.slice(0, 40), detail: detail.slice(0, 500) };
+  console.error(`glitch (${source}): ${kind}: ${g.detail}`);
+  glitchMem.push(g);
+  if (glitchMem.length > 30) glitchMem.shift();
+  if (!glitchTable) return;
+  background((async () => {
+    const { error } = await db.from("joshua_events").insert(g);
+    if (error) {
+      glitchTable = false;
+      console.error("glitch log: run the glitch-log SQL so glitches are kept between restarts");
+    }
+  })());
+}
+
+const GLITCH_ASK = /\b(glitch\w*|errors?|bugs?|hiccups?|what (just )?happened|went wrong|cut (out|off)|froze|frozen|stall\w*|stop(ped)? (talking|responding|answering|listening)|didn'?t (answer|respond|reply|finish)|not (working|responding|answering)|broke\w*|crash\w*|lag\w*)\b/i;
+
+async function glitchContext(userText: string): Promise<string> {
+  const asked = GLITCH_ASK.test(userText);
+  const since = new Date(Date.now() - (asked ? 864e5 : 30 * 60_000)).toISOString();
+  let rows: Glitch[] = [];
+  let fromTable = false;
+  if (glitchTable) {
+    const { data, error } = await db.from("joshua_events").select("at,source,kind,detail").gte("at", since).order("at", { ascending: false }).limit(asked ? 20 : 8);
+    if (!error) rows = (data ?? []) as Glitch[], fromTable = true;
+  }
+  // no table yet: use what this server remembers since it started
+  if (!fromTable) rows = glitchMem.filter((g) => g.at >= since).reverse().slice(0, asked ? 20 : 8);
+  if (!rows.length) return asked ? "YOUR GLITCH LOG: nothing went wrong in the last 24 hours as far as you can see." : "";
+  const lines = [
+    `YOUR GLITCH LOG (things that went wrong ${asked ? "in the last 24 hours" : "in the last half hour"}, newest first; "page" = what ${OWNER_NAME} saw on his screen, "brain" = your server):`,
+    ...rows.map((g) => `- ${localTime(new Date(g.at), false)} (${g.source}) ${g.kind}: ${g.detail}`),
+    `If one of these explains a gap, a stall or a missing answer, own it briefly and say what actually happened in plain words (and when it resets or what fixes it). Don't blame "the connection" unless an entry says so, and don't make up causes that aren't here.`,
+  ];
+  return lines.join("\n");
 }
 
 /** Yields text pieces from an OpenRouter streaming response as they arrive. */
@@ -1231,7 +1286,7 @@ function capabilitiesSection(): string {
     "- Live video: when he turns on video on the Joshua page, you watch his camera live while you talk (you see him, what he holds up and his surroundings). When video is off, you can't see anything.",
     `- You can look things up on the web yourself (news, events, scores, prices, facts${TAVILY_KEY ? "" : "; for now only Wikipedia-style facts, not news"}) with WEB, and check the weather anywhere with WEATHER, and answer from what you find; you don't need ${AGENT_NAME} for a quick lookup. On your own you can't: see his screen (or his camera while video is off), send texts, ${EMAIL_OK ? `email anyone except ${AGENT_NAME} (though ${AGENT_NAME} can)` : "send emails"}, make calls, or message him first. You only talk when he talks to you, so you can't set alarms or timers; you can remember something and bring it up next time.${EMAIL_OK ? ` For anything you can't do yourself, ask ${AGENT_NAME} to do it.` : ""}`,
     SELF_OK
-      ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change, you explain it, and it's published only after he says yes. GitHub checks brain changes and restores the last working version automatically if anything breaks, and he can say "undo that". You can't change your sign-in lock, security rules or secret keys, and you never see API keys or passwords.`
+      ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change, you explain it, and it's published only after he says yes. GitHub checks brain changes and restores the last working version automatically if anything breaks, and he can say "undo that". You can't change your sign-in lock, security rules or secret keys, and you never see API keys or passwords.\n- Your tracking is live and complete: every code change has a full HISTORY (which model wrote it, each attempt, safety checks, each GitHub step, pass or fail), and you can search your own code. You also keep a GLITCH LOG: when something goes wrong (the free AI service is busy or out of today's free messages, a reply breaks off, a lookup or the voice fails, or ${OWNER_NAME}'s screen shows an error) it's recorded, and recent entries show up in CONTEXT. Anything earlier in the conversation that says these aren't live yet is out of date.`
       : "- You can't change your own code, settings or instructions; he does that. You never see API keys or passwords.",
   ].filter(Boolean).join("\n");
 }
@@ -2310,6 +2365,7 @@ async function runTool(t: ToolCall): Promise<string> {
     if (t.kind === "WEATHER") return await weatherReport(t.query, t.target);
     return await searchCode(t.target, t.query);
   } catch (e) {
+    logGlitch("lookup_failed", `${t.kind} lookup for "${t.query.slice(0, 80)}" failed: ${e instanceof Error ? e.message : e}`);
     return `The lookup didn't work just now (${e instanceof Error ? e.message : e}). Say so plainly instead of guessing.`;
   }
 }
@@ -3471,19 +3527,20 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
   const userText = latestUserText(body);
   const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticSearch(userText, ctx)]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo] = await Promise.all([
     codeContext(userText, prepared.turns),
     selfContext(userText),
     agentContext(userText),
     sheetContext(userText, prepared.turns),
     spotifyContext(userText, prepared.turns),
+    glitchContext(userText).catch(() => ""),
   ]);
   const { messages, mem, turns } = composeTurn(
     prepared,
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   await addTurn("user", userText);
@@ -3706,12 +3763,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     announce ? noSemantic() : semanticSearch(userText, ctx),
   ]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo] = await Promise.all([
     announce ? "" : codeContext(userText, prepared.turns),
     selfContext(announce ? "" : userText),
     agentContext(announce ? "" : userText),
     announce ? "" : sheetContext(userText, prepared.turns),
     announce ? "" : spotifyContext(userText, prepared.turns),
+    announce ? "" : glitchContext(userText).catch(() => ""),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -3719,7 +3777,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [selfInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
@@ -3764,6 +3822,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           if (result.audio) send({ t: "audio", audio: result.audio, i: index });
           else if (voiceOk) {
             voiceOk = false;
+            logGlitch("voice_failed", `Alok's voice didn't work, so the reply was text only: ${result.voiceError ?? "unknown reason"}`);
             send({ t: "voice_error", message: result.voiceError });
           }
         });
@@ -3798,6 +3857,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           if (!said.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim() && !retried) {
             retried = true;
             console.error("empty answer from the model; asking again");
+            logGlitch("ai_empty", "the AI model sent back an empty answer, so he asked it again");
             up = await ask(extra);
             continue;
           }
@@ -3825,6 +3885,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           // remember only what was actually said before the interruption; the unsent rest never happened
           await addTurn("assistant", reply);
           if (!interrupted) {
+            if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
             send({ t: "done", reply, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
             if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
@@ -3834,9 +3895,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         }
       } catch (e) {
         console.error("stream failed", e);
+        logGlitch("reply_broke", `a reply stopped partway${spoken.length ? ` after ${spoken.length} sentence${spoken.length === 1 ? "" : "s"}` : " before he said anything"}: ${e instanceof HttpError ? e.message : e instanceof Error ? e.message : String(e)}`);
         const partial = spoken.join(" ").trim();
         if (partial) await addTurn("assistant", partial).catch(() => {});
-        send({ t: "error", code: "text_stream", error: "Joshua lost his train of thought. Try again." });
+        const known = e instanceof HttpError && /^text_(daily_limit|provider_limit|upstream)$/.test(e.code);
+        send({ t: "error", code: known ? (e as HttpError).code : "text_stream", error: known ? (e as HttpError).code === "text_daily_limit" ? (e as Error).message : (e as HttpError).code === "text_provider_limit" ? "The free AI service is busy right now. Give it a minute and try again." : "The AI service didn't answer in time. Try again." : "Joshua lost his train of thought. Try again." });
       } finally {
         try {
           controller.close();
@@ -4626,6 +4689,14 @@ Deno.serve(async (req) => {
       case "agent-inbox":
         out = await handleAgentInbox();
         break;
+      case "glitch": {
+        // the page tells his brain what went wrong on screen
+        const kind = str(body.kind, 40).replace(/[^\w-]/g, "") || "page";
+        const detail = str(body.detail, 400);
+        if (detail) logGlitch(kind, `${detail}${body.state ? ` (he was ${str(body.state, 20)})` : ""}`, "page");
+        out = { ok: true };
+        break;
+      }
       case "now-playing":
         out = await spotifyNow();
         break;
@@ -4637,6 +4708,7 @@ Deno.serve(async (req) => {
         background(checkAgentInbox());
         background(checkDeploys());
         background(backfillEmbeddings(8));
+        if (glitchTable && Math.random() < 0.05) background(Promise.resolve(db.from("joshua_events").delete().lt("at", new Date(Date.now() - 30 * 864e5).toISOString())));
         await ctx;
         out = { ok: true };
         break;
