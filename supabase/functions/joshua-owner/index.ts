@@ -380,10 +380,20 @@ const shownMemories = (r: Ranked) =>
   [...r.core, ...r.pinned, ...r.threads, ...r.life, ...r.days, ...r.weeks, ...r.episodes, ...r.moods, ...r.relevant];
 
 // With Claude on, each reply loads only the recap/summary layer, the identity facts and a small set of relevant facts.
-const CLAUDE_FACTS = 8;
+const CLAUDE_FACTS = 5;
+const CLAUDE_HISTORY = 12; // recent messages sent with each reply (the newest ones)
 function claudeLayer(all: Ranked): Ranked {
   if (!CLAUDE) return all;
-  return { ...all, threads: [], life: [], moods: [], relevant: all.relevant.slice(0, CLAUDE_FACTS) };
+  return {
+    ...all,
+    threads: [],
+    life: [],
+    moods: [],
+    days: all.days.slice(-2),
+    weeks: all.weeks.slice(-1),
+    episodes: all.episodes.slice(0, 2),
+    relevant: all.relevant.slice(0, CLAUDE_FACTS),
+  };
 }
 
 function rankMemories(rows: Memory[], query: string, limit = RELEVANT_MEMORIES, sims = new Map<string, number>()): Ranked {
@@ -1977,9 +1987,10 @@ function composeTurn(
   const lastTurnAt = turns.at(-1)?.created_at ?? null;
   const history: ChatMsg[] = [];
   let prev: string | null = null;
-  turns.forEach((t, i) => {
+  const shortTurns = CLAUDE ? turns.slice(-CLAUDE_HISTORY) : turns;
+  shortTurns.forEach((t, i) => {
     // the last few exchanges in full; older ones shortened, so a small model isn't buried in (and copying) its own old replies
-    const old = i < turns.length - FULL_TURNS;
+    const old = i < shortTurns.length - FULL_TURNS;
     const said = t.role === "assistant" ? withoutOpener(t.content) : t.content;
     const content = old && said.length > (t.role === "assistant" ? 300 : 700) ? `${said.slice(0, t.role === "assistant" ? 240 : 600).replace(/\s+\S*$/, "")} …` : said;
     history.push({ role: t.role, content: (t.role === "user" ? timeTag(prev, new Date(t.created_at)) : "") + content });
