@@ -2450,6 +2450,13 @@ SOFTWARE.
     const t = text.trim();
     if (!t) return false;
 
+    if (/\b(cancel|clear|turn off)\b[^.?!]{0,12}\balarm\b/i.test(t)) {
+      $('alarmClear').click(); // same as the Clear button (no-op if no alarm is set)
+      $('alarmDismiss').click(); // same as the × button: hides the card
+      say('Alarm cleared.');
+      return true;
+    }
+
     if (ALARM_WORD.test(t)) {
       const hhmm = alarmHHMM(t);
       if (hhmm) {
