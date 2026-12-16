@@ -9,13 +9,16 @@
 //   (no mode) + { personal }       -> "my name is…", "forget my birthday", etc.
 //   (no mode) + { messages }       -> talk to Joshua (brain + OpenRouter + Fish Audio)
 //
-// Required secrets: JOSHUA_OWNER_EMAIL (or JOSHUA_OWNER_USER_ID), OPENROUTER_API_KEY
-// Optional: OPENROUTER_MODEL, OPENROUTER_SUMMARY_MODEL, FISH_AUDIO_API_KEY,
+// Required secrets: JOSHUA_OWNER_EMAIL (or JOSHUA_OWNER_USER_ID), and ANTHROPIC_API_KEY (Claude)
+//                   or OPENROUTER_API_KEY (used only when no Anthropic key is set)
+// Optional: ANTHROPIC_MODEL, ANTHROPIC_SUMMARY_MODEL, JOSHUA_EFFORT,
+//           OPENROUTER_MODEL, OPENROUTER_SUMMARY_MODEL, FISH_AUDIO_API_KEY,
 //           FISH_AUDIO_VOICE_ID, FISH_AUDIO_MODEL, JOSHUA_TIMEZONE,
 //           JOSHUA_OWNER_NAME, JOSHUA_ALLOWED_ORIGINS
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
+import Anthropic from "npm:@anthropic-ai/sdk@1.21.0";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -28,14 +31,22 @@ const OWNER_USER_ID = env("JOSHUA_OWNER_USER_ID");
 const OWNER_EMAIL = env("JOSHUA_OWNER_EMAIL").toLowerCase();
 const OWNER_NAME = env("JOSHUA_OWNER_NAME", "Chris");
 const OPENROUTER_KEY = env("OPENROUTER_API_KEY");
-// Comma-separated lists: OpenRouter tries the next model when one is busy or fails.
+// Claude (Anthropic) is used whenever its key is set; OpenRouter is only the old fallback.
+const ANTHROPIC_KEY = env("ANTHROPIC_API_KEY");
+const CLAUDE = ANTHROPIC_KEY.length > 20;
+const claude = CLAUDE ? new Anthropic({ apiKey: ANTHROPIC_KEY, baseURL: "https://api.anthropic.com", maxRetries: 1 }) : null;
+// How hard Claude thinks before a live reply: low keeps voice replies quick.
+const CHAT_EFFORT = (["low", "medium", "high", "xhigh", "max"].includes(env("JOSHUA_EFFORT")) ? env("JOSHUA_EFFORT") : "low") as ClaudeEffort;
+type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
+// Comma-separated lists: the next model is tried when one is busy or fails.
 const modelList = (v: string) => v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
-const CHAT_MODELS = modelList(env("OPENROUTER_MODEL", "openrouter/auto"));
+const CHAT_MODELS = CLAUDE
+  ? modelList(env("ANTHROPIC_MODEL", "claude-haiku-5-5"))
+  : modelList(env("OPENROUTER_MODEL", "openrouter/auto"));
 // Models that can see the live video frames (defaults to the chat models; Nemotron "omni" models read images)
-const VISION_MODELS = env("JOSHUA_VISION_MODEL") ? modelList(env("JOSHUA_VISION_MODEL")) : [];
-const MEMORY_MODELS = modelList(env("OPENROUTER_SUMMARY_MODEL")).length
-  ? modelList(env("OPENROUTER_SUMMARY_MODEL"))
-  : CHAT_MODELS;
+const VISION_MODELS = CLAUDE ? CHAT_MODELS : env("JOSHUA_VISION_MODEL") ? modelList(env("JOSHUA_VISION_MODEL")) : [];
+const SUMMARY_SETTING = env(CLAUDE ? "ANTHROPIC_SUMMARY_MODEL" : "OPENROUTER_SUMMARY_MODEL");
+const MEMORY_MODELS = modelList(SUMMARY_SETTING).length ? modelList(SUMMARY_SETTING) : CHAT_MODELS;
 const FISH_KEY = env("FISH_AUDIO_API_KEY");
 const FISH_VOICE = env("FISH_AUDIO_VOICE_ID");
 const FISH_MODEL = env("FISH_AUDIO_MODEL", "s1");
@@ -602,7 +613,152 @@ type LlmOpts = {
   timeoutMs?: number;
 };
 
+// ----- Claude: the same answers the rest of the brain expects, so every caller keeps working.
+type ClaudeMsg = Anthropic.Beta.BetaMessageParam;
+type ClaudeBlock = Anthropic.Beta.BetaContentBlockParam;
+
+/** System messages become Claude's system prompt; images become image blocks. */
+function toClaude(messages: WireMsg[]): { system: string; msgs: ClaudeMsg[] } {
+  const system: string[] = [];
+  const msgs: ClaudeMsg[] = [];
+  for (const m of messages) {
+    if (m.role === "system") {
+      const text = typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+      if (!msgs.length) system.push(text);
+      else msgs.push({ role: "user", content: `(Note from your own system, not from ${OWNER_NAME}:)\n${text}` });
+      continue;
+    }
+    let content: string | ClaudeBlock[];
+    if (typeof m.content === "string") content = m.content;
+    else {
+      content = [];
+      for (const p of m.content) {
+        if (p.type === "text") {
+          if (p.text.trim()) content.push({ type: "text", text: p.text });
+          continue;
+        }
+        const d = /^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/s.exec(p.image_url.url);
+        if (d) content.push({ type: "image", source: { type: "base64", media_type: d[1] as "image/jpeg", data: d[2] } });
+        else if (/^https:\/\//.test(p.image_url.url)) content.push({ type: "image", source: { type: "url", url: p.image_url.url } });
+      }
+    }
+    if (typeof content === "string" ? !content.trim() : !content.length) continue;
+    msgs.push({ role: m.role as "user" | "assistant", content });
+  }
+  if (!msgs.length || msgs[0].role !== "user") msgs.unshift({ role: "user", content: "(The conversation continues.)" });
+  return { system: system.join("\n\n"), msgs };
+}
+
+/** Logs what went wrong with Claude in plain words and turns it into the brain's usual error. */
+function claudeFailed(e: unknown, timeoutMs: number): HttpError {
+  if (e instanceof Anthropic.APIConnectionTimeoutError) {
+    logGlitch("ai_no_answer", `Claude didn't answer within ${Math.round(timeoutMs / 1000)} s`);
+    return new HttpError(502, "text_upstream", "The text provider did not answer.");
+  }
+  if (e instanceof Anthropic.APIConnectionError) {
+    logGlitch("ai_no_answer", "couldn't reach Claude (Anthropic's API)");
+    return new HttpError(502, "text_upstream", "The text provider did not answer.");
+  }
+  if (e instanceof Anthropic.RateLimitError) {
+    logGlitch("ai_busy", "Claude said too many requests for now (the Anthropic account's rate limit)");
+    return new HttpError(503, "text_provider_limit", "The text provider is busy.");
+  }
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+    logGlitch("ai_error", "Anthropic turned down the API key (it's wrong, revoked, or lacks access)");
+    return new HttpError(502, "text_provider_error", "The text provider could not answer.");
+  }
+  if (e instanceof Anthropic.APIError) {
+    const why = String(e.message ?? "").slice(0, 300);
+    console.error("Claude error", e.status, why);
+    const credit = /credit balance|billing|spend limit/i.test(why);
+    if (e.status === 529 || (e.status ?? 0) >= 500) {
+      logGlitch("ai_busy", `Claude was overloaded or had a server error (${e.status})`);
+      return new HttpError(503, "text_provider_limit", "The text provider is busy.");
+    }
+    logGlitch("ai_error", credit
+      ? "the Anthropic account is out of credits or hit its spend limit (add credits in the Claude Console)"
+      : `Claude returned an error (${e.status}): ${why.slice(0, 160)}`);
+    return new HttpError(502, "text_provider_error", "The text provider could not answer.");
+  }
+  console.error("Claude call failed", e);
+  logGlitch("ai_error", `the Claude call failed: ${e instanceof Error ? e.message.slice(0, 160) : "unknown error"}`);
+  return new HttpError(502, "text_provider_error", "The text provider could not answer.");
+}
+
+const HAS_FALLBACK = /^claude-(?:fable-5-[12]|opus-5(?:-5)?|sonnet-5-5)$/;
+const busyClaude = (e: HttpError) => e.code === "text_provider_limit" || e.code === "text_upstream";
+
+/**
+ * Asks Claude and answers in the shape the rest of the brain already reads
+ * (OpenRouter-style JSON, or a stream of "data:" lines), so nothing else had to change.
+ */
+async function askClaude(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
+  const models = (opts.models?.length ? opts.models : CHAT_MODELS).filter((m) => m.startsWith("claude-"));
+  if (!models.length) models.push("claude-haiku-5-5");
+  const { system, msgs } = toClaude(messages);
+  const effort: ClaudeEffort = opts.effort ?? CHAT_EFFORT;
+  let last: HttpError | null = null;
+  for (const model of models) {
+    const params = {
+      model,
+      max_tokens: Math.max(opts.maxTokens ?? 1500, 4000), // thinking shares this room
+      ...(system ? { system } : {}),
+      messages: msgs,
+      thinking: { type: "adaptive" as const },
+      output_config: { effort },
+      // if a safety check declines, Anthropic answers with a fallback model in the same call
+      // (only the bigger models offer this; Haiku doesn't)
+      ...(HAS_FALLBACK.test(model)
+        ? { betas: ["server-side-fallback-2026-07-01"] as Anthropic.Beta.AnthropicBeta[], fallbacks: "default" as const }
+        : {}),
+    };
+    try {
+      if (!opts.stream) {
+        const res = await claude!.beta.messages.create(params, { timeout: timeoutMs });
+        const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+        if (res.stop_reason === "refusal" && !text.trim()) logGlitch("ai_declined", `Claude declined to answer (${res.stop_details?.category ?? "no reason given"})`);
+        return new Response(JSON.stringify({ model: res.model, choices: [{ message: { content: text }, finish_reason: res.stop_reason }] }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const events = await claude!.beta.messages.create({ ...params, stream: true }, { timeout: timeoutMs });
+      const encoder = new TextEncoder();
+      const line = (o: unknown) => encoder.encode(`data: ${JSON.stringify(o)}\n\n`);
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let said = false;
+          try {
+            for await (const ev of events) {
+              if (ev.type === "content_block_delta" && ev.delta.type === "text_delta" && ev.delta.text) {
+                said = true;
+                controller.enqueue(line({ choices: [{ delta: { content: ev.delta.text } }] }));
+              } else if (ev.type === "message_delta" && ev.delta.stop_reason === "refusal" && !said) {
+                logGlitch("ai_declined", "Claude declined to answer this one");
+              }
+            }
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          } catch (e) {
+            claudeFailed(e, timeoutMs);
+            controller.enqueue(line({ error: { message: "Claude stopped partway through" } }));
+          } finally {
+            try { controller.close(); } catch { /* listener left */ }
+          }
+        },
+        cancel() {
+          events.controller.abort();
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+    } catch (e) {
+      last = claudeFailed(e, timeoutMs);
+      if (!busyClaude(last)) throw last; // only a busy or silent model is worth trying the next one for
+    }
+  }
+  throw last ?? new HttpError(502, "text_provider_error", "The text provider could not answer.");
+}
+
 async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
+  if (CLAUDE) return askClaude(messages, opts, timeoutMs);
   const models = opts.models?.length ? opts.models : CHAT_MODELS;
   if (!OPENROUTER_KEY) throw new HttpError(503, "text_provider_error", "Joshua's text provider is not configured.");
   let r: Response;
@@ -804,7 +960,7 @@ async function maybeReflect() {
         role: "user",
         content: `Now: ${localTime(new Date())}\n\nWhat ${OWNER_NAME} has told you matters to him:\n${asks.map((a) => `- ${a.ask}`).join("\n") || "(nothing specific)"}\n\nWhat stands out in your recent replies:\n${noticeInMyself(turns, asks).join("\n") || "(nothing obvious)"}\n\nWhat you wrote about yourself last time:\n${last?.lines.map((l) => `- ${l}`).join("\n") || "(this is your first reflection)"}\n\nYour recent conversation:\n${turns.map((t) => `${t.role === "user" ? OWNER_NAME : "You"}: ${t.content.slice(0, 600)}`).join("\n")}`,
       },
-    ], { models: MEMORY_MODELS, maxTokens: 500, temperature: 0.7 });
+    ], { models: CHAT_MODELS, maxTokens: 500, temperature: 0.7, effort: "medium" });
     const lines = out.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").split("\n").map((l) => l.trim()).filter((l) => /^[-•*]\s+\S/.test(l)).map((l) => l.replace(/^[-•*]\s+/, "").slice(0, 300)).slice(0, 5);
     if (!lines.length) return;
     reflectionCache = { at: new Date().toISOString(), lines };
@@ -1416,7 +1572,9 @@ function capabilitiesSection(): string {
   return [
     "WHAT YOU CAN AND CAN'T DO (true facts about yourself; never claim abilities beyond these):",
     `- You hear ${OWNER_NAME} through the microphone on the Joshua web page (the browser turns his speech into text) or read what he types.${voice ? ` You speak out loud in Alok's voice (Fish Audio, model ${FISH_MODEL}).` : " Your voice isn't configured right now, so you reply in text."}`,
-    `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
+    CLAUDE
+      ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API.`
+      : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live in a Supabase project: your memories, every conversation turn and your instructions are stored in its database, and your logic runs in an edge function called joshua-owner. Only ${OWNER_NAME}'s account can talk to you.`,
     "- Memory: everything you save lasts across days, weeks and devices; you never start over. After each exchange your memory system saves facts, people (with their names, nicknames and dates), plans, open threads and ongoing situations, and updates or removes what changed. Small moods fade in days; big life events last weeks or months. You write a recap of every day and every week.",
     `- ${OWNER_NAME} controls your memory by voice: \"remember this forever\" pins it (never fades, never overwritten); \"forget that\" really erases it from your memories and your searchable history.`,
@@ -1471,7 +1629,7 @@ function supabaseSection(d: Record<string, unknown> | null): string {
   lines.push(`- Database size ${d.database_size}, Postgres ${String(d.postgres_version ?? "").split(" ")[0]}.`);
   const set = (v: string) => (v ? "set" : "NOT set");
   lines.push(
-    `- Edge function settings (values hidden from you): OpenRouter key ${set(OPENROUTER_KEY)}, Fish Audio key ${set(FISH_KEY)}, voice ID ${set(FISH_VOICE)}, owner email ${set(OWNER_EMAIL)}, GitHub repo ${set(GH_REPO)}, GitHub token ${set(GH_TOKEN)}, ${AGENT_NAME} email script ${EMAIL_OK ? "set" : "NOT set"}, time zone ${TZ}, memory model ${MEMORY_MODELS.join(", ")}.`,
+    `- Edge function settings (values hidden from you): Anthropic (Claude) key ${set(ANTHROPIC_KEY)}, OpenRouter key ${set(OPENROUTER_KEY)}, Fish Audio key ${set(FISH_KEY)}, voice ID ${set(FISH_VOICE)}, owner email ${set(OWNER_EMAIL)}, GitHub repo ${set(GH_REPO)}, GitHub token ${set(GH_TOKEN)}, ${AGENT_NAME} email script ${EMAIL_OK ? "set" : "NOT set"}, time zone ${TZ}, memory model ${MEMORY_MODELS.join(", ")}.`,
   );
   return lines.join("\n");
 }
@@ -2472,6 +2630,46 @@ async function codeFiles(target: string): Promise<Record<string, string>> {
   return out;
 }
 
+// ----- Showing his real code on Chris's screen: "show me your code", "pull up the web search code"
+const SHOW_CODE_ASK = /\b(show|pull (it )?up|open|display|bring up|put|let me see|look at|what does)\b[^.?!]{0,60}\b(code|source|file|html|index\.(html|ts)|function|implementation)\b|\b(code|source)\b[^.?!]{0,30}\b(canvas|panel|on (my|the) screen)\b/i;
+const SHOW_STOP = new Set("show me pull up open display bring put let see look at what does the your his joshua joshuas joshua's my a an of for in on into to from that this it its can you could please code source file files canvas panel screen github repo repository latest version current whole full all entire just now part section where lives looks like is are with and".split(" "));
+type CodeView = { path: string; start: number; end: number; total: number; focus: number | null; query: string; text: string };
+
+/** The part of his code Chris asked to see: the best-matching section, or the top (or all) of the file. */
+async function codeView(userText: string): Promise<CodeView | null> {
+  if (!SELF_OK || !SHOW_CODE_ASK.test(userText)) return null;
+  const t = userText.toLowerCase();
+  const pick = /\b(brain|back ?end|server|supabase|index\.ts|edge function|typescript|deno)\b/.test(t) ? "brain" : /\b(page|html|ui|front ?end|screen|orb|button|index\.html|css|layout)\b/.test(t.replace(/\bon (my|the) screen\b/, "")) ? "page" : "both";
+  const words = (t.match(/[a-z0-9_]+/g) ?? []).filter((w) => w.length > 2 && !SHOW_STOP.has(w) && !["brain", "backend", "server", "page", "html", "index", "ts", "screen"].includes(w));
+  const files = await codeFiles(pick);
+  const whole = /\b(whole|entire|full|all of)\b/.test(t);
+  let best: { path: string; line: number; score: number } = { path: pick === "page" ? SELF_FILES.page : SELF_FILES.brain, line: -1, score: 0 };
+  if (words.length) {
+    for (const [path, text] of Object.entries(files)) {
+      const lines = text.split("\n");
+      lines.forEach((l, i) => {
+        const low = l.toLowerCase();
+        const camel = low.replace(/[^a-z0-9]/g, "");
+        let score = 0;
+        for (const w of words) if (low.includes(w)) score += 2;
+        if (words.length > 1 && camel.includes(words.join(""))) score += 4; // "web search" → webSearch
+        if (/^\s*(async\s+)?function\b|^\s*const\s+\w+\s*=|^\s*\/\/ -----|^\s*\/\*\*/.test(l)) score += score ? 1 : 0; // prefer where it's defined
+        if (score > best.score) best = { path, line: i, score };
+      });
+    }
+  }
+  const lines = (files[best.path] ?? "").split("\n");
+  if (!lines.length || (lines.length === 1 && !lines[0])) return null;
+  const total = lines.length;
+  const [start, end] = whole ? [0, total] : best.line >= 0 ? [Math.max(0, best.line - 25), Math.min(total, best.line + 75)] : [0, Math.min(total, 120)];
+  const clip = (l: string) => (l.length > 400 ? `${l.slice(0, 400)} …(${l.length - 400} more characters on this line)` : l);
+  return { path: best.path, start: start + 1, end, total, focus: best.line >= 0 ? best.line + 1 : null, query: words.join(" "), text: lines.slice(start, end).map(clip).join("\n") };
+}
+
+function codeViewNote(v: CodeView): string {
+  return `CODE ON ${OWNER_NAME.toUpperCase()}'S SCREEN RIGHT NOW: the code panel is showing your real ${v.path} from GitHub, lines ${v.start}–${v.end} of ${v.total}${v.query ? `, found by searching for "${v.query}"${v.focus ? ` (best match on line ${v.focus})` : ""}` : ""}. Tell him in a sentence what he's looking at (in plain words, never read code aloud), and offer to explain any part. If it isn't what he wanted, ask what to pull up instead. The code:\n${v.text.slice(0, 5000)}${v.text.length > 5000 ? "\n…(more on his screen)" : ""}`;
+}
+
 /** Finds lines in his code: exact text first, then lines with all the words, then the best partial matches. */
 async function searchCode(target: string, query: string): Promise<string> {
   const files = await codeFiles(target);
@@ -2669,7 +2867,8 @@ function silentReplyFallback(raw: string): string {
 const SEARCH_TOOL = `SEARCHING YOUR OWN CODE
 You can search your code (page = index.html, brain = supabase/functions/joshua-owner/index.ts) whenever you need to find something: where a feature lives, what a setting is, before describing or asking for a change. Write this as the FIRST line of your reply, alone on its line (hidden, never spoken), and STOP there:
 SEARCH|<page, brain or both>|<words or exact text to find, or /a regex/>
-The search runs at once and you get the matching lines (file:line: text) to answer from in this same reply. Up to 2 searches per reply. Never say you can't search your code.`;
+The search runs at once and you get the matching lines (file:line: text) to answer from in this same reply. Up to 2 searches per reply. Never say you can't search your code.
+When ${OWNER_NAME} asks to SEE your code ("show me your code", "pull up the web search code"), it's put on his screen for you automatically, and CONTEXT says what's showing (CODE ON HIS SCREEN). Talk about that; never tell him to go look on GitHub himself.`;
 
 const CODE_CLAIM = /\b(working on (it|that|this|the change|your change)|coding model|(writing|drafting) (it|that|this|the change|the code)|in the queue|being written|change (is )?(coming|underway|in progress))\b/i;
 const TO_CODE = `${OWNER_NAME} talks to Joshua, his voice AI companion, who can change his own code. Joshua just told him he's working on a change but forgot to actually start it.
@@ -2842,7 +3041,7 @@ function brainGuard(before: string, after: string): string | null {
     if (x && between(after, a, b) !== x) return `it would change protected code (${a.replace(/[(\s]+$/, "")})`;
   }
   if (!after.includes("await auth;")) return "it would remove the sign-in check";
-  if (/Deno\.env\.toObject|console\.(log|error)\([^)]*(SERVICE_KEY|OPENROUTER_KEY|FISH_KEY|GH_TOKEN|EMAIL_SECRET|SPOTIFY_SECRET)/.test(after)) {
+  if (/Deno\.env\.toObject|console\.(log|error)\([^)]*(SERVICE_KEY|OPENROUTER_KEY|ANTHROPIC_KEY|FISH_KEY|GH_TOKEN|EMAIL_SECRET|SPOTIFY_SECRET)/.test(after)) {
     return "it would expose secret keys";
   }
   if (after.length < before.length * 0.6) return "it would delete too much of the code";
@@ -2891,6 +3090,7 @@ const CODER_PREFER = [/qwen3?-coder/i, /devstral|codestral/i, /deepseek/i, /kimi
 const coder = { found: [] as string[], at: 0, good: "", bad: new Map<string, number>() };
 
 async function discoverCoders(): Promise<string[]> {
+  if (CLAUDE) return []; // Claude writes the code itself
   if (coder.found.length && Date.now() - coder.at < 6 * 3600_000) return coder.found;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(8000) });
@@ -3737,7 +3937,7 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
   const userText = latestUserText(body);
   const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticSearch(userText, ctx)]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
     codeContext(userText, prepared.turns),
     selfContext(userText),
     agentContext(userText),
@@ -3745,13 +3945,14 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
     spotifyContext(userText, prepared.turns),
     glitchContext(userText).catch(() => ""),
     selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), "")),
+    codeView(userText).catch(() => null),
   ]);
   const { messages, mem, turns } = composeTurn(
     prepared,
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [shown ? codeViewNote(shown) : "", awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   await addTurn("user", userText);
@@ -3800,7 +4001,7 @@ async function handleChat(body: Body, ctx: Promise<Prepared>) {
   background(markTold(agent.newIds));
   background(markCodeTold(agent.codeTold ?? []));
   const voice = body.voice === true ? await speak(text) : {};
-  return { reply: text, ...voice };
+  return { reply: text, ...voice, ...(shown ? { code: shown } : {}) };
 }
 
 /**
@@ -3857,6 +4058,7 @@ const vision = { found: [] as string[], at: 0, good: "", bad: new Map<string, nu
 const VISION_PREFER = [/gemini/i, /llama-4/i, /qwen.*(vl|omni)|qwen3/i, /gemma-3|gemma/i, /mistral-small|pixtral/i, /kimi|glm.*v/i, /nemotron.*(vl|omni)/i];
 
 async function discoverVisionModels(): Promise<string[]> {
+  if (CLAUDE) return []; // Claude can see
   if (vision.found.length && Date.now() - vision.at < 6 * 3600_000) return vision.found;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(8000) });
@@ -3989,7 +4191,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     announce ? noSemantic() : semanticSearch(userText, ctx),
   ]);
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
     announce ? "" : codeContext(userText, prepared.turns),
     selfContext(announce ? "" : userText),
     agentContext(announce ? "" : userText),
@@ -3997,6 +4199,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     announce ? "" : spotifyContext(userText, prepared.turns),
     announce ? "" : glitchContext(userText).catch(() => ""),
     announce ? "" : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), "")),
+    announce ? null : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null)),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -4004,7 +4207,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [shown ? codeViewNote(shown) : "", awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
@@ -4055,6 +4258,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         });
       };
       const splitter = new SentenceSplitter(onSentence);
+      if (shown) send({ t: "code", ...shown });
       try {
         let up = upstream;
         const extra: WireMsg[] = [];
