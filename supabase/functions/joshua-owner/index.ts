@@ -380,8 +380,9 @@ const shownMemories = (r: Ranked) =>
   [...r.core, ...r.pinned, ...r.threads, ...r.life, ...r.days, ...r.weeks, ...r.episodes, ...r.moods, ...r.relevant];
 
 // With Claude on, each reply loads only the recap/summary layer, the identity facts and a small set of relevant facts.
-const CLAUDE_FACTS = 5;
-const CLAUDE_HISTORY = 12; // recent messages sent with each reply (the newest ones)
+// Adjustable trim for each live reply (set in Supabase, or change the defaults here).
+const CLAUDE_FACTS = clamp(Number(env("JOSHUA_CLAUDE_FACTS", "3")) || 3, 0, 30); // relevant facts loaded per reply
+const CLAUDE_HISTORY = clamp(Number(env("JOSHUA_CLAUDE_HISTORY", "8")) || 8, 4, 40); // recent messages sent per reply (never fewer than 4, the newest ones)
 function claudeLayer(all: Ranked): Ranked {
   if (!CLAUDE) return all;
   return {
