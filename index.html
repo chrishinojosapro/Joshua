@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AMzWsbK4Bz2uvFyj3PLqh9pWueaNZXP+0qrREAutGVo=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Qh1O7Fyay8LcVdqFbZNsYm2TcURiO61VSUisbwLHJSo=' 'sha256-gmqikvmCRDuH5z7wTEmoCB7HMI2uQ5qkE6ZNiZQ3AhM=' 'sha256-uxWYnB2VnDfqadiNYRAhlRZO5u5UsPblM1+vFlb4Jls='; style-src 'sha256-qzpHEkYglf63MUrtUkrkdMuBde08RCqP5IT7GJU+y1c=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co; connect-src https://gmrirlqivnxbxmwxnhrh.supabase.co; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Joshua</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%236366f1%27/%3E%3C/svg%3E" />
@@ -636,7 +636,7 @@
   // say stops him until you say "Joshua". Then he stops mid-sentence and listens.
   // (Words that are just his own voice coming back through the speaker don't count.)
   // ---------------------------------------------------------------------------
-  const talkOver = { pending: false, misses: 0, off: false, skip: 0, fromName: false };
+  const talkOver = { pending: false, misses: 0, off: false, from: null };
   const WAKE = /\b(joshua|josh)\b/gi;
   const nameCount = (t) => (String(t).match(WAKE) || []).length;
 
@@ -667,13 +667,6 @@
   function heardHisName(heard) {
     const n = nameCount(heard);
     return n > 0 && n > nameCount(captionSentences.join(' '));
-  }
-  /** Keep what you said from his name on ("…I'm Joshua… Joshua wait" → "Joshua wait"): skip the times he said it himself. */
-  function fromHisName(text) {
-    const all = [...String(text).matchAll(WAKE)];
-    if (!all.length) return text;
-    const m = all[Math.min(talkOver.skip, all.length - 1)];
-    return text.slice(m.index).trim();
   }
   function talkOverDiagnostics() {
     return `listening for his name while he talks: ${talkOver.off ? 'turned off' : overhear.off ? 'unavailable' : overhear.on ? 'on' : 'not running'}${overhear.said ? `; last heard: "${overhear.said.slice(-120)}"` : ''}`;
@@ -1439,6 +1432,7 @@
 
     recognition.onstart = () => {
       recognitionRunning = true;
+      talkOver.from = null;
       if (overhear.on) {
         // listening quietly while he talks: don't change what's on screen
         finalTranscript = '';
@@ -1462,32 +1456,39 @@
     recognition.onresult = (event) => {
       let interim = '';
       const needsGap = (a, b) => a && b && !/\s$/.test(a) && !/^\s/.test(b);
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const chunk = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalTranscript += (needsGap(finalTranscript, chunk) ? ' ' : '') + chunk;
-        else interim += chunk;
+      const text = (i) => event.results[i][0].transcript;
+      if (overhear.on) {
+        // listening quietly while he talks: only his name, said by you, matters
+        let heard = '';
+        for (let i = 0; i < event.results.length; i++) heard += (needsGap(heard, text(i)) ? ' ' : '') + text(i);
+        overhear.said = heard.trim();
+        if (!heardHisName(heard)) return;
+        // your "Joshua" is the newest one heard: remember which piece it's in, and which one in that piece
+        let at = event.results.length - 1;
+        while (at > 0 && !nameCount(text(at))) at--;
+        talkOver.from = { index: at, occ: nameCount(text(at)) - 1 };
+        interruptByVoice();
+      }
+      if (talkOver.from && event.results.length > talkOver.from.index) {
+        // this turn started with his name mid-reply: everything before your "Joshua" was him (or not meant for him)
+        finalTranscript = '';
+        for (let i = talkOver.from.index; i < event.results.length; i++) {
+          let chunk = text(i);
+          if (i === talkOver.from.index) {
+            const all = [...chunk.matchAll(WAKE)];
+            if (all.length) chunk = chunk.slice(all[Math.min(talkOver.from.occ, all.length - 1)].index);
+          }
+          if (event.results[i].isFinal) finalTranscript += (needsGap(finalTranscript, chunk) ? ' ' : '') + chunk;
+          else interim += (needsGap(interim, chunk) ? ' ' : '') + chunk;
+        }
+      } else {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const chunk = text(i);
+          if (event.results[i].isFinal) finalTranscript += (needsGap(finalTranscript, chunk) ? ' ' : '') + chunk;
+          else interim += chunk;
+        }
       }
       const display = (finalTranscript + (needsGap(finalTranscript, interim) ? ' ' : '') + interim).trim();
-      if (overhear.on) {
-        overhear.said = display;
-        if (heardHisName(display)) {
-          // you said his name: keep what you said from there on, drop his echo before it
-          talkOver.skip = nameCount(captionSentences.join(' '));
-          finalTranscript = fromHisName(finalTranscript);
-          talkOver.fromName = true;
-          interruptByVoice();
-          if (display) {
-            updateCaption('You', fromHisName(display));
-            armEndOfTurnTimer(PAUSE_MID_PHRASE_MS);
-          }
-        }
-        return;
-      }
-      if (display && talkOver.fromName) {
-        // this turn started with his name mid-reply: anything before it was his own voice
-        const cut = fromHisName(display);
-        if (cut !== display && finalTranscript) finalTranscript = fromHisName(finalTranscript);
-      }
       if (display) {
         userIsTalking = true;
         cam.lastActivity = Date.now();
@@ -1526,8 +1527,8 @@
         return;
       }
       stopMicAnalyser();
-      const heard = (talkOver.fromName ? fromHisName(finalTranscript) : finalTranscript).trim();
-      talkOver.fromName = false;
+      const heard = finalTranscript.trim();
+      talkOver.from = null;
       userIsTalking = false;
       talkOverResult(heard);
       if (heard) {
