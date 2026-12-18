@@ -881,7 +881,31 @@ function logGlitch(kind: string, detail: string, source = "brain") {
 
 const GLITCH_ASK = /\b(glitch\w*|errors?|bugs?|hiccups?|what (just )?happened|went wrong|cut (out|off)|froze|frozen|stall\w*|stop(ped)? (talking|responding|answering|listening)|didn'?t (answer|respond|reply|finish)|not (working|responding|answering)|broke\w*|crash\w*|lag\w*)\b/i;
 
+const EVENTS_ASK = /\b(events?|awareness|entries|joshua_events|log)\b/i;
+
+/** Read-only: the 50 newest rows of joshua_events, shown to Joshua when Chris asks about them. */
+async function recentEvents(): Promise<string> {
+  const { data, error } = await db.from("joshua_events").select("*").order("at", { ascending: false }).limit(50);
+  if (error) return "JOSHUA_EVENTS (read-only): couldn't read the table just now.";
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (!rows.length) return "JOSHUA_EVENTS (read-only, newest first): no rows.";
+  const lines = rows.map((r) => {
+    const at = String(r.created_at ?? r.at ?? "");
+    const action = String(r.action ?? r.kind ?? "");
+    const payload = r.payload ?? r.detail ?? "";
+    const text = typeof payload === "string" ? payload : JSON.stringify(payload);
+    return `- ${at} ${action}: ${text.slice(0, 200)}`;
+  });
+  return ["JOSHUA_EVENTS (read-only, newest first, last 50 rows):", ...lines].join("\n");
+}
+
 async function glitchContext(userText: string): Promise<string> {
+  const base = await glitchContextBase(userText);
+  if (!EVENTS_ASK.test(userText)) return base;
+  return [base, await recentEvents()].filter(Boolean).join("\n\n");
+}
+
+async function glitchContextBase(userText: string): Promise<string> {
   const asked = GLITCH_ASK.test(userText);
   const since = new Date(Date.now() - (asked ? 864e5 : 30 * 60_000)).toISOString();
   let rows: Glitch[] = [];
