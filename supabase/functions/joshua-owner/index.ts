@@ -63,6 +63,9 @@ const AGENT_NAME = env("JOSHUA_AGENT_NAME", "Silas");
 const SPOTIFY_ID = env("JOSHUA_SPOTIFY_CLIENT_ID");
 const SPOTIFY_SECRET = env("JOSHUA_SPOTIFY_CLIENT_SECRET");
 const SPOTIFY_OK = SPOTIFY_ID.length >= 16 && SPOTIFY_SECRET.length >= 16;
+// His own cloud computer (Oracle): it fetches tasks from here with this key.
+const VM_SECRET = env("JOSHUA_VM_SECRET");
+const VM_OK = VM_SECRET.length >= 32;
 const EMAIL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(EMAIL_URL) && EMAIL_SECRET.length >= 16;
 const ALLOWED_ORIGINS = env("JOSHUA_ALLOWED_ORIGINS", "*").split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -505,7 +508,7 @@ async function setProfileMemory(field: string, write: MemoryWrite | null) {
 type PersonWrite = Omit<Person, "id" | "updated_at">;
 
 // Commands can come mid-line ("On it! EMAIL|…") or wrapped in markdown; put each on its own line.
-const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||\bCODE_(?:OK|NO|UNDO)\b|\b(?:SEARCH|WEB|WEATHER)\s*\|)/g;
+const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||\bCODE_(?:OK|NO|UNDO)\b|\b(?:SEARCH|WEB|WEATHER)\s*\|)/g;
 const separateCommands = (text: string) => text.replace(COMMAND_INLINE, "\n");
 
 // Pull REMEMBER / FORGET / PIN / ERASE / PERSON / EMAIL lines out of the model's reply
@@ -515,6 +518,7 @@ function splitReply(raw: string) {
   const emails: { subject: string; body: string }[] = [];
   const spotifyCmds: SpotifyCmd[] = [];
   const codeCmds: { action: string; arg: string; target: string }[] = [];
+  const computer: string[] = [];
   const pins: { about: string | null; content: string }[] = [];
   const erases: { what: string; person: string | null }[] = [];
   const people: PersonWrite[] = [];
@@ -590,6 +594,12 @@ function splitReply(raw: string) {
       if (arg) codeCmds.push({ action: "edit", arg: arg.slice(0, 2000), target: t2 ?? "both" });
       continue;
     }
+    m = /^COMPUTER\s*\|\s*(.*)$/.exec(t);
+    if (m) {
+      const task = m[1].replace(/\\n/g, "\n").trim();
+      if (task) computer.push(task.slice(0, 6000));
+      continue;
+    }
     m = /^SPOTIFY\s*\|\s*(.*)$/i.exec(t);
     if (m) {
       const [action, arg, kind] = m[1].split("|").map((x) => x.trim());
@@ -616,6 +626,7 @@ function splitReply(raw: string) {
     emails: emails.slice(0, 2),
     spotify: spotifyCmds.slice(0, 3),
     code: codeCmds.slice(0, 2),
+    computer: computer.slice(0, 2),
     pins: pins.slice(0, 4),
     erases: erases.slice(0, 3),
     people: people.slice(0, 6),
@@ -640,7 +651,19 @@ type LlmOpts = {
   free?: boolean; // background: use the free OpenRouter models even though Claude is on
   claude?: boolean; // always Claude (his eyes and his code changes)
   quiet?: boolean; // a failure here has a fallback, so don't put it in his glitch log
+  quick?: boolean; // a live voice reply: answer at once, no thinking first (where the model allows it)
 };
+
+// Live replies skip thinking so his voice starts sooner (set JOSHUA_THINK=on to keep it).
+const THINK_LIVE = env("JOSHUA_THINK").toLowerCase() === "on";
+function claudeThinking(model: string, effort: ClaudeEffort, quick: boolean) {
+  if (!quick || THINK_LIVE) return { type: "adaptive" as const };
+  const lowEffort = effort === "low" || effort === "medium" || effort === "high";
+  if (/^claude-sonnet-5-5/.test(model)) return lowEffort ? { type: "between_tools" as const } : { type: "adaptive" as const };
+  if (/^claude-(opus-5-5|fable|mythos)/.test(model)) return { type: "adaptive" as const }; // these always think
+  if (/^claude-(haiku-5-5|opus-5$|opus-5-)/.test(model)) return lowEffort ? { type: "disabled" as const } : { type: "adaptive" as const };
+  return { type: "disabled" as const };
+}
 
 // ----- Claude: the same answers the rest of the brain expects, so every caller keeps working.
 type ClaudeMsg = Anthropic.Beta.BetaMessageParam;
@@ -733,7 +756,7 @@ async function askClaude(messages: WireMsg[], opts: LlmOpts, timeoutMs: number):
       max_tokens: Math.max(opts.maxTokens ?? 1500, 4000), // thinking shares this room
       ...(system ? { system } : {}),
       messages: msgs,
-      thinking: { type: "adaptive" as const },
+      thinking: claudeThinking(model, effort, opts.quick === true) as Anthropic.Beta.BetaThinkingConfigParam,
       output_config: { effort },
       // if a safety check declines, Anthropic answers with a fallback model in the same call
       // (only the bigger models offer this; Haiku doesn't)
@@ -1065,28 +1088,60 @@ class SentenceSplitter {
   private full = "";
   private used = 0;
   private pending = "";
-  constructor(private emit: (sentence: string) => void) {}
+  private codeSent = 0;
+  readonly blocks: { lang: string; code: string }[] = [];
+  constructor(private emit: (sentence: string) => void, private onCode?: (block: { lang: string; code: string }) => void) {}
 
   push(delta: string) {
     this.full += delta;
+    this.sendCode(false);
     this.drain(false);
   }
   end() {
+    this.sendCode(true);
     this.drain(true);
+  }
+
+  /** Each ```fenced``` block he writes goes to the code canvas as soon as it's finished. */
+  private sendCode(final: boolean) {
+    const text = this.full.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
+    const re = /```[ \t]*([\w+#.-]*)[^\n]*\n?([\s\S]*?)```/g;
+    const found: { lang: string; code: string }[] = [];
+    let m: RegExpExecArray | null;
+    let last = 0;
+    while ((m = re.exec(text))) {
+      found.push({ lang: m[1], code: m[2].replace(/\s+$/, "") });
+      last = re.lastIndex;
+    }
+    if (final) {
+      // he ran out of room before closing the fence: show what he wrote
+      const open = /```[ \t]*([\w+#.-]*)[^\n]*\n?([\s\S]*)$/.exec(text.slice(last));
+      if (open && open[2].trim()) found.push({ lang: open[1], code: open[2].replace(/\s+$/, "") });
+    }
+    for (; this.codeSent < found.length; this.codeSent++) {
+      const block = found[this.codeSent];
+      if (!block.code.trim()) continue;
+      this.blocks.push(block);
+      this.onCode?.(block);
+    }
   }
   get raw() {
     return this.full;
   }
 
   private visible() {
-    return this.full.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
+    // code is shown on the canvas, not read aloud: a finished block becomes a line break, an unfinished one is hidden
+    return this.full
+      .replace(/<think>[\s\S]*?(<\/think>|$)/gi, "")
+      .replace(/```[\s\S]*?```/g, "\n")
+      .replace(/```[\s\S]*$/, "");
   }
 
   private drain(final: boolean) {
     let rest = this.visible().slice(this.used);
     while (rest) {
       const lead = rest.replace(/^\s+/, "");
-      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/.test(lead)) {
+      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||COMPUTER\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/.test(lead)) {
         const nl = rest.indexOf("\n");
         if (nl < 0) {
           if (final) this.used += rest.length;
@@ -1096,11 +1151,17 @@ class SentenceSplitter {
         rest = rest.slice(nl + 1);
         continue;
       }
+      if (!final && /`{1,2}$/.test(rest)) {
+        const tick = rest.search(/`{1,2}$/);
+        const before = rest.slice(0, tick);
+        const m0 = /[.!?…:]+["'”’)\]]*(?=\s)|\n/.exec(before);
+        if (!m0) break;
+      }
       // could still turn into "REMEMBER|" or "<think>": wait for more text
-      if (!final && lead.length < 9 && /^(C(O(D(E(_(O(K)?|N(O)?|U(N(D(O)?)?)?)?)?)?)?)?|S(E(A(R(C(H)?)?)?)?)?|W(E(B|A(T(H(E(R)?)?)?)?)?)?)$/.test(lead)) break;
+      if (!final && lead.length < 9 && /^(C(O(D(E(_(O(K)?|N(O)?|U(N(D(O)?)?)?)?)?)?|M(P(U(T(E(R)?)?)?)?)?)?)?|S(E(A(R(C(H)?)?)?)?)?|W(E(B|A(T(H(E(R)?)?)?)?)?)?)$/.test(lead)) break;
       if (!final && lead.length < 9 && /^(R(E(M(E(M(B(E(R)?)?)?)?)?)?)?|F(O(R(G(E(T)?)?)?)?)?|E(M(A(I(L)?)?)?|R(A(S(E)?)?)?)?|P(I(N)?|E(R(S(O(N)?)?)?)?)?|S(P(O(T(I(F(Y)?)?)?)?)?)?|<(t(h(i(n(k)?)?)?)?)?)$/i.test(lead)) break;
       const m = /[.!?…]+["'”’)\]]*(?=\s)|\n/.exec(rest);
-      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/);
+      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/);
       if (cmd > 0 && (!m || cmd < m.index + m[0].length)) {
         // "On it EMAIL|…": say "On it", hide the rest of the line
         this.used += cmd;
@@ -1632,6 +1693,7 @@ function capabilitiesSection(): string {
       ? `- You control ${OWNER_NAME}'s Spotify directly (play songs, albums, artists, his playlists and liked songs; pause, skip, volume, shuffle, queue, switch devices) and can see what's playing. It needs Spotify open on one of his devices, and Premium.`
       : "",
     "- Live video: when he turns on video on the Joshua page, you watch his camera live while you talk (you see him, what he holds up and his surroundings). When video is off, you can't see anything.",
+    VM_OK ? `- You have your own Linux computer in the cloud (Oracle): give it real work with COMPUTER (running code, reading sites and files in depth, building things) and tell ${OWNER_NAME} what it reports.` : "",
     `- You can look things up on the web yourself (news, events, scores, prices, facts${TAVILY_KEY ? "" : "; for now only Wikipedia-style facts, not news"}) with WEB, and check the weather anywhere with WEATHER, and answer from what you find; you don't need ${AGENT_NAME} for a quick lookup. On your own you can't: see his screen (or his camera while video is off), send texts, ${EMAIL_OK ? `email anyone except ${AGENT_NAME} (though ${AGENT_NAME} can)` : "send emails"}, make calls, or message him first. You only talk when he talks to you, so you can't set alarms or timers; you can remember something and bring it up next time.${EMAIL_OK ? ` For anything you can't do yourself, ask ${AGENT_NAME} to do it.` : ""}`,
     SELF_OK
       ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change and it's published on its own as soon as it's ready (no need to wait for his yes); you can change any part of your code. GitHub checks brain changes and restores the last working version automatically if anything breaks, and he can say "undo that". You never see API keys or passwords.\n- Your tracking is live and complete: every code change has a full HISTORY (which model wrote it, each attempt, safety checks, each GitHub step, pass or fail), and you can search your own code. You also keep a GLITCH LOG: when something goes wrong (the free AI service is busy or out of today's free messages, a reply breaks off, a lookup or the voice fails, or ${OWNER_NAME}'s screen shows an error) it's recorded, and recent entries show up in CONTEXT. Anything earlier in the conversation that says these aren't live yet is out of date.`
@@ -2004,7 +2066,7 @@ function withoutOpener(text: string): string {
 }
 
 // Sits right after his newest message, where a small model actually pays attention.
-const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: before you say anything, silently check CONTEXT first — everything given about ${OWNER_NAME} (core and pinned memories, people, and relevant memories), recent events (the recent turns, calendar, records and related moments, and your glitch log), and anything pending (open threads, waiting or failed tasks, and code changes in progress or ready). Let that check shape your first sentence; never speak a filler, promise to check, or answer from a vague feeling before you've looked, and if the check turns up something recent or pending that changes the answer, deal with it naturally. Then answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before.]`;
+const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: before you say anything, silently check CONTEXT first — everything given about ${OWNER_NAME} (core and pinned memories, people, and relevant memories), recent events (the recent turns, calendar, records and related moments, and your glitch log), and anything pending (open threads, waiting or failed tasks, and code changes in progress or ready). Let that check shape your first sentence; never speak a filler, promise to check, or answer from a vague feeling before you've looked, and if the check turns up something recent or pending that changes the answer, deal with it naturally. Then answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before. When he asks you to write, create, generate or fix code (a script, function, page, app, anything), write the complete code in this same reply inside a fenced block with its language (\`\`\`python … \`\`\`). That fence is the one piece of markdown you use: it appears on the code canvas on his screen and is never read aloud. Say one short line about it ("Here it is, on your canvas."), then the code. Don't ask whether he wants it, don't describe it instead of writing it, and never read code out loud. To change code that's already on the canvas, write the whole updated version again.]`;
 
 function composeTurn(
   ctx: Prepared,
@@ -2050,7 +2112,7 @@ function composeTurn(
   });
   history.push({ role: "user", content: `${timeTag(lastTurnAt, new Date())}${userText}\n\n${NOW_NOTE}` });
   const messages: ChatMsg[] = [
-    { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${WEB_TOOL}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
+    { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${VM_OK ? `\n\n${COMPUTER_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${WEB_TOOL}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
     ...history,
   ];
   return { messages, mem: full, turns };
@@ -2076,6 +2138,108 @@ EMAIL|<short subject>|<the full task, using \\n for line breaks>
   • An update or a changed reply: tell him only what's new or different.
   Summarize long replies; skip links and code unless he asks.
 - If CONTEXT says a task failed, tell him.`;
+
+const COMPUTER_TOOL = `YOUR OWN COMPUTER
+You have your own Linux computer in the cloud (Ubuntu, on Oracle Cloud), always on. On it a helper AI works for you: it runs commands, writes and runs code (Python, shell), downloads and reads web pages and files, installs software for itself, and keeps files between tasks. It has no screen and isn't signed in to any of ${OWNER_NAME}'s accounts. CONTEXT says under YOUR COMPUTER whether it's online right now.
+- To give it a task, put this on its own line (hidden, never spoken), then say briefly that you're on it:
+COMPUTER|<the whole task, specific and complete: what to do, and what to report back>
+- It works in the background, usually a minute or a few. Its result shows up in CONTEXT under YOUR COMPUTER; tell ${OWNER_NAME} what it found or did in plain spoken words.
+- Use it for real work: running code, calculations on real data, reading a website or document in depth, downloading and summarizing files, building scripts or small projects. For a quick fact use WEB instead, and for anything that needs his accounts, email or apps, use ${AGENT_NAME}.
+- Only say it's working on something if you wrote the COMPUTER line in that same reply.`;
+
+/** Queues tasks for his own computer; it picks them up within seconds. */
+async function queueComputerTasks(tasks: string[]) {
+  for (const task of tasks) {
+    const subject = task.replace(/\s+/g, " ").slice(0, 120);
+    const { error } = await db.from("joshua_agent_tasks").insert({ id: `vm:${crypto.randomUUID()}`, subject, body: task, status: "sent" });
+    if (error) logGlitch("computer_task", `couldn't queue a task for your computer: ${error.message}`);
+    else console.log(`computer task queued: ${subject}`);
+  }
+}
+
+// ----- His computer's side: it asks for work, thinks through this brain, and reports back (key-protected).
+let vmSeenSaved = 0;
+async function computerSeen(): Promise<string | null> {
+  const { data } = await db.from("joshua_brain_config").select("value").eq("key", "vm_seen").maybeSingle();
+  return (data?.value as string | undefined) ?? null;
+}
+function sameKey(a: string, b: string) {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+const VM_STUCK = 30 * 60_000;
+async function claimComputerTask(): Promise<{ id: string; task: string } | null> {
+  // a task the computer started but never finished (it restarted): don't leave it hanging forever
+  await db.from("joshua_agent_tasks").update({ status: "failed", error: "your computer stopped partway through (it restarted or crashed)" })
+    .like("id", "vm:%").eq("status", "sending").lt("answered_at", new Date(Date.now() - VM_STUCK).toISOString());
+  const { data } = await db.from("joshua_agent_tasks").select("id,body").like("id", "vm:%").eq("status", "sent").order("sent_at", { ascending: true }).limit(1);
+  const t = (data ?? [])[0] as { id: string; body: string } | undefined;
+  if (!t) return null;
+  // answered_at marks when it was picked up while it's still being worked on
+  const { data: got } = await db.from("joshua_agent_tasks").update({ status: "sending", answered_at: new Date().toISOString() })
+    .eq("id", t.id).eq("status", "sent").select("id");
+  return got?.length ? { id: t.id, task: t.body } : null;
+}
+
+async function handleComputer(req: Request, mode: string): Promise<Response> {
+  if (!VM_OK) throw new HttpError(404, "unknown_mode", "Unknown request.");
+  if (!sameKey(req.headers.get("X-Joshua-Computer") ?? "", VM_SECRET)) throw new HttpError(401, "unauthorized", "Wrong computer key.");
+  const body = await readBody(req);
+  if (Date.now() - vmSeenSaved > 30_000) {
+    vmSeenSaved = Date.now();
+    background(Promise.resolve(db.from("joshua_brain_config").upsert({ key: "vm_seen", value: new Date().toISOString() })));
+  }
+  switch (mode) {
+    case "vm-next": {
+      // waits up to ~40 s for a task, so the computer only asks about once a minute
+      const until = Date.now() + 40_000;
+      while (true) {
+        const t = await claimComputerTask();
+        if (t || Date.now() > until) return json(req, 200, { task: t });
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    case "vm-think": {
+      const list = Array.isArray(body.messages) ? body.messages : [];
+      const msgs: ChatMsg[] = [];
+      let total = 0;
+      for (const m of list.slice(-40)) {
+        const role = (m as { role?: unknown })?.role;
+        const content = str((m as { content?: unknown })?.content, 20_000);
+        if ((role === "system" || role === "user" || role === "assistant") && content) {
+          total += content.length;
+          msgs.push({ role, content });
+        }
+      }
+      if (!msgs.length || total > 120_000) throw new HttpError(400, "bad_request", "Send 1 to 40 messages, under 120,000 characters in all.");
+      const text = await llm(msgs, { maxTokens: 2500, temperature: 0.2, timeoutMs: 90_000 });
+      return json(req, 200, { text });
+    }
+    case "vm-done": {
+      const id = str(body.id, 60);
+      if (!/^vm:[0-9a-f-]{36}$/.test(id)) throw new HttpError(400, "bad_request", "Unknown task.");
+      const ok = body.ok !== false;
+      const result = str(body.result, 8000) || (ok ? "(done, nothing to report)" : "(it gave up without saying why)");
+      const { data: t } = await db.from("joshua_agent_tasks").select("subject").eq("id", id).maybeSingle();
+      await db.from("joshua_agent_tasks").update(ok
+        ? { status: "answered", response: result, error: null, answered_at: new Date().toISOString(), told_at: null }
+        : { status: "failed", response: result, error: result.slice(0, 200), answered_at: new Date().toISOString(), told_at: null }).eq("id", id);
+      if (t) {
+        background(applyMemoryOps([{
+          kind: "episodic", importance: 4, emotion: null, about: "computer",
+          content: `On ${localTime(new Date(), false)} your computer ${ok ? "finished" : "couldn't finish"} "${(t as { subject: string }).subject}": ${result.replace(/\s+/g, " ").slice(0, 300)}`,
+        }], []));
+      }
+      return json(req, 200, { ok: true });
+    }
+    default:
+      throw new HttpError(404, "unknown_mode", "Unknown request.");
+  }
+}
 
 const UNCONFIRMED = "unconfirmed";
 
@@ -2174,7 +2338,7 @@ function checkAgentInbox(force = false): Promise<void> {
     try {
       const now = Date.now();
       const { data, error } = await db.from("joshua_agent_tasks").select("*")
-        .in("status", ["sending", "sent", "answered"]).gte("sent_at", new Date(now - 7 * 864e5).toISOString())
+        .in("status", ["sending", "sent", "answered"]).not("id", "like", "vm:%").gte("sent_at", new Date(now - 7 * 864e5).toISOString())
         .order("sent_at", { ascending: false }).limit(60);
       if (error) {
         console.error("task load failed", error);
@@ -2305,11 +2469,40 @@ async function agentContext(userText: string): Promise<{ text: string; newIds: T
 }
 
 async function agentContextInner(userText: string): Promise<{ text: string; newIds: Told[]; waiting: number }> {
-  if (!EMAIL_OK && !SPOTIFY_OK) return { text: "", newIds: [], waiting: 0 };
+  if (!EMAIL_OK && !SPOTIFY_OK && !VM_OK) return { text: "", newIds: [], waiting: 0 };
   if (userText && AGENT_CUE.test(userText)) await Promise.race([checkAgentInbox(true), new Promise((r) => setTimeout(r, 7000))]);
   else background(checkAgentInbox());
-  const tasks = await recentTasks();
-  if (!tasks.length) return { text: "", newIds: [], waiting: 0 };
+  const all = await recentTasks();
+  const mine = await computerContext(all.filter((t) => t.id.startsWith("vm:")));
+  const silas = silasContext(all.filter((t) => !t.id.startsWith("vm:")));
+  return {
+    text: [silas.text, mine.text].filter(Boolean).join("\n\n"),
+    newIds: [...silas.newIds, ...mine.newIds],
+    waiting: silas.waiting + mine.waiting,
+  };
+}
+
+async function computerContext(tasks: AgentTask[]): Promise<{ text: string; newIds: Told[]; waiting: number }> {
+  if (!VM_OK) return { text: "", newIds: [], waiting: 0 };
+  const seen = await computerSeen().catch(() => null);
+  const online = !!seen && Date.now() - Date.parse(seen) < 3 * 60_000;
+  const ago = (iso: string) => describeGap(Date.now() - Date.parse(iso));
+  const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const lines = [`YOUR COMPUTER (your own Linux computer on Oracle Cloud): ${online ? "online" : seen ? `OFFLINE: last heard from ${ago(seen)} ago. Tasks wait until it's back; if ${OWNER_NAME} asks, it may need a restart in the Oracle console` : "OFFLINE: it hasn't connected yet (the setup on the computer may not be finished)"}.`];
+  const fresh = tasks.filter((t) => (t.status === "answered" || t.status === "failed") && !t.told_at);
+  for (const t of fresh) {
+    lines.push(`- ${t.status === "answered" ? "FINISHED" : "COULDN'T FINISH"}, not told to ${OWNER_NAME} yet: "${t.subject}" (you sent it ${ago(t.sent_at)} ago). What it reported:\n${clip((t.response ?? t.error ?? "").trim(), 4000)}`);
+  }
+  if (fresh.length) lines.push(`  → Tell ${OWNER_NAME} what it found or did, in plain spoken words (no code unless he asks). If it couldn't finish, say why and offer to try another way.`);
+  const busy = tasks.filter((t) => t.status === "sent" || t.status === "sending");
+  for (const t of busy) lines.push(`- ${t.status === "sending" ? "WORKING ON IT now" : "QUEUED (waiting for the computer)"}: "${t.subject}" (sent ${ago(t.sent_at)} ago)`);
+  for (const t of tasks.filter((t) => t.told_at).slice(0, 3)) lines.push(`- Earlier: "${t.subject}" (already told him): ${clip((t.response ?? "").replace(/\s+/g, " "), 300)}`);
+  const newIds = fresh.map((t) => ({ id: t.id, response: t.response ?? "" }));
+  return { text: lines.join("\n"), newIds, waiting: busy.length };
+}
+
+function silasContext(tasks: AgentTask[]): { text: string; newIds: Told[]; waiting: number } {
+  if (!tasks.length || (!EMAIL_OK && !SPOTIFY_OK)) return { text: "", newIds: [], waiting: 0 };
   const ago = (iso: string) => describeGap(Date.now() - Date.parse(iso));
   const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
   const fresh = tasks.filter((t) => t.status === "answered" && t.response && !t.told_at);
@@ -2361,7 +2554,7 @@ async function handleAgentInbox() {
       if (c.status !== "drafting" && c.status !== "published" && c.told_status !== c.status) code.announce++;
     }
   }
-  if (!EMAIL_OK && !SPOTIFY_OK) return code;
+  if (!EMAIL_OK && !SPOTIFY_OK && !VM_OK) return code;
   await checkAgentInbox();
   const tasks = await recentTasks();
   return {
@@ -2726,9 +2919,14 @@ const SHOW_CODE_ASK = /\b(show|pull (it )?up|open|display|bring up|put|let me se
 const SHOW_STOP = new Set("show me pull up open display bring put let see look at what does the your his joshua joshuas joshua's my a an of for in on into to from that this it its can you could please code source file files canvas panel screen github repo repository latest version current whole full all entire just now part section where lives looks like is are with and".split(" "));
 type CodeView = { path: string; start: number; end: number; total: number; focus: number | null; query: string; text: string };
 
+// "write me a script and put it on the canvas": new code for Chris, not Joshua's own files
+const WRITE_CODE_ASK = /\b(write|create|generate|make|build|code up|code me|draft|whip up|give me|come up with|can you do)\b[^.?!]{0,60}\b(code|script|function|program|app|snippet|class|component|website|web ?page|game|bot|query|regex|html|css|python|javascript|typescript|sql)\b/i;
+const OWN_CODE = /\b(your|joshua'?s|his) (own )?(code|source|brain|page|files?|html)\b/i;
+
 /** The part of his code Chris asked to see: the best-matching section, or the top (or all) of the file. */
 async function codeView(userText: string): Promise<CodeView | null> {
   if (!SELF_OK || !SHOW_CODE_ASK.test(userText)) return null;
+  if (WRITE_CODE_ASK.test(userText) && !OWN_CODE.test(userText)) return null; // he's asking for new code, not Joshua's
   const t = userText.toLowerCase();
   const pick = /\b(brain|back ?end|server|supabase|index\.ts|edge function|typescript|deno)\b/.test(t) ? "brain" : /\b(page|html|ui|front ?end|screen|orb|button|index\.html|css|layout)\b/.test(t.replace(/\bon (my|the) screen\b/, "")) ? "page" : "both";
   const words = (t.match(/[a-z0-9_]+/g) ?? []).filter((w) => w.length > 2 && !SHOW_STOP.has(w) && !["brain", "backend", "server", "page", "html", "index", "ts", "screen"].includes(w));
@@ -3952,7 +4150,11 @@ async function recoverTask(userText: string, reply: string) {
 }
 
 function afterReply(userText: string, reply: string, raw: string, mem: Ranked, turns: Turn[], ctx: Prepared) {
-  const { remember, forget, emails, spotify: spotifyCmds, code: codeCmds } = splitReply(raw);
+  const { remember, forget, emails, spotify: spotifyCmds, code: codeCmds, computer } = splitReply(raw);
+  if (computer.length) {
+    if (VM_OK) background(queueComputerTasks(computer));
+    else console.error("computer task NOT queued: Joshua's computer isn't set up (run vm-setup.sh)");
+  }
   if (codeCmds.length) {
     console.log(`self-edit: ${codeCmds.map((c) => c.action === "edit" ? `change requested (${c.target})` : c.action).join(", ")}`);
     if (SELF_OK) background(runCodeCommands(codeCmds));
@@ -4307,13 +4509,15 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const seen = await sight;
   const visionFailed = seen === "";
   if (seen) console.log(`video: eyes saw: ${seen.slice(0, 140)}`);
+  // writing code is worth a moment of thought; everything else answers right away
+  const quick = !WRITE_CODE_ASK.test(userText);
   const ask = (extra: WireMsg[] = []) => {
-    if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true }, 60000);
+    if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true, quick }, 60000);
     const note = seen
       ? `${VIDEO_NOTE}\n\nWHAT YOU SEE RIGHT NOW:\n${seen}`
       : `(${OWNER_NAME}'s video is on, but your eyes couldn't make anything out just now. If he asks what you see, tell him honestly you couldn't see it this time.)`;
     const seeing = messages.map((m, i) => (i === 0 ? { ...m, content: `${m.content}\n\n${note}` } : m));
-    return openRouter([...seeing, ...extra], { penalties: true, stream: true }, 60000);
+    return openRouter([...seeing, ...extra], { penalties: true, stream: true, quick }, 60000);
   };
   const [upstream] = await Promise.all([
     ask(),
@@ -4351,7 +4555,9 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           }
         });
       };
-      const splitter = new SentenceSplitter(onSentence);
+      // code he writes goes straight to the canvas on Chris's screen (and is never read aloud)
+      const onCode = (b: { lang: string; code: string }) => send({ t: "code", text: b.code, lang: b.lang || "code" });
+      const splitter = new SentenceSplitter(onSentence, onCode);
       if (shown) send({ t: "code", ...shown });
       try {
         let up = upstream;
@@ -4401,6 +4607,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (!interrupted) {
           splitter.end();
           // only hidden commands (like starting a code change): say a short line instead of nothing
+          if (!spoken.join("").trim() && splitter.blocks.length) onSentence("It's up on your canvas.");
           if (!spoken.join("").trim()) {
             const fallback = silentReplyFallback(splitter.raw);
             if (fallback) onSentence(fallback);
@@ -4416,8 +4623,10 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (!reply) {
           if (!interrupted) send({ t: "error", code: "empty_text_reply", error: "Joshua did not return a reply." });
         } else {
-          // remember only what was actually said before the interruption; the unsent rest never happened
-          await addTurn("assistant", reply);
+          // remember only what was actually said before the interruption; the unsent rest never happened.
+          // Code he wrote out is kept with the turn, so he knows what's on the canvas when Chris asks for changes.
+          const code = splitter.blocks.map((b) => `\`\`\`${b.lang}\n${b.code}\n\`\`\``).join("\n\n");
+          await addTurn("assistant", code ? `${reply}\n\n${code}`.slice(0, 12000) : reply);
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
@@ -5210,6 +5419,8 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(req, 405, { code: "method_not_allowed", error: "Use POST." });
 
   try {
+    const vmMode = new URL(req.url).searchParams.get("mode");
+    if (vmMode?.startsWith("vm-")) return await handleComputer(req, vmMode);
     const auth = requireOwner(req);
     auth.catch(() => {}); // handled below
     const mode = new URL(req.url).searchParams.get("mode");
