@@ -412,8 +412,10 @@
   // Server calls
   // ---------------------------------------------------------------------------
   function api(body, timeoutMs = 15000, signal = null, mode = '') {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const combined = signal && AbortSignal.any ? AbortSignal.any([timeout, signal]) : (signal || timeout);
+    // the time limit is for him to start answering; once he's talking, a long reply isn't cut off
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(new DOMException('Joshua took too long to answer.', 'TimeoutError')), timeoutMs);
+    const combined = signal && AbortSignal.any ? AbortSignal.any([limit.signal, signal]) : (signal || limit.signal);
     return window.joshuaOwnerFetch(mode ? `${ENDPOINT}?mode=${mode}` : ENDPOINT, {
       method: 'POST',
       headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
@@ -421,7 +423,7 @@
       cache: 'no-store',
       signal: combined,
       body: JSON.stringify(body)
-    });
+    }).finally(() => clearTimeout(timer));
   }
 
   // Get Joshua's memories and recent conversation loaded while you're still talking.
@@ -617,9 +619,9 @@
   // "pull up the web search code"), or code he writes out in a reply.
   // ---------------------------------------------------------------------------
   const codeCanvas = $('codeCanvas');
-  function showCode({ path = '', start = 1, end = 0, total = 0, focus = null, query = '', text = '' }) {
+  function showCode({ path = '', start = 1, end = 0, total = 0, focus = null, query = '', text = '', lang = '' }) {
     if (!codeCanvas || !text) return;
-    $('codeCanvasTitle').textContent = path ? path.split('/').pop() + (path.includes('/') ? '  (brain)' : '  (page)') : 'Code';
+    $('codeCanvasTitle').textContent = path ? path.split('/').pop() + (path.includes('/') ? '  (brain)' : '  (page)') : lang && lang !== 'code' ? `Code · ${lang}` : 'Code';
     $('codeCanvasSub').textContent = path ? `Lines ${start}–${end || start + text.split('\n').length - 1}${total ? ` of ${total}` : ''}${query ? ` · "${query}"` : ''} · from GitHub` : '';
     const pre = $('codeCanvasText');
     pre.textContent = '';
@@ -757,7 +759,7 @@
   // (Words that are just his own voice coming back through the speaker don't count.)
   // ---------------------------------------------------------------------------
   const talkOver = { pending: false, misses: 0, off: false, from: null };
-  const WAKE = /\b(joshua|josh)\b/gi;
+  const WAKE = /\bjoshua\b/gi;
   const nameCount = (t) => (String(t).match(WAKE) || []).length;
 
   // Wake word gate: a voice turn counts only if it starts with "Joshua" or "Jay".
@@ -797,7 +799,9 @@
   /** Did you say his name? His own "Joshua" coming back through the speaker doesn't count. */
   function heardHisName(heard) {
     const n = nameCount(heard);
-    return n > 0 && n > nameCount(captionSentences.join(' '));
+    // only what he's already said out loud can echo back, not the part of the reply still to come
+    const echo = captionVoiced ? captionSentences.slice(0, captionSpoken + 1) : captionSentences;
+    return n > 0 && n > nameCount(echo.join(' '));
   }
   function talkOverDiagnostics() {
     return `listening for his name while he talks: ${IS_IOS ? 'off on iPhone' : talkOver.off ? 'turned off' : overhear.off ? 'unavailable' : overhear.on ? 'on' : 'not running'}${overhear.said ? `; last heard: "${overhear.said.slice(-120)}"` : ''}`;
@@ -808,6 +812,7 @@
     if (!talkOver.pending) return;
     talkOver.pending = false;
     talkOver.misses = heard ? 0 : talkOver.misses + 1;
+    if (!heard) reportGlitch('talk_over_false', `he stopped mid-reply because he thought he heard "Joshua", but nothing followed. What the mic heard: "${(overhear.said || '').slice(-120)}"`);
     if (talkOver.misses >= 2 && !talkOver.off) {
       talkOver.off = true;
       reportGlitch('talk_over_off', 'stopping Joshua by name kept going off with nobody speaking, so it was turned off for now');
@@ -938,10 +943,16 @@
 
   audioPlayer.addEventListener('error', () => {
     if (!currentAudioUrl) return;
-    audioQueue.length = 0;
-    showToast('Audio playback failed.', 'error');
-    setAgentState('idle', 'Ready to talk');
-    scheduleAutoListen(500);
+    // one sentence wouldn't play: skip it and keep going, don't drop the rest of what he's saying
+    reportGlitch('audio_failed', `one sentence of his voice wouldn't play, so it was skipped${audioQueue.length ? ' and he kept going' : ''}`);
+    URL.revokeObjectURL(currentAudioUrl);
+    currentAudioUrl = null;
+    if (audioQueue.length) playNext();
+    else if (streamFinished) {
+      captionAllSaid();
+      setAgentState('idle', 'Ready to talk');
+      scheduleAutoListen(500);
+    }
   });
 
   // ---------------------------------------------------------------------------
