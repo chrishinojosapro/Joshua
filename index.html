@@ -1048,8 +1048,20 @@
     }
   }
 
+  let lastReplyText = ''; // the last thing Joshua said out loud, so the mic can tell his echo from you
+  // Is what the mic heard just his own reply coming back through the speaker?
+  function isEchoOfReply(heard) {
+    const norm = (s) => String(s).toLowerCase().match(/[a-z0-9']+/g) || [];
+    const words = norm(heard);
+    if (words.length < 3 || !lastReplyText) return false;
+    const said = new Set(norm(lastReplyText));
+    const hits = words.filter((w) => said.has(w)).length;
+    return hits / words.length >= 0.8;
+  }
+
   function keepReply(text) {
     if (!text) return;
+    lastReplyText = text;
     showCodeFromReply(text);
     localEdits++;
     conversation.push({ role: 'assistant', content: text });
@@ -1588,9 +1600,11 @@
 
   function scheduleAutoListen(delayMs = 300) {
     if (!handsFreeMode || !isConversationActive) return;
+    // wait a moment after he stops talking, so the tail of his own voice isn't heard as you
+    const wait = Math.max(delayMs, 900 - (Date.now() - quietSince));
     setTimeout(() => {
       if (handsFreeMode && isConversationActive && !isRequestActive && agentState === 'idle') startListening();
-    }, delayMs);
+    }, wait);
   }
 
   // ---------------------------------------------------------------------------
@@ -1729,6 +1743,12 @@
       }
       stopMicAnalyser();
       let heard = finalTranscript.trim();
+      if (heard && isEchoOfReply(heard)) {
+        // the mic picked up Joshua's own reply: don't send it back as a new message
+        console.info(`echo: ignored "${heard.slice(0, 80)}" (it was Joshua's reply)`);
+        heard = '';
+        lastHeardText = '';
+      }
       if (heard && STOP_LISTENING.test(heard)) {
         // "stop listening" anywhere in what you said: go quiet, send nothing
         listeningPaused = true;
