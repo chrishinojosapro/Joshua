@@ -1024,6 +1024,7 @@
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('Joshua did not return a reply.');
 
       localEdits++;
+      lastReplyText = reply;
       conversation.push({ role: 'assistant', content: reply });
       renderTranscript();
       updateCaption('Joshua', reply);
@@ -1093,6 +1094,7 @@
           try { event = JSON.parse(line); } catch { continue; }
           if (event.t === 'text') {
             replyText = replyText ? `${replyText} ${event.text}` : event.text;
+            lastReplyText = replyText; // so the mic knows his voice when it comes back through the speaker
             captionAdd(event.text);
           } else if (event.t === 'audio') {
             heardVoice = true;
@@ -1776,7 +1778,7 @@
         announceAgentReply();
       } else if (lookPending) {
         lookNow();
-      } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted') {
+      } else if (handsFreeMode && isConversationActive && !isRequestActive && lastRecognitionError !== 'aborted' && agentState !== 'speaking' && agentState !== 'thinking' && !audioQueue.length) {
         keptWords = lastHeardText; // mic stopped on its own: keep the words on screen while it restarts
         setAgentState('idle', listeningPaused ? 'Paused. Say "Joshua" to wake me.' : 'Listening...');
         scheduleAutoListen(250);
