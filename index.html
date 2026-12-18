@@ -198,6 +198,7 @@
           <p class="code-canvas-title" id="codeCanvasTitle">Code</p>
           <p class="code-canvas-sub" id="codeCanvasSub"></p>
         </div>
+        <button type="button" id="codeCopy" class="code-canvas-close" aria-label="Copy code">Copy</button>
         <button type="button" id="codeClose" class="code-canvas-close" aria-label="Hide code canvas">Hide</button>
       </div>
       <pre id="codeCanvasText" class="code-canvas-text"></pre>
@@ -619,8 +620,10 @@
   // "pull up the web search code"), or code he writes out in a reply.
   // ---------------------------------------------------------------------------
   const codeCanvas = $('codeCanvas');
+  let codeCanvasRaw = ''; // the code as plain text (no line numbers), for the Copy button
   function showCode({ path = '', start = 1, end = 0, total = 0, focus = null, query = '', text = '', lang = '' }) {
     if (!codeCanvas || !text) return;
+    codeCanvasRaw = text;
     $('codeCanvasTitle').textContent = path ? path.split('/').pop() + (path.includes('/') ? '  (brain)' : '  (page)') : lang && lang !== 'code' ? `Code · ${lang}` : 'Code';
     $('codeCanvasSub').textContent = path ? `Lines ${start}–${end || start + text.split('\n').length - 1}${total ? ` of ${total}` : ''}${query ? ` · "${query}"` : ''} · from GitHub` : '';
     const pre = $('codeCanvasText');
@@ -647,6 +650,16 @@
     if (fenced && fenced[1].trim()) showCode({ text: fenced[1].replace(/\n$/, '') });
   }
   $('codeClose')?.addEventListener('click', () => { codeCanvas.hidden = true; document.body.classList.remove('code-on'); });
+  $('codeCopy')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(codeCanvasRaw);
+      btn.textContent = 'Copied';
+    } catch {
+      btn.textContent = 'Copy failed';
+    }
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+  });
 
   function showLastCaption() {
     const last = conversation.at(-1);
