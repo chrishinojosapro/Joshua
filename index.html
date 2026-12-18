@@ -1152,6 +1152,45 @@
     } catch { /* offline: try later */ }
   }
 
+  // ---------------------------------------------------------------------------
+  // Coming back after a gap: Joshua greets you once, in the same conversation
+  // ---------------------------------------------------------------------------
+  const LAST_ACTIVE_KEY = 'joshua_last_active';
+  const GREET_GAP_MS = 60 * 60 * 1000;
+  function markActive() {
+    try { localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now())); } catch { /* ignore */ }
+  }
+  async function greetAfterGap() {
+    let last = 0;
+    try { last = Number(localStorage.getItem(LAST_ACTIVE_KEY)) || 0; } catch { /* ignore */ }
+    const gapMs = last ? Date.now() - last : 0;
+    if (!window.joshuaOwnerFetch || gapMs < GREET_GAP_MS) return;
+    if (agentState !== 'idle' || isRequestActive || syncing) return;
+    markActive(); // one greeting per return
+    const hours = Math.round(gapMs / 3600000);
+    const gap = hours < 48 ? `about ${hours} hour${hours === 1 ? '' : 's'}` : `about ${Math.round(hours / 24)} days`;
+    isRequestActive = true;
+    sendTextBtn.disabled = true;
+    setAgentState('thinking', 'Joshua is thinking...');
+    const controller = new AbortController();
+    replyStream = controller;
+    try {
+      const response = await api({ gap, voice: true, stream: true }, 60000, controller.signal, 'greet');
+      if (!response.ok) {
+        replyStream = null;
+        setAgentState('idle', 'Ready to talk');
+        return;
+      }
+      await readReplyStream(response, controller);
+    } catch {
+      if (replyStream === controller) replyStream = null;
+      setAgentState('idle', 'Ready to talk');
+    } finally {
+      isRequestActive = false;
+      sendTextBtn.disabled = false;
+    }
+  }
+
   function scheduleInboxCheck() {
     setTimeout(async () => {
       await checkAgentInbox();
@@ -2006,8 +2045,13 @@
       if (!document.hidden) {
         checkAgentInbox();
         pollNowPlaying(300);
+        greetAfterGap();
+      } else {
+        markActive();
       }
     });
+    window.addEventListener('pagehide', markActive);
+    setTimeout(greetAfterGap, 1500);
     pollNowPlaying(1500);
     if (window.ResizeObserver) new ResizeObserver(() => resizeCanvas()).observe(orbContainer);
   };

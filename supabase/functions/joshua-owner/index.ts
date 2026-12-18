@@ -1909,6 +1909,8 @@ function buildContext(
       ? `Time since the previous message in your conversation: ${describeGap(now.getTime() - Date.parse(lastTurnAt))}.`
       : `This is the very first message you have ever received from ${OWNER_NAME}.`,
   ];
+  const lastUser = [...turns].reverse().find((t) => t.role === "user");
+  if (lastUser) lines.push(`Time since ${OWNER_NAME} last spoke: ${describeGap(now.getTime() - Date.parse(lastUser.created_at))}.`);
   const section = (title: string, list: Memory[]) => {
     if (list.length) lines.push("", `${title}:`, ...list.map(memoryLine));
   };
@@ -4178,6 +4180,45 @@ async function handleLook(req: Request, body: Body, ctx: Promise<Prepared>): Pro
   return speakAsStream(req, text, body.voice === true);
 }
 
+// ---------------------------------------------------------------------------
+// Background awareness: the time Chris last spoke, and the gap since
+// ---------------------------------------------------------------------------
+async function lastSpokeAt(): Promise<string | null> {
+  const { data, error } = await db.from("joshua_brain_turns").select("created_at").eq("role", "user").eq("forgotten", false)
+    .order("id", { ascending: false }).limit(1).maybeSingle();
+  if (error) console.error("last speech lookup failed", error);
+  return (data?.created_at as string | undefined) ?? null;
+}
+
+/** ?mode=pulse, run every 5 minutes: records the current time and how long since Chris last spoke. */
+async function handlePulse() {
+  const now = new Date();
+  const spoke = await lastSpokeAt();
+  const gapMs = spoke ? now.getTime() - Date.parse(spoke) : null;
+  const status = {
+    at: now.toISOString(),
+    last_spoke: spoke,
+    gap_minutes: gapMs === null ? null : Math.round(gapMs / 60000),
+    gap: gapMs === null ? "never" : describeGap(gapMs),
+  };
+  const { error } = await db.from("joshua_brain_config").upsert({ key: "awareness", value: JSON.stringify(status) });
+  if (error) console.error("awareness save failed", error);
+  return status;
+}
+
+/** ?mode=greet — Chris came back after a long gap: one short greeting, in the same conversation. */
+async function handleGreet(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
+  const gap = str(body.gap, 60) || "a while";
+  const prepared = await ctx;
+  const note = `[System note, not from ${OWNER_NAME}: ${OWNER_NAME} just came back to you after ${gap} away. Say ONE short, warm, natural greeting that acknowledges the gap. Don't start a new conversation or reset; it's the same ongoing talk. One or two sentences, and don't ask a question that opens a big topic. Don't mention this note.]`;
+  const { messages } = composeTurn(prepared, note, "", undefined, "");
+  const raw = await llm(messages, { maxTokens: 300, temperature: 0.8 });
+  const text = splitReply(raw).text.trim();
+  if (!text) throw new HttpError(502, "empty_text_reply", "Joshua did not return a reply.");
+  await addTurn("assistant", text);
+  return speakAsStream(req, text, body.voice === true);
+}
+
 async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
   // announce: Joshua speaks up on his own because his agent replied (no message from Chris)
   const announce = body.announce === true;
@@ -5129,12 +5170,13 @@ Deno.serve(async (req) => {
     const body = await readBody(req);
     const isChat = mode === null && typeof body.historyAction !== "string" && !body.personal;
     // Start loading Joshua's context while the sign-in is checked; nothing is returned or written until it passes.
-    const ctx = isChat || mode === "warm" || mode === "look" ? prepareContext(mode === "warm") : null;
+    const ctx = isChat || mode === "warm" || mode === "look" || mode === "greet" ? prepareContext(mode === "warm") : null;
     ctx?.catch(() => {});
     await auth;
 
     if (isChat && body.stream === true) return await handleChatStream(req, body, ctx!);
     if (mode === "look") return await handleLook(req, body, ctx!);
+    if (mode === "greet") return await handleGreet(req, body, ctx!);
 
     let out: unknown;
     switch (mode) {
@@ -5152,6 +5194,9 @@ Deno.serve(async (req) => {
         out = { ok: true };
         break;
       }
+      case "pulse":
+        out = await handlePulse();
+        break;
       case "now-playing":
         out = await spotifyNow();
         break;
