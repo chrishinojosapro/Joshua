@@ -1676,15 +1676,61 @@ function supabaseSection(d: Record<string, unknown> | null): string {
   return lines.join("\n");
 }
 
+// Read-only scheduled jobs (pg_cron). Needs this SQL once in Supabase (SQL editor), which only reads:
+//   create or replace function public.joshua_cron_jobs()
+//   returns table(name text, schedule text, calls text, active boolean)
+//   language sql stable security definer set search_path = cron, public
+//   as $$ select coalesce(jobname, '(unnamed)'), schedule, command, active from cron.job order by jobid $$;
+//   revoke execute on function public.joshua_cron_jobs() from public, anon, authenticated;
+//   grant execute on function public.joshua_cron_jobs() to service_role;
+type CronJob = { name: string; schedule: string; calls: string; active: boolean };
+const CRON_CUE = /\b(cron|pg_cron|scheduled (jobs?|functions?|tasks?)|jobs? (are )?(scheduled|running))\b/i;
+
+async function cronJobs(): Promise<{ jobs: CronJob[]; error: string }> {
+  const { data, error } = await db.rpc("joshua_cron_jobs");
+  if (error) {
+    console.error("cron check failed", error);
+    return {
+      jobs: [],
+      error: /does not exist|not find/i.test(error.message ?? "")
+        ? "the scheduled-jobs check hasn't been installed in the database yet"
+        : "the database didn't answer",
+    };
+  }
+  const jobs = ((data ?? []) as { name: string | null; schedule: string; calls: string; active: boolean }[])
+    .slice(0, 50)
+    .map((j) => {
+      // only show which function a job calls, never the raw command (it may carry keys)
+      const fn = /functions\/v1\/([\w-]+)/.exec(j.calls ?? "")?.[1];
+      return {
+        name: String(j.name ?? "(unnamed)").slice(0, 80),
+        schedule: String(j.schedule ?? "").slice(0, 60),
+        calls: fn ? `the ${fn} function` : "a database command",
+        active: !!j.active,
+      };
+    });
+  return { jobs, error: "" };
+}
+
+function cronSection(r: { jobs: CronJob[]; error: string }): string {
+  if (r.error) return `SCHEDULED JOBS (read just now):\n- You tried to check but couldn't (${r.error}). Say so plainly; don't guess.`;
+  if (!r.jobs.length) return "SCHEDULED JOBS (read just now): none are set up in your database.";
+  return [
+    "SCHEDULED JOBS (read live from your database; you can look but never change, pause or delete them):",
+    ...r.jobs.map((j) => `- ${j.name}: runs ${j.schedule}, calls ${j.calls}, ${j.active ? "active" : "paused"}.`),
+  ].join("\n");
+}
+
 async function selfContext(userText: string): Promise<string> {
-  if (!SELF_CUE.test(userText)) return capabilitiesSection();
+  const cron = CRON_CUE.test(userText) ? `\n\n${cronSection(await cronJobs())}` : "";
+  if (!SELF_CUE.test(userText)) return capabilitiesSection() + cron;
   let d: Record<string, unknown> | null = null;
   try {
     d = await Promise.race([selfInspect(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
   } catch (e) {
     console.error("self inspect failed", e);
   }
-  return `${capabilitiesSection()}\n\n${supabaseSection(d ?? self.data)}`;
+  return `${capabilitiesSection()}\n\n${supabaseSection(d ?? self.data)}${cron}`;
 }
 
 // ---------------------------------------------------------------------------
