@@ -85,15 +85,54 @@ public class MainActivity extends Activity {
 
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
-        @JavascriptInterface public String version() { return "1.5"; }
+        @JavascriptInterface public String version() { return "1.6"; }
         @JavascriptInterface public boolean hasVosk() { return voskReady(); }
+        // the page tells the app when the next alarm rings; Android wakes the Portal and opens Joshua just before it
+        @JavascriptInterface public void setNextAlarm(final double atMs) { runOnUiThread(new Runnable() { public void run() { scheduleWake((long) atMs); } }); }
+        @JavascriptInterface public void alarmVolume(final boolean up) { runOnUiThread(new Runnable() { public void run() { loud(up); } }); }
         @JavascriptInterface public void voskStart() { runOnUiThread(new Runnable() { public void run() { MainActivity.this.voskStart(); } }); }
         @JavascriptInterface public void voskStop() { runOnUiThread(new Runnable() { public void run() { voskWanted = false; MainActivity.this.voskStop(); } }); }
         @JavascriptInterface public void reload() { runOnUiThread(new Runnable() { public void run() { web.loadUrl(fresh()); } }); }
     }
 
+    // ----- Alarm clock: wake the Portal (screen on, Joshua in front) a little before an alarm rings.
+    void scheduleWake(long atMs) {
+        android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+        Intent i = new Intent(this, MainActivity.class).putExtra("alarm", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 7, i, android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        am.cancel(pi);
+        if (atMs > System.currentTimeMillis()) am.setAlarmClock(new android.app.AlarmManager.AlarmClockInfo(atMs, pi), pi);
+    }
+    void wakeUp() {
+        if (android.os.Build.VERSION.SDK_INT >= 27) { setTurnScreenOn(true); setShowWhenLocked(true); }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            android.os.PowerManager.WakeLock wl = pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK | android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "joshua:alarm");
+            wl.acquire(60000);
+        } catch (Exception e) { }
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i != null && i.getBooleanExtra("alarm", false)) wakeUp(); }
+    // louder while an alarm rings, then back to where it was
+    int volumeBefore = -1;
+    void loud(boolean up) {
+        android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        try {
+            if (up) {
+                if (volumeBefore < 0) volumeBefore = a.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                int max = a.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                a.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.max(volumeBefore, Math.round(max * 0.85f)), 0);
+            } else if (volumeBefore >= 0) {
+                a.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, volumeBefore, 0);
+                volumeBefore = -1;
+            }
+        } catch (Exception e) { }
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (getIntent() != null && getIntent().getBooleanExtra("alarm", false)) wakeUp();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WebView.setWebContentsDebuggingEnabled(true); // lets the Mac inspect the page over USB
         web = new WebView(this);
@@ -104,7 +143,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.5");
+        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.6");
         web.addJavascriptInterface(new Native(), "JoshuaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {

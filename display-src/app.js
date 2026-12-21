@@ -553,6 +553,27 @@
           const it = await addItem('reminder', { title: w.rest.replace(/^to\s+/i, ''), when_at: w.date ? w.date.toISOString() : null });
           openSmartCard('reminders'); showToast(`I'll remind you ${it.when_at ? fmtWhen(it.when_at).toLowerCase() : ''}: ${it.title}`); return true;
         }
+        if (/\balarms?\b/.test(q) && (/^(?:what|which|when|do i have|is|are|have i got|tell me)\b/.test(q) || /\bmy alarms\b$/.test(q)) && !/\b(set|add|create|make|turn|switch|cancel|delete|remove|change|move)\b/.test(q)) {
+          const on = items('alarm').filter((a) => !a.done);
+          openSmartCard('alarms');
+          if (!on.length) { showToast("You don't have any alarms on."); return; }
+          const next = nextAlarm();
+          const say = (a) => `${alarmTimeOf(a)}${repeatOf(a) === 'once' ? '' : ` ${REPEAT_LABEL[repeatOf(a)].toLowerCase()}`}`;
+          showToast(on.length === 1 ? `Your alarm is set for ${say(on[0])}.` : `You have ${on.length} alarms: ${on.map(say).join(', ')}. The next one is ${alarmTimeOf(next)}.`);
+          return;
+        }
+        if ((m = /\b(?:change|move|push|switch|reschedule|set)\s+(?:my\s+|the\s+)?(.*?)\s*alarm\s+(?:back\s+|forward\s+)?(?:to|for)\s+(.+)$/i.exec(q)) && (/\b(change|move|push|switch|reschedule)\b/.test(q) || (/^set (?:my|the)\s+(?:\S+\s+)?alarm to\b/.test(q) && items('alarm').length >= 1)) && !/^(an?|another|new)\b/.test(m[1].trim())) {
+          const list = items('alarm');
+          const from = alarmMinutes(m[1], true);
+          const pick = from !== null ? list.filter((a) => alarmMinutes(alarmTimeOf(a)) === from) : list.length === 1 ? list : [nextAlarm()].filter(Boolean);
+          const time = normAlarm(m[2]);
+          if (pick.length && time) {
+            await updateItem(pick[0].id, { done: false, data: { ...(pick[0].data || {}), time, ...(/\b(every ?day|daily|weekdays?|weekends?)\b/.test(m[2]) ? { repeat: alarmRepeat(m[2]) } : {}) } });
+            openSmartCard('alarms');
+            showToast(`Moved your alarm to ${time}.`);
+            return;
+          }
+        }
         if (/\balarms?\b/.test(q) && /\b(turn off|switch off|cancel|delete|remove|disable|clear|stop|get rid of|turn on|switch on|enable)\b/.test(q) && !ringing) {
           const on = /\b(turn on|switch on|enable)\b/.test(q);
           const list = items('alarm');
@@ -569,7 +590,7 @@
           showToast(remove ? `Deleted your ${what}.` : on ? `Your ${what} ${are} on.` : `Your ${what} ${are} off.`);
           return true;
         }
-        if ((m = /^(?:set|add|create|make|start|put)\s+(?:an?\s+|my\s+)?alarm\s*(?:for\s+|at\s+|to\s+)?(.+)/i.exec(rawQuery)) || (m = /^wake me(?: up)?\s*(.+)/i.exec(rawQuery)) || (m = /^alarm\s+(?:for\s+|at\s+)?(.+)/i.exec(rawQuery))) {
+        if ((m = /^(?:set|add|create|make|start|put)\s+(?:an?\s+|my\s+|another\s+|a new\s+|new\s+|one more\s+)?alarm\s*(?:for\s+|at\s+|to\s+)?(.+)/i.exec(rawQuery)) || (m = /^wake me(?: up)?\s*(.+)/i.exec(rawQuery)) || (m = /^alarm\s+(?:for\s+|at\s+)?(.+)/i.exec(rawQuery))) {
           const time = normAlarm(m[1]);
           if (!time) { openSmartCard('alarms'); showToast('What time? Say something like "set an alarm for 6:30 AM".'); return true; }
           const repeat = alarmRepeat(m[1]);
@@ -1093,6 +1114,15 @@
       const m = String(now.getMinutes()).padStart(2, '0');
       $('clockTime').textContent = use24Hour ? `${String(h).padStart(2, '0')}:${m}` : `${h % 12 || 12}:${m}`;
       $('clockDate').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+      const na = $('nextAlarmLine');
+      if (na) {
+        const at = nextRingAt();
+        if (at && at - now.getTime() < 24 * 3600e3) {
+          const d = new Date(at), tomorrow = d.getDate() !== now.getDate();
+          na.textContent = `⏰ ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${tomorrow ? ' tomorrow' : ''}`;
+          na.classList.remove('hidden');
+        } else na.classList.add('hidden');
+      }
     }
     function updateGlanceWidgets() {
       const w = D.weather;
@@ -1147,20 +1177,88 @@
       const hint = $('ringHint'); if (hint) hint.textContent = kind === 'alarm' ? 'Say “stop” or “snooze”' : 'Say “stop”';
       scheduleStandby();
       $('ringOverlay').classList.remove('hidden'); $('ringOverlay').classList.add('flex');
-      chime(3); clearInterval(ringTimer); ringTimer = setInterval(() => chime(3), 4000);
-      setTimeout(() => { if (ringing) stopRing(); }, 5 * 60e3);
+      clearInterval(ringTimer);
+      if (kind === 'alarm') {
+        // an alarm: beep-beep-beep that starts gentle and gets louder over the first minute, with the volume turned up
+        try { window.JoshuaNative && window.JoshuaNative.alarmVolume && window.JoshuaNative.alarmVolume(true); } catch {}
+        let n = 0;
+        const beat = () => alarmBeeps(Math.min(0.55, 0.06 + n++ * 0.012));
+        beat(); ringTimer = setInterval(beat, 1500);
+      } else { chime(3); ringTimer = setInterval(() => chime(3), 4000); }
+      const me = ringing;
+      setTimeout(() => { if (ringing === me) stopRing(); }, (kind === 'alarm' ? 10 : 5) * 60e3);
+    }
+    function alarmBeeps(level) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        for (let i = 0; i < 4; i++) {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'square'; o.frequency.value = 1046;
+          const t = audioCtx.currentTime + i * 0.16;
+          g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level, t + 0.01);
+          g.gain.setValueAtTime(level, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+          o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.12);
+        }
+      } catch {}
+    }
+    // after you turn off a morning alarm, Joshua says good morning: the weather and what's on today
+    function morningBriefing() {
+      const now = new Date();
+      const name = 'Chris';
+      const bits = [`Good morning, ${name}. It's ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`];
+      const w = D.weather;
+      if (w && w.now) {
+        const d0 = w.daily && w.daily[0];
+        bits.push(`It's ${w.now.temp} degrees${w.now.text ? ` and ${w.now.text.toLowerCase()}` : ''} right now${d0 ? `, with a high of ${d0.hi}` : ''}.`);
+      }
+      const end = new Date(now); end.setHours(23, 59, 59, 999);
+      const today = items('event').filter((e) => e.when_at && new Date(e.when_at) >= now && new Date(e.when_at) <= end)
+        .sort((a, b) => new Date(a.when_at) - new Date(b.when_at));
+      if (today.length) bits.push(`Today you've got ${today.slice(0, 3).map((e) => `${e.title} at ${new Date(e.when_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', ')}${today.length > 3 ? `, and ${today.length - 3} more` : ''}.`);
+      else bits.push('Nothing on your calendar today.');
+      const open = items('task').filter((t) => !t.done).length;
+      if (open) bits.push(`You have ${open} task${open === 1 ? '' : 's'} on your list.`);
+      sayLine(bits.join(' '));
     }
     function snoozeRing() {
       if (!ringing) return;
-      const r = ringing; stopRing();
+      const r = ringing; stopRing(true);
       const at = Date.now() + SNOOZE_MIN * 60e3;
       store.set('snooze', { at, title: r.title, sub: r.sub });
       showToast(`Snoozed for ${SNOOZE_MIN} minutes`);
     }
     window.snoozeRing = snoozeRing;
-    function stopRing() {
+    function stopRing(snoozing = false) {
+      const was = ringing;
       ringing = null; clearInterval(ringTimer);
       $('ringOverlay').classList.add('hidden'); $('ringOverlay').classList.remove('flex');
+      try { window.JoshuaNative && window.JoshuaNative.alarmVolume && window.JoshuaNative.alarmVolume(false); } catch {}
+      if (was && was.kind === 'alarm' && !snoozing && new Date().getHours() >= 4 && new Date().getHours() < 12) setTimeout(morningBriefing, 600);
+    }
+    // the app wakes the Portal 30 seconds before the next alarm (or snooze), even with the screen off
+    function nextRingAt() {
+      const now = Date.now();
+      let best = Infinity;
+      for (const a of items('alarm')) {
+        if (a.done) continue;
+        const mins = alarmMinutes(alarmTimeOf(a)); if (mins === null) continue;
+        for (let d = 0; d < 8; d++) {
+          const t = new Date(); t.setDate(t.getDate() + d); t.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+          if (t.getTime() > now && ringsOn(a, t.getDay())) { best = Math.min(best, t.getTime()); break; }
+        }
+      }
+      const sz = store.get('snooze', null);
+      if (sz && sz.at > now) best = Math.min(best, sz.at);
+      return best === Infinity ? 0 : best;
+    }
+    let nativeAlarmAt = -1;
+    function syncNativeAlarm() {
+      if (!(window.JoshuaNative && window.JoshuaNative.setNextAlarm)) return;
+      const at = nextRingAt(); const wakeAt = at ? at - 30000 : 0;
+      if (wakeAt === nativeAlarmAt) return;
+      nativeAlarmAt = wakeAt;
+      try { window.JoshuaNative.setNextAlarm(wakeAt); } catch {}
     }
     const fired = new Set(store.get('fired', []));
     function checkAlerts() {
@@ -1184,6 +1282,7 @@
       const sz = store.get('snooze', null);
       if (sz && sz.at <= now.getTime() && !ringing) { store.set('snooze', null); ring(sz.title, `${sz.sub || 'Alarm'} (snoozed)`, 'alarm'); }
       store.set('fired', [...fired].slice(-200));
+      syncNativeAlarm();
     }
 
     // 1-second heartbeat

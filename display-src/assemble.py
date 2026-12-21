@@ -166,6 +166,13 @@ s = s[:i] + tile + '''  <!-- ALARM / REMINDER / TIMER RINGING -->
   <script>
 ''' + orb + app + '''  </script>
 ''' + signin + '\n' + s[j:]
+# next alarm, under the date on the clock
+_clock = """        <div id="clockDate" class="mt-2 text-sm font-medium text-slate-400">
+          Monday, Dec 21
+        </div>"""
+assert s.count(_clock) == 1
+s = s.replace(_clock, _clock + """
+        <div id="nextAlarmLine" class="hidden mt-1.5 text-xs font-medium text-amber-300/90"></div>""")
 assert 'Room Controls</button>' not in s and '>Email</button>' not in s and '>Images</button>' not in s
 open('index.html', 'w').write(s)
 print(len(s))
