@@ -955,7 +955,25 @@
       const combined = signal && AbortSignal.any ? AbortSignal.any([limit.signal, signal]) : (signal || limit.signal);
       return window.joshuaOwnerFetch(mode ? `${ENDPOINT()}?mode=${mode}` : ENDPOINT(), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', signal: combined, body: JSON.stringify(body),
-      }).finally(() => clearTimeout(t));
+      }).catch((e) => { if (e && e.name === 'TypeError') checkPortalMoved(); throw e; }).finally(() => clearTimeout(t));
+    }
+    // The Portal's public address changes when it restarts. If it can't be reached, look up where it is now and reload there.
+    let lastMoveCheck = 0;
+    async function checkPortalMoved() {
+      if (Date.now() - lastMoveCheck < 20000) return;
+      lastMoveCheck = Date.now();
+      try {
+        const r = await fetch('https://api.github.com/repos/chrishinojosapro/Joshua/contents/portal.json?ref=portal-address', { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+        const j = await r.json();
+        const now = document.getElementById('ownerPanel').dataset.project;
+        if (j && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(j.url || '') && j.url !== now) {
+          showToast('Joshua moved to a new address. Reconnecting…');
+          setTimeout(() => location.reload(), 1200);
+        } else {
+          showToast("Can't reach Joshua's Portal right now. Retrying…");
+          setTimeout(() => { refreshAll().catch(() => {}); }, 30000);
+        }
+      } catch {}
     }
     async function apiJson(mode, body, timeoutMs) {
       const r = await api(mode, body, timeoutMs);
@@ -975,7 +993,7 @@
         updateGlanceWidgets();
         if (activeCardType && activeCardType !== 'answer') renderActiveCard();
       } catch (e) {
-        showToast(e.message || 'Could not load your display.');
+        if (!(e && e.name === 'TypeError')) showToast(e.message || 'Could not load your display.'); // unreachable: checkPortalMoved says so
       }
     }
     async function refreshMusic() {
@@ -1352,7 +1370,7 @@
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { if (!quiet) showToast("This device can't share video."); return; }
       cam.starting = true;
       try {
-        cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 15 } }, audio: false });
         $('camTile').classList.remove('hidden'); $('camTile').classList.add('flex'); // show it first: a hidden video never starts playing
         const v = $('camVideo'); v.srcObject = cam.stream; v.play().catch(() => {});
         $('camBtn').classList.add('text-rose-300', 'bg-rose-500/20', 'border-rose-400/40');
