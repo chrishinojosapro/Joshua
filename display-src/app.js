@@ -14,7 +14,9 @@
     let orbState = 'idle'; // 'idle' | 'listening' | 'thinking' | 'speaking'
     let activeCardType = null;
     let cardReturnTimeout = null;
-    const CARD_DISPLAY_MS = 30000;
+    const CARD_DISPLAY_MS = 20000;      // a card you opened yourself
+    const CARD_AUTO_MS = 7000;          // a card a command or question opened
+    let cardAuto = false;               // set while a spoken/typed command is being handled
     let toastTimer = null;
     let D = { items: [], weather: null, memories: [], people: [], code: [], music: { linked: false }, owner: 'Chris', selfEdit: false };
     let loaded = false;
@@ -152,15 +154,35 @@
       return `${dayLabel} · ${fmtTime(d)}`;
     }
     function alarmTimeOf(a) { return (a.data && a.data.time) || '7:00 AM'; }
-    function alarmMinutes(str) {
-      const m = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(str || '');
+    function alarmMinutes(str, guess = false) {
+      const m = /(\d{1,2})(?:(?::|\s)([0-5]\d))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?(?!\s*(?:minutes?|mins?|hours?|seconds?))/i.exec(str || '');
       if (!m) return null;
-      let h = Number(m[1]); const min = Number(m[2] || 0); const ap = (m[3] || '').toLowerCase();
+      let h = Number(m[1]); const min = Number(m[2] || 0); const ap = (m[3] || '').toLowerCase().replace(/[.\s]/g, '');
+      if (h > 23 || min > 59) return null;
       if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+      if (!ap && guess && h >= 1 && h <= 12) {
+        // no am/pm: "the next 7 o'clock" (or "tonight"/"this evening" means pm)
+        if (/\b(tonight|evening|afternoon|pm)\b/i.test(str)) { if (h < 12) h += 12; }
+        else if (!/\b(morning|am)\b/i.test(str)) {
+          const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+          const am = (h % 12) * 60 + min, pm = am + 720;
+          return ((am - nowMin + 1440) % 1440) <= ((pm - nowMin + 1440) % 1440) ? am : pm;
+        }
+      }
       return h * 60 + min;
     }
+    // once (default), every day, weekdays or weekends
+    function alarmRepeat(str) {
+      const x = String(str || '').toLowerCase();
+      if (/\b(weekdays?|every weekday|monday (?:through|to|thru) friday|work ?days?)\b/.test(x)) return 'weekdays';
+      if (/\b(weekends?|every weekend|saturday and sunday)\b/.test(x)) return 'weekends';
+      if (/\b(every ?day|daily|every morning|every night|each day|every evening)\b/.test(x)) return 'daily';
+      return 'once';
+    }
+    function repeatOf(a) { return (a.data && a.data.repeat) || 'daily'; } // alarms from before repeat existed rang daily
+    const REPEAT_LABEL = { once: 'Once', daily: 'Every day', weekdays: 'Weekdays', weekends: 'Weekends' };
     function normAlarm(str) {
-      const mins = alarmMinutes(str); if (mins === null) return null;
+      const mins = alarmMinutes(str, true); if (mins === null) return null;
       const d = new Date(); d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
       return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     }
@@ -193,7 +215,8 @@
         clearTimeout(convoTimer);
         convoTimer = setTimeout(() => { if (orbState === 'idle' && convoActive && !playing && !replyAbort) startVoiceRecognition(); }, 500);
       }
-      if (newState === 'idle' && !convoActive) scheduleStandby();
+      // waiting: listen for his name. Talking: listen for his name too, so "Joshua" cuts him off.
+      if ((newState === 'idle' && !convoActive) || newState === 'speaking') scheduleStandby();
       else if (newState !== 'idle') stopStandby();
       const map = {
         idle: wakeOn ? 'Say “Joshua” to talk, or tap the orb.' : 'Tap to talk to Joshua or ask a question.',
@@ -417,6 +440,42 @@
       return null;
     }
 
+    // The display did it itself: in a conversation Joshua says so out loud (and then listens again);
+    // otherwise the orb just goes back to waiting.
+    let lastConfirm = '';
+    function finishLocal() {
+      const line = lastConfirm; lastConfirm = '';
+      if (convoActive && line) sayLine(line);
+      else if (orbState !== 'idle') setOrbState('idle');
+    }
+    async function sayLine(text) {
+      stopSpeaking();
+      setOrbState('thinking');
+      const controller = new AbortController();
+      replyAbort = controller; streamDone = false;
+      let got = false;
+      try {
+        const r = await api('say', { text, voice: true }, 20000, controller.signal);
+        if (!r.ok) throw new Error('no voice');
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          buf += value; let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+            if (!line) continue;
+            let ev; try { ev = JSON.parse(line); } catch { continue; }
+            if (ev.t === 'audio') { got = true; audioQueue.push(ev.audio); playNext(); }
+          }
+        }
+      } catch { /* the toast already said it */ }
+      finally {
+        streamDone = true;
+        if (replyAbort === controller) replyAbort = null;
+        if (!got && !playing) setOrbState('idle');
+      }
+    }
     async function submitQuery(rawQuery) {
       // spoken times come back like "6.30am" or "5 p.m."
       rawQuery = String(rawQuery).trim().replace(/\b(\d{1,2})\.(\d{2})(?!\d)/g, '$1:$2').replace(/\b([ap])\.\s?m\.?/gi, '$1m').replace(/[.!]+$/, '');
@@ -428,51 +487,76 @@
         setOrbState('idle', wakeOn ? 'Okay. Say “Joshua” when you need me.' : 'Okay. Tap the orb when you need me.');
         return;
       }
+      cardAuto = true; lastConfirm = '';
+      let handled = false;
       try {
+        handled = await (async () => {
         // --- things the display does itself
         let m;
         if ((m = /^(?:add|create|new)\s+(?:a\s+)?task:?\s+(.+)/i.exec(rawQuery)) || (m = /^(?:add)\s+(.+?)\s+to\s+my\s+(?:tasks|to-?do(?: list)?)$/i.exec(rawQuery))) {
           const it = await addItem('task', { title: m[1].trim() });
-          openSmartCard('tasks'); showToast(`Added task "${it.title}"`); return;
+          openSmartCard('tasks'); showToast(`Added task "${it.title}"`); return true;
         }
         if ((m = /^remind me\s+(?:to\s+)?(.+)/i.exec(rawQuery)) || (m = /^(?:add|set|create)\s+(?:a\s+)?reminder:?\s+(?:to\s+)?(.+)/i.exec(rawQuery))) {
           const w = parseWhen(m[1]);
           const it = await addItem('reminder', { title: w.rest.replace(/^to\s+/i, ''), when_at: w.date ? w.date.toISOString() : null });
-          openSmartCard('reminders'); showToast(`I'll remind you ${it.when_at ? fmtWhen(it.when_at).toLowerCase() : ''}: ${it.title}`); return;
+          openSmartCard('reminders'); showToast(`I'll remind you ${it.when_at ? fmtWhen(it.when_at).toLowerCase() : ''}: ${it.title}`); return true;
         }
-        if ((m = /^(?:set|add|create)\s+(?:an?\s+)?alarm\s+(?:for\s+|at\s+)?(.+)/i.exec(rawQuery)) || (m = /^wake me(?: up)?\s+(?:at\s+)?(.+)/i.exec(rawQuery))) {
+        if (/\balarms?\b/.test(q) && /\b(turn off|switch off|cancel|delete|remove|disable|clear|stop|get rid of|turn on|switch on|enable)\b/.test(q) && !ringing) {
+          const on = /\b(turn on|switch on|enable)\b/.test(q);
+          const list = items('alarm');
+          const mins = alarmMinutes(q, true);
+          let pick = /\ball\b|\bevery alarm\b/.test(q) ? list
+            : mins !== null ? list.filter((a) => alarmMinutes(alarmTimeOf(a)) === mins)
+            : list.length === 1 ? list : (on ? [] : [nextAlarm()].filter(Boolean));
+          if (!pick.length) { openSmartCard('alarms'); showToast(list.length ? 'Which alarm? Say its time, like "turn off my 6:30 alarm".' : "You don't have any alarms."); return true; }
+          const remove = /\b(delete|remove|get rid of|clear)\b/.test(q);
+          for (const a of pick) { if (remove) await deleteItem(a.id); else await updateItem(a.id, { done: !on }); }
+          openSmartCard('alarms');
+          const what = pick.length === 1 ? `${alarmTimeOf(pick[0])} alarm` : `${pick.length} alarms`;
+          const are = pick.length === 1 ? 'is' : 'are';
+          showToast(remove ? `Deleted your ${what}.` : on ? `Your ${what} ${are} on.` : `Your ${what} ${are} off.`);
+          return true;
+        }
+        if ((m = /^(?:set|add|create|make|start|put)\s+(?:an?\s+|my\s+)?alarm\s*(?:for\s+|at\s+|to\s+)?(.+)/i.exec(rawQuery)) || (m = /^wake me(?: up)?\s*(.+)/i.exec(rawQuery)) || (m = /^alarm\s+(?:for\s+|at\s+)?(.+)/i.exec(rawQuery))) {
           const time = normAlarm(m[1]);
-          if (!time) { showToast('Say a time, like "set an alarm for 6:30 AM".'); return; }
-          const label = m[1].replace(/\d{1,2}(:\d{2})?\s*(am|pm)?/i, '').replace(/^\s*(for|called|named)\s*/i, '').trim();
-          await addItem('alarm', { title: label || 'Alarm', data: { time } });
-          openSmartCard('alarms'); showToast(`Alarm set for ${time}`); return;
+          if (!time) { openSmartCard('alarms'); showToast('What time? Say something like "set an alarm for 6:30 AM".'); return true; }
+          const repeat = alarmRepeat(m[1]);
+          const label = m[1]
+            .replace(/(\d{1,2})(?:(?::|\s)[0-5]\d)?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/i, '')
+            .replace(/\b(every ?day|daily|every morning|every night|every evening|each day|weekdays?|every weekday|weekends?|every weekend|monday (?:through|to|thru) friday|tomorrow|today|tonight|in the morning|this morning|this evening|at|for|on|o'?clock)\b/gi, '')
+            .replace(/^\s*(called|named|labeled|to)\s*/i, '').replace(/\s+/g, ' ').trim();
+          await addItem('alarm', { title: label ? label[0].toUpperCase() + label.slice(1) : 'Alarm', data: { time, repeat } });
+          openSmartCard('alarms');
+          showToast(`Alarm set for ${time}${repeat === 'once' ? '' : `, ${REPEAT_LABEL[repeat].toLowerCase()}`}.`);
+          return true;
         }
         if ((m = /^(?:add|put|schedule)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+)?calendar\b(.*)$/i.exec(rawQuery)) || (m = /^(?:add|create|new)\s+(?:an?\s+)?(?:event|appointment|meeting):?\s+(.+)$/i.exec(rawQuery))) {
           const w = parseWhen(`${m[1]} ${m[2] || ''}`);
-          if (!w.date) { showToast('Say when, like "add dentist to my calendar tomorrow at 3pm".'); return; }
+          if (!w.date) { showToast('Say when, like "add dentist to my calendar tomorrow at 3pm".'); return true; }
           const it = await addItem('event', { title: w.rest, when_at: w.date.toISOString() });
-          openSmartCard('calendar'); showToast(`Added "${it.title}" ${fmtWhen(it.when_at).toLowerCase()}`); return;
+          openSmartCard('calendar'); showToast(`Added "${it.title}" ${fmtWhen(it.when_at).toLowerCase()}`); return true;
         }
         if ((m = /^(?:take|make|add|write)\s+(?:a\s+)?note:?\s+(.+)/i.exec(rawQuery)) || (m = /^note:\s*(.+)/i.exec(rawQuery))) {
           const text = m[1].trim();
           const it = await addItem('note', { title: text.split(/[.!?\n]/)[0].slice(0, 60), body: text });
-          activeNoteId = it.id; openSmartCard('notes'); showToast('Note saved'); return;
+          activeNoteId = it.id; openSmartCard('notes'); showToast('Note saved'); return true;
         }
         if (/\btimer\b/.test(q) || /^(?:count ?down|countdown)\b/.test(q)) {
           if (/\b(cancel|stop|clear|delete|end|turn off|reset)\b/.test(q)) {
-            timer.running = false; timer.remaining = 0; saveTimer(); openSmartCard('timer'); showToast('Timer canceled'); return;
+            timer.running = false; timer.remaining = 0; saveTimer(); openSmartCard('timer'); showToast('Timer canceled'); return true;
           }
-          if (/\b(pause|hold)\b/.test(q) && timer.running) { timer.remaining = timerLeft(); timer.running = false; saveTimer(); openSmartCard('timer'); showToast('Timer paused'); return; }
-          if (/\b(resume|continue|unpause)\b/.test(q) && !timer.running && timer.remaining > 0) { timer.endsAt = Date.now() + timer.remaining * 1000; timer.running = true; saveTimer(); openSmartCard('timer'); return; }
+          if (/\b(pause|hold)\b/.test(q) && timer.running) { timer.remaining = timerLeft(); timer.running = false; saveTimer(); openSmartCard('timer'); showToast('Timer paused'); return true; }
+          if (/\b(resume|continue|unpause)\b/.test(q) && !timer.running && timer.remaining > 0) { timer.endsAt = Date.now() + timer.remaining * 1000; timer.running = true; saveTimer(); openSmartCard('timer'); return true; }
           const secs = durationSeconds(q);
           if (secs > 0 && /\b(set|start|make|put|create|add|for|in|need|give|timer)\b/.test(q)) {
-            if (Date.now() - lastTimerCommandAt < 3000) return; // repeat of a timer command just handled: ignore
+            if (Date.now() - lastTimerCommandAt < 3000) return true; // repeat of a timer command just handled: ignore
             lastTimerCommandAt = Date.now();
-            startTimer(secs); openSmartCard('timer'); return;
+            startTimer(secs); openSmartCard('timer'); return true;
           }
           openSmartCard('timer'); // "how much time is left on my timer?", "show the timer"
           if (/\b(how|left|remaining|much)\b/.test(q)) showToast(timer.running || timer.remaining ? `${formatSec(timerLeft())} left` : 'No timer running');
-          return;
+          return true;
         }
         // --- "show me ..." opens a card
         const show = /^(show|open|see|view|check|what(?:'s| is| are)|my|list)\b/i.test(q) || q.split(/\s+/).length <= 3;
@@ -490,21 +574,26 @@
             : /\btimers?\b/.test(q) ? 'timer'
             : /^(music|now playing|spotify)$|\bwhat'?s playing\b/.test(q) ? 'music'
             : null;
-          if (card) { openSmartCard(card); if (card === 'music') refreshMusic(); return; }
+          if (card) { openSmartCard(card); if (card === 'music') refreshMusic(); return true; }
         }
         if (/^(pause|stop)( the)?( music)?$|^(resume|play)( the)? music$|^(next|skip)( song| track)?$|^previous( song| track)?$/.test(q)) {
           const action = /pause|stop/.test(q) ? 'pause' : /next|skip/.test(q) ? 'next' : /previous/.test(q) ? 'previous' : 'play';
-          await musicControl(action); openSmartCard('music'); return;
+          await musicControl(action); openSmartCard('music'); return true;
         }
+        return false;
+        })();
       } catch (e) {
+        cardAuto = false;
         showToast(e.message || 'That did not save. Try again.');
         setOrbState('idle');
         return;
       }
+      if (handled) { cardAuto = false; finishLocal(); return; }
       // --- everything else: ask Joshua. When it's clearly about something on the display, that card opens while he answers.
       const about = topicCard(q);
       if (about) { openSmartCard(about); if (about === 'music') refreshMusic(); }
       else closeSmartCard();
+      cardAuto = false;
       askJoshua(rawQuery, { card: false });
     }
 
@@ -638,32 +727,34 @@
       if (activeCardType !== 'answer') return;
       const el = $('answerText');
       if (el) el.innerHTML = lastAnswer.text ? escapeHtml(lastAnswer.text) : '<span class="text-slate-500">Joshua is thinking…</span>';
-      resetCardReturnTimer();
     }
 
     // ---------------------------------------------------------
     // 5. CARDS
     // ---------------------------------------------------------
     function openSmartCard(type) {
+      cardShownFor = cardAuto ? CARD_AUTO_MS : CARD_DISPLAY_MS;
       activeCardType = type;
       document.body.classList.add('card-open');
       $('cardOverlay').classList.remove('hidden-overlay');
       renderActiveCard();
       resetCardReturnTimer();
     }
+    let cardShownFor = CARD_DISPLAY_MS;
     function resetCardReturnTimer() {
       clearTimeout(cardReturnTimeout);
-      cardReturnTimeout = setTimeout(() => { if (orbState !== 'speaking' && orbState !== 'thinking' && !lastAnswer.pending) closeSmartCard(); else resetCardReturnTimer(); }, CARD_DISPLAY_MS);
+      cardReturnTimeout = setTimeout(() => closeSmartCard(), cardShownFor);
     }
     function closeSmartCard() {
       clearTimeout(cardReturnTimeout);
       activeCardType = null;
       document.body.classList.remove('card-open');
       $('cardOverlay').classList.add('hidden-overlay');
-      if (orbState !== 'speaking' && orbState !== 'thinking') setOrbState('idle');
+      if (orbState === 'idle') setOrbState('idle'); // refresh the label; never interrupt listening or talking
     }
-    $('cardOverlay').addEventListener('pointerdown', (e) => { if (e.target.id === 'cardOverlay') closeSmartCard(); else resetCardReturnTimer(); });
-    $('cardOverlay').addEventListener('input', resetCardReturnTimer);
+    // touching or typing in a card keeps it up while you use it
+    $('cardOverlay').addEventListener('pointerdown', (e) => { if (e.target.id === 'cardOverlay') closeSmartCard(); else { cardShownFor = CARD_DISPLAY_MS; resetCardReturnTimer(); } });
+    $('cardOverlay').addEventListener('input', () => { cardShownFor = CARD_DISPLAY_MS; resetCardReturnTimer(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSmartCard(); closeSettingsModal(); } });
 
     function renderActiveCard() {
@@ -757,22 +848,32 @@
         <div class="grid lg:grid-cols-[0.9fr_1.1fr] gap-8 lg:gap-12 min-h-full items-center">
           <section class="flex flex-col gap-6">
             <div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">Clock</span><h2 class="text-4xl sm:text-5xl font-semibold tracking-tight text-white mt-2">Alarms</h2><p class="text-slate-400 mt-2">They ring on this display, every day, while it's on.</p></div>
-            <div class="frost-subcard p-7 sm:p-9"><p class="text-xs uppercase tracking-widest text-slate-400">Next alarm</p><div class="text-6xl sm:text-7xl font-light tracking-tight text-white mt-3">${next ? escapeHtml(alarmTimeOf(next)) : '—'}</div><p class="text-sm text-indigo-200 mt-3">${next ? escapeHtml(next.title || 'Alarm') : 'No alarms on'}</p></div>
-            <form onsubmit="addAlarm(event)" class="frost-subcard p-3 flex items-center gap-2"><input id="newAlarmTime" required placeholder="Time, e.g. 6:30 AM" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><input id="newAlarmLabel" placeholder="Label (optional)" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white">＋ Add</button></form>
+            <div class="frost-subcard p-7 sm:p-9"><p class="text-xs uppercase tracking-widest text-slate-400">Next alarm${next ? ` · ${REPEAT_LABEL[repeatOf(next)]}` : ''}</p><div class="text-6xl sm:text-7xl font-light tracking-tight text-white mt-3">${next ? escapeHtml(alarmTimeOf(next)) : '—'}</div><p class="text-sm text-indigo-200 mt-3">${next ? escapeHtml(next.title || 'Alarm') : 'No alarms on'}</p></div>
+            <form onsubmit="addAlarm(event)" class="frost-subcard p-3 flex items-center gap-2"><input id="newAlarmTime" required placeholder="Time, e.g. 6:30 AM" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><input id="newAlarmLabel" placeholder="Label (optional)" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><select id="newAlarmRepeat" class="bg-slate-900/70 border border-white/10 rounded-lg text-xs text-white px-2 py-1.5"><option value="once">Once</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekends">Weekends</option></select><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white">＋ Add</button></form>
           </section>
-          <section class="flex flex-col gap-3"><h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 mb-1">Your alarms</h3>${list.length ? list.map((a) => `<div class="frost-subcard px-5 py-4 flex items-center justify-between gap-4"><div><p class="text-2xl font-medium text-white tabular-nums">${escapeHtml(alarmTimeOf(a))}</p><p class="text-sm text-slate-400 mt-1">${escapeHtml(a.title || 'Alarm')}</p></div><div class="flex items-center gap-3"><button type="button" onclick="removeItem('${a.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete</button><button type="button" role="switch" aria-checked="${!a.done}" aria-label="Turn ${escapeAttr(a.title || 'alarm')} on or off" onclick="toggleDone('${a.id}')" class="w-14 h-8 rounded-full ${!a.done ? 'bg-indigo-500' : 'bg-white/15'} relative transition-colors"><span class="absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${!a.done ? 'left-7' : 'left-1'}"></span></button></div></div>`).join('') : '<div class="frost-subcard p-5 text-sm text-slate-400">No alarms yet.</div>'}</section>
+          <section class="flex flex-col gap-3"><h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 mb-1">Your alarms</h3>${list.length ? list.map((a) => `<div class="frost-subcard px-5 py-4 flex items-center justify-between gap-4"><div><p class="text-2xl font-medium text-white tabular-nums">${escapeHtml(alarmTimeOf(a))}</p><p class="text-sm text-slate-400 mt-1">${escapeHtml(a.title || 'Alarm')} · ${REPEAT_LABEL[repeatOf(a)]}</p></div><div class="flex items-center gap-3"><button type="button" onclick="removeItem('${a.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete</button><button type="button" role="switch" aria-checked="${!a.done}" aria-label="Turn ${escapeAttr(a.title || 'alarm')} on or off" onclick="toggleDone('${a.id}')" class="w-14 h-8 rounded-full ${!a.done ? 'bg-indigo-500' : 'bg-white/15'} relative transition-colors"><span class="absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${!a.done ? 'left-7' : 'left-1'}"></span></button></div></div>`).join('') : '<div class="frost-subcard p-5 text-sm text-slate-400">No alarms yet.</div>'}</section>
         </div>`;
     }
     function nextAlarm() {
       const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
       const on = items('alarm').filter((a) => !a.done && alarmMinutes(alarmTimeOf(a)) !== null);
-      return on.sort((a, b) => ((alarmMinutes(alarmTimeOf(a)) - nowMin + 1440) % 1440) - ((alarmMinutes(alarmTimeOf(b)) - nowMin + 1440) % 1440))[0] || null;
+      const wait = (a) => { // minutes until it next rings
+        const t = alarmMinutes(alarmTimeOf(a));
+        for (let d = 0; d < 8; d++) {
+          const day = (new Date().getDay() + d) % 7;
+          const mins = d * 1440 + t - nowMin;
+          if (mins >= 0 && ringsOn(a, day)) return mins;
+        }
+        return 99999;
+      };
+      return on.sort((a, b) => wait(a) - wait(b))[0] || null;
     }
     async function addAlarm(e) {
       e.preventDefault();
       const time = normAlarm($('newAlarmTime').value);
       if (!time) { showToast('Use a time like 6:30 AM'); return; }
-      try { await addItem('alarm', { title: $('newAlarmLabel').value.trim() || 'Alarm', data: { time } }); renderActiveCard(); showToast(`Alarm set for ${time}`); } catch (err) { showToast(err.message); }
+      const repeat = $('newAlarmRepeat') ? $('newAlarmRepeat').value : 'once';
+      try { await addItem('alarm', { title: $('newAlarmLabel').value.trim() || 'Alarm', data: { time, repeat } }); renderActiveCard(); showToast(`Alarm set for ${time}`); } catch (err) { showToast(err.message); }
     }
 
     // --- NOTES (saved in Joshua's database)
@@ -875,7 +976,12 @@
     // --- TIMER
     function timerLeft() { return timer.running ? Math.max(0, Math.round((timer.endsAt - Date.now()) / 1000)) : timer.remaining; }
     function saveTimer() { store.set('timer', timer); }
-    function startTimer(seconds) { timer = { total: seconds, remaining: seconds, endsAt: Date.now() + seconds * 1000, running: true }; saveTimer(); showToast(`Timer set for ${formatSec(seconds)}`); }
+    function humanDur(sec) {
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+      const part = (n, w) => (n ? `${n} ${w}${n === 1 ? '' : 's'}` : '');
+      return [part(h, 'hour'), part(m, 'minute'), part(x, 'second')].filter(Boolean).join(' ') || '0 seconds';
+    }
+    function startTimer(seconds) { timer = { total: seconds, remaining: seconds, endsAt: Date.now() + seconds * 1000, running: true }; saveTimer(); showToast(`Timer set for ${humanDur(seconds)}.`); }
     function buildTimerCard() {
       const left = timerLeft();
       const pct = timer.total > 0 ? left / timer.total : 0;
@@ -980,13 +1086,27 @@
     document.addEventListener('pointerdown', () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {} }, { once: true });
 
     let ringing = null, ringTimer = null;
-    function ring(title, sub) {
-      ringing = { title, sub };
+    function ringsOn(a, day) { const r = repeatOf(a); return r === 'weekdays' ? day >= 1 && day <= 5 : r === 'weekends' ? day === 0 || day === 6 : true; }
+    const SNOOZE_MIN = 9;
+    function ring(title, sub, kind = 'other') {
+      stopSpeaking(); endConvo();
+      ringing = { title, sub, kind };
       $('ringTitle').textContent = title; $('ringSub').textContent = sub || '';
+      const sn = $('ringSnooze'); if (sn) sn.classList.toggle('hidden', kind !== 'alarm');
+      const hint = $('ringHint'); if (hint) hint.textContent = kind === 'alarm' ? 'Say “stop” or “snooze”' : 'Say “stop”';
+      scheduleStandby();
       $('ringOverlay').classList.remove('hidden'); $('ringOverlay').classList.add('flex');
       chime(3); clearInterval(ringTimer); ringTimer = setInterval(() => chime(3), 4000);
       setTimeout(() => { if (ringing) stopRing(); }, 5 * 60e3);
     }
+    function snoozeRing() {
+      if (!ringing) return;
+      const r = ringing; stopRing();
+      const at = Date.now() + SNOOZE_MIN * 60e3;
+      store.set('snooze', { at, title: r.title, sub: r.sub });
+      showToast(`Snoozed for ${SNOOZE_MIN} minutes`);
+    }
+    window.snoozeRing = snoozeRing;
     function stopRing() {
       ringing = null; clearInterval(ringTimer);
       $('ringOverlay').classList.add('hidden'); $('ringOverlay').classList.remove('flex');
@@ -999,7 +1119,10 @@
         if (a.done) continue;
         const mins = alarmMinutes(alarmTimeOf(a));
         const key = `alarm:${a.id}:${minuteKey}`;
-        if (mins === now.getHours() * 60 + now.getMinutes() && !fired.has(key)) { fired.add(key); ring(alarmTimeOf(a), a.title || 'Alarm'); }
+        if (mins === now.getHours() * 60 + now.getMinutes() && ringsOn(a, now.getDay()) && !fired.has(key)) {
+          fired.add(key); ring(alarmTimeOf(a), a.title || 'Alarm', 'alarm');
+          if (repeatOf(a) === 'once') updateItem(a.id, { done: true }).catch(() => {}); // a one-time alarm turns itself off
+        }
       }
       for (const r of items('reminder')) {
         if (r.done || !r.when_at) continue;
@@ -1007,6 +1130,8 @@
         const due = new Date(r.when_at).getTime();
         if (due <= now.getTime() && now.getTime() - due < 6 * 3600e3 && !fired.has(key)) { fired.add(key); ring('Reminder', r.title); }
       }
+      const sz = store.get('snooze', null);
+      if (sz && sz.at <= now.getTime() && !ringing) { store.set('snooze', null); ring(sz.title, `${sz.sub || 'Alarm'} (snoozed)`, 'alarm'); }
       store.set('fired', [...fired].slice(-200));
     }
 
@@ -1057,6 +1182,7 @@
       closeSettingsModal(); showToast('Display settings updated');
     }
     function showToast(msg) {
+      if (cardAuto) lastConfirm = msg; // a command's confirmation is also what Joshua says
       const t = $('toast');
       $('toastMsg').textContent = msg;
       t.classList.remove('opacity-0', '-translate-y-2'); t.classList.add('opacity-100', 'translate-y-0');
@@ -1096,7 +1222,8 @@
       clearTimeout(standbyTimer);
       if (!wakeOn) return;
       standbyTimer = setTimeout(() => {
-        if (wakeOn && !wake && orbState === 'idle' && !convoActive && !playing && !replyAbort && !rec && !recognition && !document.hidden) startStandby();
+        const waiting = orbState === 'idle' && !convoActive && !playing && !replyAbort;
+        if (wakeOn && !wake && (waiting || orbState === 'speaking' || ringing) && !rec && !recognition && !document.hidden) startStandby();
       }, 700);
     }
     function stopStandby() {
@@ -1128,10 +1255,18 @@
       if (!m) return false;
       stopStandby();
       convoActive = true;
+      if (playing || orbState === 'speaking' || replyAbort) stopSpeaking(); // he was talking: you cut in
       wakeChime();
       const rest = text.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim();
       if (/[a-z]{2,}/i.test(rest)) submitQuery(rest); else startVoiceRecognition();
       return true;
+    }
+    // "stop", "snooze", "okay I'm up"... while something rings
+    function ringWords(t) {
+      const x = String(t).toLowerCase();
+      if (/\bsnooze\b|\bfive more minutes\b|\b(?:9|nine|10|ten) more minutes\b/.test(x)) { snoozeRing(); return true; }
+      if (/\b(stop|off|dismiss|okay|ok|i'?m up|i'?m awake|enough|quiet|cancel)\b/.test(x)) { stopRing(); return true; }
+      return false;
     }
     function startStandby() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1151,6 +1286,7 @@
           const res = ev.results[i];
           if (!res.isFinal) continue; // wait for the whole phrase, so "Joshua, what's the weather?" comes through in one piece
           const t = res[0].transcript;
+          if (ringing && ringWords(t)) { over = true; if (wake === me) wake = null; try { r.abort(); } catch {} scheduleStandby(); return; }
           if (WAKE_RE.test(t)) { over = true; if (wake === me) wake = null; try { r.abort(); } catch {} wakeHeard(t); return; }
         }
       };
@@ -1187,7 +1323,9 @@
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         try {
           const j = await apiJson('hear', { pcm: btoa(bin) }, 30000);
-          if (!cancelled && wake === me && j.text && WAKE_RE.test(j.text)) { wake = null; close(); wakeHeard(j.text); }
+          if (cancelled || wake !== me || !j.text) return;
+          if (ringing && ringWords(j.text)) return;
+          if (WAKE_RE.test(j.text)) { wake = null; close(); wakeHeard(j.text); }
         } catch { /* a missed burst; keep listening */ }
       };
       node.onaudioprocess = (e) => {

@@ -2998,11 +2998,11 @@ async function displaySection(): Promise<string> {
   const alarms = items.filter((i) => i.kind === "alarm" && !i.done).slice(0, 6);
   if (tasks.length) lines.push(`- Open tasks: ${tasks.map((t) => t.title).join("; ")}.`);
   if (rem.length) lines.push(`- Reminders: ${rem.map((t) => `${t.title} (${when(t.when_at)})`).join("; ")}.`);
-  if (alarms.length) lines.push(`- Alarms on: ${alarms.map((a) => `${(a.data as { time?: string })?.time ?? a.title}${a.title ? ` "${a.title}"` : ""}`).join("; ")}.`);
+  if (alarms.length) lines.push(`- Alarms on: ${alarms.map((a) => { const d = (a.data ?? {}) as { time?: string; repeat?: string }; const rep = d.repeat === "once" ? "once" : d.repeat === "weekdays" ? "weekdays" : d.repeat === "weekends" ? "weekends" : "every day"; return `${d.time ?? a.title}${a.title && a.title !== "Alarm" ? ` "${a.title}"` : ""} (${rep})`; }).join("; ")}.`);
   const notes = items.filter((i) => i.kind === "note").slice(0, 5);
   if (notes.length) lines.push(`- Notes: ${notes.map((n) => n.title || n.body.slice(0, 40)).join("; ")}.`);
   if (lines.length === 1) lines.push("- Nothing saved on it yet.");
-  lines.push(`- He can say things like "add a task…", "remind me to… at 5pm", "add … to my calendar tomorrow at 3", "set an alarm for 6:30", "take a note…"; the display saves those itself, so when he does, just confirm in a few words.`);
+  lines.push(`- He can say things like "add a task…", "remind me to… at 5pm", "add … to my calendar tomorrow at 3", "set an alarm for 6:30" (one-time; "every day", "weekdays" or "weekends" repeat), "turn off my alarm", "set a timer for 5 minutes", "take a note…"; the display does those itself and confirms out loud, so if one reaches you, just confirm in a few words. He talks to you by saying "Joshua"; "stop listening" or "that's all" ends the conversation, and saying "Joshua" while you're talking cuts you off so he can speak.`);
   return lines.join("\n");
 }
 
@@ -5691,6 +5691,12 @@ Deno.serve(async (req) => {
 
     if (isChat && body.stream === true) return await handleChatStream(req, body, ctx!);
     if (mode === "look") return await handleLook(req, body, ctx!);
+    // a short line in his voice: the display confirms what it just did ("Timer set for five minutes.")
+    if (mode === "say") {
+      const line = str((body as Record<string, unknown>).text, 300);
+      if (!line) throw new HttpError(400, "bad_request", "Nothing to say.");
+      return speakAsStream(req, line, true);
+    }
     if (mode === "greet") return await handleGreet(req, body, ctx!);
 
     let out: unknown;

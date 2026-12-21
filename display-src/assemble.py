@@ -154,7 +154,11 @@ s = s[:i] + tile + '''  <!-- ALARM / REMINDER / TIMER RINGING -->
       <span class="text-5xl">⏰</span>
       <h2 id="ringTitle" class="text-5xl font-semibold text-white tabular-nums"></h2>
       <p id="ringSub" class="text-lg text-slate-300"></p>
-      <button type="button" onclick="stopRing()" class="mt-4 px-10 py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-lg font-semibold text-white">Stop</button>
+      <div class="mt-4 flex gap-3">
+        <button type="button" id="ringSnooze" onclick="snoozeRing()" class="hidden px-8 py-4 rounded-2xl bg-white/10 hover:bg-white/15 text-lg font-semibold text-white">Snooze 9 min</button>
+        <button type="button" onclick="stopRing()" class="px-10 py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-lg font-semibold text-white">Stop</button>
+      </div>
+      <p id="ringHint" class="text-xs text-slate-400">Say “stop”</p>
     </div>
   </div>
   </div><!-- /joshuaApp -->
