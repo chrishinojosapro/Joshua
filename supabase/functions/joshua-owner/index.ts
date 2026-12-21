@@ -47,9 +47,9 @@ const CHAT_MODELS = CLAUDE
 const VISION_MODELS = CLAUDE ? CHAT_MODELS : env("JOSHUA_VISION_MODEL") ? modelList(env("JOSHUA_VISION_MODEL")) : [];
 const SUMMARY_SETTING = env(CLAUDE ? "ANTHROPIC_SUMMARY_MODEL" : "OPENROUTER_SUMMARY_MODEL");
 // With Claude on, background work (memories, summaries, reflections) runs on free OpenRouter models
-// to save money, and only falls back to Claude when they fail. Only ":free" models are used here.
+// to save money, and only falls back to Claude when they fail. Only free models (":free" or OpenRouter's "openrouter/free" router) are used here.
 const FREE_BG = CLAUDE && OPENROUTER_KEY && env("JOSHUA_BACKGROUND", "free") !== "claude"
-  ? modelList(env("OPENROUTER_SUMMARY_MODEL") || env("OPENROUTER_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")).filter((m) => m.endsWith(":free"))
+  ? modelList(env("OPENROUTER_SUMMARY_MODEL") || env("OPENROUTER_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")).filter((m) => m.endsWith(":free") || m === "openrouter/free")
   : [];
 const MEMORY_MODELS = modelList(SUMMARY_SETTING).length ? modelList(SUMMARY_SETTING) : CHAT_MODELS;
 const FISH_KEY = env("FISH_AUDIO_API_KEY");

@@ -15,7 +15,7 @@ if (fs.existsSync(envFile)) {
     if (!m || line.trim().startsWith("#")) continue;
     let v = m[2];
     if (/^".*"$|^'.*'$/.test(v)) v = v.slice(1, -1);
-    if (v !== "" && process.env[m[1]] === undefined) process.env[m[1]] = v;
+    if (v !== "" && !process.env[m[1]]) process.env[m[1]] = v; // a blank inherited value never hides the real one
   }
 }
 process.env.SUPABASE_URL ||= process.env.PUBLIC_URL || "http://localhost:8080";
