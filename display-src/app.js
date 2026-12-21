@@ -430,8 +430,8 @@
       cam.starting = true;
       try {
         cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-        const v = $('camVideo'); v.srcObject = cam.stream; await v.play().catch(() => {});
-        $('camTile').classList.remove('hidden'); $('camTile').classList.add('flex');
+        $('camTile').classList.remove('hidden'); $('camTile').classList.add('flex'); // show it first: a hidden video never starts playing
+        const v = $('camVideo'); v.srcObject = cam.stream; v.play().catch(() => {});
         $('camBtn').classList.add('text-rose-300', 'bg-rose-500/20', 'border-rose-400/40');
         cam.frames = []; cam.base = null; cam.lastLook = Date.now();
         cam.timer = setInterval(videoTick, 1000);

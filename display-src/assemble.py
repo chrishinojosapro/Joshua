@@ -17,6 +17,12 @@ s = one(s, '<title>Joshua — Smart Display</title>', '<title>Joshua</title>\n  
 s = one(s, '  </style>\n</head>', '''    #joshuaApp { display: contents; }
     #joshuaApp[hidden] { display: none; }
     #ownerLock[hidden] { display: none; }
+    /* glance cards: long song titles end in "…" instead of running past the card, and rows keep their spacing */
+    button.frost-subcard { min-width: 0; overflow: hidden; }
+    button.frost-subcard > div { width: 100%; min-width: 0; }
+    button.frost-subcard > div.justify-between { gap: 8px; }
+    #glanceTrackName, #glanceTrackArtist { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #glanceWxIcon { flex-shrink: 0; }
   </style>
 </head>''')
 s = one(s, '  <div class="bg-vignette"></div>\n', '''  <div class="bg-vignette"></div>
@@ -73,6 +79,7 @@ i = s.index('<div class="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-in
 j = s.index('</div>', s.index('</svg>', i)) + len('</div>')
 s = s[:i] + '<div id="glanceWxIcon" class="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-2xl">·</div>' + s[j:]
 s = one(s, '<span>H: 71°  L: 46°</span>', '<span id="glanceWxHiLo"></span>')
+s = one(s, '<span class="text-indigo-300/90">Tap for forecast →</span>', '<span class="text-indigo-300/90 whitespace-nowrap">Forecast →</span>')
 # up next
 s = one(s, '<span class="text-[11px] text-slate-400">9:30 AM</span>', '<span id="glanceNextWhen" class="text-[11px] text-slate-400"></span>')
 s = one(s, '<h3 class="text-base font-semibold text-white leading-snug">Product Design Sync</h3>', '<h3 id="glanceNextTitle" class="text-base font-semibold text-white leading-snug">Loading…</h3>')

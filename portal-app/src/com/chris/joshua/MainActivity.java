@@ -27,12 +27,13 @@ public class MainActivity extends Activity {
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
         @JavascriptInterface public String version() { return "1.1"; }
-        @JavascriptInterface public void reload() { runOnUiThread(new Runnable() { public void run() { web.loadUrl(HOME); } }); }
+        @JavascriptInterface public void reload() { runOnUiThread(new Runnable() { public void run() { web.loadUrl(fresh()); } }); }
     }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WebView.setWebContentsDebuggingEnabled(true); // lets the Mac inspect the page over USB
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(3, 4, 8));
         WebSettings s = web.getSettings();
@@ -77,7 +78,7 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         hideBars();
-        if (b == null) web.loadUrl(HOME); else web.restoreState(b);
+        if (b == null) web.loadUrl(fresh()); else web.restoreState(b);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] res) {
@@ -87,6 +88,9 @@ public class MainActivity extends Activity {
         if (ok) pending.grant(pendingRes); else pending.deny();
         pending = null;
     }
+
+    // GitHub Pages caches the page for a few minutes: always ask for the newest one
+    static String fresh() { return HOME + "?app=" + System.currentTimeMillis(); }
 
     void hideBars() {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
