@@ -53,7 +53,10 @@ public class MainActivity extends Activity {
     }
     void toPage(String kind, String text) { toPage(kind, text, null); }
     static String field(String json, String key) { try { return new JSONObject(json).optString(key, ""); } catch (Exception e) { return ""; } }
-    static final int RATE = 16000, MAX_UTTER = RATE * 9, PREROLL = RATE * 6 / 10;
+    // which microphone feed: VOICE_COMMUNICATION (7) is the Portal's processed voice (echo cancel, noise
+    // reduction, its mic array); the page can switch it to try others without a new app (6 = voice recognition, 1 = raw mic)
+    int micSource() { return getSharedPreferences("joshua", MODE_PRIVATE).getInt("mic", android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION); }
+    static final int RATE = 16000, MAX_UTTER = RATE * 9, PREROLL = RATE * 3 / 2; // Vosk shows its first word a word or two late: keep 1.5 s before it
     void voskStart() { // UI thread
         voskWanted = true;
         if (listening || voskLoading || !voskReady()) return;
@@ -69,7 +72,7 @@ public class MainActivity extends Activity {
             if (voskModel == null) voskModel = new Model(voskDir().getAbsolutePath());
             r = new Recognizer(voskModel, (float) RATE);
             int min = android.media.AudioRecord.getMinBufferSize(RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
-            rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
+            rec = new android.media.AudioRecord(micSource(), RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             rec.startRecording();
             voskLoading = false;
             toPage("ready", "");
@@ -80,7 +83,7 @@ public class MainActivity extends Activity {
                 int n = rec.read(buf, 0, buf.length);
                 if (n <= 0) continue;
                 if (speaking) { int k = Math.min(n, MAX_UTTER - len); System.arraycopy(buf, 0, utter, len, k); len += k; }
-                else { // keep the last 0.6 s
+                else { // keep the last 1.5 s
                     if (preLen + n > PREROLL) { int drop = preLen + n - PREROLL; System.arraycopy(pre, drop, pre, 0, preLen - drop); preLen -= drop; }
                     System.arraycopy(buf, 0, pre, preLen, n); preLen += n;
                 }
@@ -114,8 +117,10 @@ public class MainActivity extends Activity {
 
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
-        @JavascriptInterface public String version() { return "1.7"; }
+        @JavascriptInterface public String version() { return "1.9"; }
         @JavascriptInterface public boolean hasVosk() { return voskReady(); }
+        @JavascriptInterface public int micSource() { return MainActivity.this.micSource(); }
+        @JavascriptInterface public void setMicSource(final int src) { getSharedPreferences("joshua", MODE_PRIVATE).edit().putInt("mic", src).apply(); runOnUiThread(new Runnable() { public void run() { voskStop(); keeper.postDelayed(new Runnable() { public void run() { MainActivity.this.voskStart(); } }, 800); } }); }
         // the page tells the app when the next alarm rings; Android wakes the Portal and opens Joshua just before it
         @JavascriptInterface public void setNextAlarm(final double atMs) { runOnUiThread(new Runnable() { public void run() { scheduleWake((long) atMs); } }); }
         @JavascriptInterface public void alarmVolume(final boolean up) { runOnUiThread(new Runnable() { public void run() { loud(up); } }); }
@@ -172,7 +177,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.7");
+        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.9");
         web.addJavascriptInterface(new Native(), "JoshuaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
