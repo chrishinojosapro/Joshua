@@ -267,7 +267,8 @@
       } catch {}
       return voskText;
     }
-    window.onVosk = (kind, text, pcm) => {
+    let heardAlts = null; // Vosk's other guesses for what you just said; Joshua autocorrects with them
+    window.onVosk = (kind, text, pcm, alts) => {
       const t = String(text || '').trim();
       if (kind === 'error') { console.warn('Vosk:', t); return; }
       if (!t || kind === 'ready') return;
@@ -283,12 +284,17 @@
         if (!/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) { voskListen(); return; } // just his name: keep listening
         if (isNoise(t)) { voskListen(); return; }
         voskListening = false; clearTimeout(voskTimer);
-        accurate(t, pcm).then(voskDone);
+        heardAlts = Array.isArray(alts) && alts.length > 1 ? { alts: alts.slice(0, 3), at: Date.now() } : null;
+        if (pcm) accurate(t, pcm).then(voskDone); else voskDone(t);
         return;
       }
       if (wakeOn && WAKE_RE.test(t)) {
         voskWake();
-        if (/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) { voskListening = false; clearTimeout(voskTimer); accurate(t, pcm).then(voskDone); }
+        if (/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) {
+          voskListening = false; clearTimeout(voskTimer);
+          heardAlts = Array.isArray(alts) && alts.length > 1 ? { alts: alts.slice(0, 3), at: Date.now() } : null;
+          if (pcm) accurate(t, pcm).then(voskDone); else voskDone(t);
+        }
       }
     };
     function handleOrbClick() {
@@ -759,6 +765,9 @@
       if (!look) cam.lastTalk = Date.now();
       const frames = videoFrames();
       if (look && !frames.length) return;
+      // what Vosk heard just now, all its guesses (a typed question, or an old one, has none)
+      const heard = !look && heardAlts && Date.now() - heardAlts.at < 5000 ? heardAlts.alts : null;
+      heardAlts = null;
       lastAnswer = { q: look ? 'Joshua noticed something' : text, text: '', pending: true };
       if (card) openSmartCard('answer');
       setOrbState('thinking', look ? 'Joshua noticed something...' : undefined);
@@ -769,7 +778,7 @@
       try {
         const r = look
           ? await api('look', { frames, voice: true }, 45000, controller.signal)
-          : await api('', { messages: [{ role: 'user', content: text }], systemPrompt: '', voice: true, stream: true, ...(frames.length ? { frames } : {}) }, 90000, controller.signal);
+          : await api('', { messages: [{ role: 'user', content: text }], systemPrompt: '', voice: true, stream: true, ...(heard ? { heard } : {}), ...(frames.length ? { frames } : {}) }, 90000, controller.signal);
         if (look && !r.ok) return;
         if (!r.ok) {
           const d = await r.json().catch(() => ({}));

@@ -5013,6 +5013,15 @@ async function studyTonight(force = false): Promise<Phrasebook | null> {
 }
 setInterval(() => { studyTonight().catch(() => {}); }, 20 * 60_000);
 
+/** Speech-to-text's other guesses for what Chris just said: Joshua picks the one that makes sense (autocorrect). */
+function heardNote(body: Body, userText: string): string {
+  const raw = (body as Record<string, unknown>).heard;
+  if (!Array.isArray(raw)) return "";
+  const alts = raw.filter((x) => typeof x === "string" && x.trim()).map((x) => String(x).trim().slice(0, 300)).filter((x) => x.toLowerCase() !== userText.trim().toLowerCase()).slice(0, 3);
+  if (!alts.length) return "";
+  return `HOW YOU HEARD HIM JUST NOW: his voice went through speech-to-text, which isn't sure. Its best guess is "${userText.slice(0, 300)}", but it could also have been: ${alts.map((a) => `"${a}"`).join(", ")}. Words may be wrong in all of them. Work out what he most likely said from these and the conversation, answer that, and don't mention the mix-up.`;
+}
+
 async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
   // announce: Joshua speaks up on his own because his agent replied (no message from Chris)
   const announce = body.announce === true;
@@ -5069,7 +5078,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [shown ? codeViewNote(shown) : "", awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [shown ? codeViewNote(shown) : "", heardNote(body, userText), awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;

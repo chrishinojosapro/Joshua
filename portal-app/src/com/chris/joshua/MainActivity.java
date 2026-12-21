@@ -46,10 +46,23 @@ public class MainActivity extends Activity {
     Model voskModel; Thread listenThread; volatile boolean listening; boolean voskLoading, voskWanted;
     File voskDir() { File d = getExternalFilesDir(null); return d == null ? null : new File(d, "vosk-model"); }
     boolean voskReady() { File d = voskDir(); return d != null && new File(d, "am/final.mdl").exists(); }
-    void toPage(final String kind, final String text, final String pcm) {
+    void toPage(final String kind, final String text, final String pcm) { toPage(kind, text, pcm, null); }
+    void toPage(final String kind, final String text, final String pcm, final String alts) {
         runOnUiThread(new Runnable() { public void run() {
-            if (web != null) web.evaluateJavascript("window.onVosk&&window.onVosk(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + (pcm == null ? "" : ",\"" + pcm + "\"") + ")", null);
+            if (web != null) web.evaluateJavascript("window.onVosk&&window.onVosk(" + JSONObject.quote(kind) + "," + JSONObject.quote(text)
+                + "," + (pcm == null ? "null" : "\"" + pcm + "\"") + "," + (alts == null ? "null" : alts) + ")", null);
         } });
+    }
+    // Vosk's best guesses for a phrase, most likely first: ["set a timer for five minutes", "set a time for five minutes", ...]
+    static String[] guesses(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            org.json.JSONArray a = o.optJSONArray("alternatives");
+            if (a == null) return new String[] { o.optString("text", "") };
+            java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+            for (int i = 0; i < a.length(); i++) { String t = a.getJSONObject(i).optString("text", "").trim(); if (t.length() > 0 && !out.contains(t)) out.add(t); }
+            return out.toArray(new String[0]);
+        } catch (Exception e) { return new String[0]; }
     }
     void toPage(String kind, String text) { toPage(kind, text, null); }
     static String field(String json, String key) { try { return new JSONObject(json).optString(key, ""); } catch (Exception e) { return ""; } }
@@ -71,6 +84,7 @@ public class MainActivity extends Activity {
         try {
             if (voskModel == null) voskModel = new Model(voskDir().getAbsolutePath());
             r = new Recognizer(voskModel, (float) RATE);
+            r.setMaxAlternatives(3); // so Joshua can autocorrect: he sees the other ways it could have been heard
             int min = android.media.AudioRecord.getMinBufferSize(RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
             rec = new android.media.AudioRecord(micSource(), RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             rec.startRecording();
@@ -88,8 +102,12 @@ public class MainActivity extends Activity {
                     System.arraycopy(buf, 0, pre, preLen, n); preLen += n;
                 }
                 if (r.acceptWaveForm(buf, n)) {
-                    String t = field(r.getResult(), "text");
-                    if (t.length() > 0) toPage("final", t, speaking && len > RATE / 4 && len < MAX_UTTER ? pcm64(utter, len) : null);
+                    String[] g = guesses(r.getResult());
+                    if (g.length > 0 && g[0].length() > 0) {
+                        org.json.JSONArray alts = new org.json.JSONArray();
+                        for (String x : g) alts.put(x);
+                        toPage("final", g[0], null, alts.toString());
+                    }
                     speaking = false; len = 0; preLen = 0;
                 } else {
                     String t = field(r.getPartialResult(), "partial");
@@ -117,7 +135,7 @@ public class MainActivity extends Activity {
 
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
-        @JavascriptInterface public String version() { return "1.9"; }
+        @JavascriptInterface public String version() { return "2.0"; }
         @JavascriptInterface public boolean hasVosk() { return voskReady(); }
         @JavascriptInterface public int micSource() { return MainActivity.this.micSource(); }
         @JavascriptInterface public void setMicSource(final int src) { getSharedPreferences("joshua", MODE_PRIVATE).edit().putInt("mic", src).apply(); runOnUiThread(new Runnable() { public void run() { voskStop(); keeper.postDelayed(new Runnable() { public void run() { MainActivity.this.voskStart(); } }, 800); } }); }
@@ -177,7 +195,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.9");
+        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/2.0");
         web.addJavascriptInterface(new Native(), "JoshuaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
