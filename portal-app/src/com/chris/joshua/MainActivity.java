@@ -21,6 +21,18 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     static final String HOME = "https://chrishinojosapro.github.io/Joshua/";
     WebView web;
+    final android.os.Handler keeper = new android.os.Handler();
+    // Every minute, ask Termux to check that Joshua's server is running (~/joshua/ensure.sh restarts it if Android closed it).
+    final Runnable keepAlive = new Runnable() { public void run() {
+        try {
+            Intent i = new Intent("com.termux.RUN_COMMAND");
+            i.setClassName("com.termux", "com.termux.app.RunCommandService");
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/home/joshua/ensure.sh");
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        } catch (Exception e) { android.util.Log.w("Joshua", "keep-alive: " + e); }
+        keeper.postDelayed(this, 60000);
+    } };
     PermissionRequest pending;
     String[] pendingRes;
 
@@ -97,7 +109,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); keeper.removeCallbacks(keepAlive); keeper.post(keepAlive); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); }
 }
