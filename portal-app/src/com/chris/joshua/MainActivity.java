@@ -16,6 +16,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.File;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
 
 // Joshua's Smart Display, full screen on the Portal Go. The page lives on GitHub Pages; Joshua's brain is on this Portal.
 public class MainActivity extends Activity {
@@ -36,9 +42,53 @@ public class MainActivity extends Activity {
     PermissionRequest pending;
     String[] pendingRes;
 
+    // ----- Vosk: offline speech recognition inside the app. It hears continuously and hands the page
+    // each phrase the moment you stop talking (and what you're saying while you say it).
+    Model voskModel; SpeechService speech; boolean voskLoading, voskWanted;
+    File voskDir() { File d = getExternalFilesDir(null); return d == null ? null : new File(d, "vosk-model"); }
+    boolean voskReady() { File d = voskDir(); return d != null && new File(d, "am/final.mdl").exists(); }
+    void toPage(final String kind, final String text) {
+        runOnUiThread(new Runnable() { public void run() {
+            if (web != null) web.evaluateJavascript("window.onVosk&&window.onVosk(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + ")", null);
+        } });
+    }
+    static String field(String json, String key) { try { return new JSONObject(json).optString(key, ""); } catch (Exception e) { return ""; } }
+    final RecognitionListener heard = new RecognitionListener() {
+        public void onPartialResult(String h) { String t = field(h, "partial"); if (t.length() > 0) toPage("partial", t); }
+        public void onResult(String h) { String t = field(h, "text"); if (t.length() > 0) toPage("final", t); }
+        public void onFinalResult(String h) { String t = field(h, "text"); if (t.length() > 0) toPage("final", t); }
+        public void onError(Exception e) { toPage("error", String.valueOf(e)); voskStop(); keeper.postDelayed(new Runnable() { public void run() { if (voskWanted) voskStart(); } }, 3000); }
+        public void onTimeout() { voskStop(); if (voskWanted) voskStart(); }
+    };
+    void voskStart() { // UI thread
+        voskWanted = true;
+        if (speech != null || voskLoading || !voskReady()) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 2); return; }
+        voskLoading = true;
+        new Thread(new Runnable() { public void run() {
+            try {
+                if (voskModel == null) voskModel = new Model(voskDir().getAbsolutePath());
+                final Recognizer r = new Recognizer(voskModel, 16000.0f);
+                runOnUiThread(new Runnable() { public void run() {
+                    try {
+                        if (!voskWanted) { r.close(); return; }
+                        speech = new SpeechService(r, 16000.0f);
+                        speech.startListening(heard);
+                        toPage("ready", "");
+                    } catch (Exception e) { toPage("error", String.valueOf(e)); }
+                    finally { voskLoading = false; }
+                } });
+            } catch (Throwable e) { voskLoading = false; toPage("error", String.valueOf(e)); }
+        } }).start();
+    }
+    void voskStop() { if (speech != null) { try { speech.stop(); speech.shutdown(); } catch (Exception e) { } speech = null; } }
+
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
-        @JavascriptInterface public String version() { return "1.1"; }
+        @JavascriptInterface public String version() { return "1.5"; }
+        @JavascriptInterface public boolean hasVosk() { return voskReady(); }
+        @JavascriptInterface public void voskStart() { runOnUiThread(new Runnable() { public void run() { MainActivity.this.voskStart(); } }); }
+        @JavascriptInterface public void voskStop() { runOnUiThread(new Runnable() { public void run() { voskWanted = false; MainActivity.this.voskStop(); } }); }
         @JavascriptInterface public void reload() { runOnUiThread(new Runnable() { public void run() { web.loadUrl(fresh()); } }); }
     }
 
@@ -54,7 +104,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.1");
+        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.5");
         web.addJavascriptInterface(new Native(), "JoshuaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -93,6 +143,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] res) {
+        if (code == 2) { if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) voskStart(); return; }
         if (pending == null) return;
         boolean ok = res.length > 0;
         for (int x : res) if (x != PackageManager.PERMISSION_GRANTED) ok = false;
@@ -109,7 +160,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); keeper.removeCallbacks(keepAlive); keeper.post(keepAlive); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); keeper.removeCallbacks(keepAlive); keeper.post(keepAlive); if (voskWanted) voskStart(); }
+    @Override protected void onPause() { web.onPause(); voskStop(); super.onPause(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); }
 }

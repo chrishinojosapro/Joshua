@@ -1153,8 +1153,52 @@
       };
       $('orbPromptLabel').textContent = customLabel || map[newState] || map.idle;
     }
+    // ----- Vosk (Portal app 1.5+): speech recognition inside the app itself, always on. Each phrase arrives
+    // the moment you stop talking, with what you're saying shown while you say it. No Whisper round trip.
+    const VOSK = !!(window.JoshuaNative && window.JoshuaNative.hasVosk && window.JoshuaNative.hasVosk());
+    let voskListening = false, voskPartial = '', voskTimer = null;
+    function voskListen() {
+      voskListening = true; voskPartial = '';
+      setOrbState('listening', 'Listening...');
+      clearTimeout(voskTimer);
+      voskTimer = setTimeout(() => { if (voskListening && !voskPartial) { voskListening = false; endConvo(); setOrbState('idle'); } }, 8000);
+    }
+    function voskDone(text) {
+      voskListening = false; clearTimeout(voskTimer);
+      const t = String(text || '').trim();
+      if (!t) { endConvo(); setOrbState('idle'); return; }
+      $('commandInput').value = '';
+      showToast(`I heard: ${t.slice(0, 115)}`);
+      submitQuery(t);
+    }
+    function voskWake() { // you said his name: chime and listen (cutting him off if he's talking)
+      if (playing || orbState === 'speaking' || replyAbort) stopSpeaking();
+      convoActive = true;
+      wakeChime();
+      voskListen();
+    }
+    window.onVosk = (kind, text) => {
+      const t = String(text || '').trim();
+      if (kind === 'error') { console.warn('Vosk:', t); return; }
+      if (!t || kind === 'ready') return;
+      if (kind === 'partial') {
+        if (voskListening) { voskPartial = t; clearTimeout(voskTimer); $('orbPromptLabel').textContent = `“${t}”`; return; }
+        // his name, heard mid-phrase: react right away instead of waiting for the end of the sentence
+        if (wakeOn && !ringing && WAKE_RE.test(t)) voskWake();
+        return;
+      }
+      // a finished phrase
+      if (ringing) { ringWords(t); return; }
+      if (voskListening) {
+        if (!/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) { voskListen(); return; } // just his name: keep listening
+        voskDone(t);
+        return;
+      }
+      if (wakeOn && WAKE_RE.test(t)) { voskWake(); if (/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) voskDone(t); }
+    };
     function handleOrbClick() {
       if (orbState === 'speaking') { endConvo(); stopSpeaking(); return; }
+      if (orbState === 'listening' && voskListening) { if (voskPartial) voskDone(voskPartial); else { voskListening = false; endConvo(); setOrbState('idle'); } return; }
       if (orbState === 'listening') { if (rec) finishListening(); else { endConvo(); stopListening(); setOrbState('idle'); } return; }
       convoActive = true;
       startVoiceRecognition();
@@ -1163,6 +1207,7 @@
     let recognition = null;
     let rec = null; // the Whisper recorder (Portal app)
     function stopListening() {
+      if (voskListening) { voskListening = false; clearTimeout(voskTimer); }
       try { recognition && recognition.abort(); } catch {}
       recognition = null;
       if (rec) rec.stop(true);
@@ -1173,6 +1218,7 @@
       if (orbState === 'listening') return;
       stopStandby();
       stopSpeaking();
+      if (VOSK) return voskListen();
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR && !window.JoshuaNative) return startWebSpeech(SR);
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return startWhisper();
@@ -2205,6 +2251,7 @@
       return false;
     }
     function startStandby() {
+      if (VOSK) return; // Vosk is always listening for his name
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR && !window.JoshuaNative) standbyWebSpeech(SR);
       else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) standbyWhisper();
@@ -2302,6 +2349,7 @@
       setInterval(refreshMusic, 20000);
       api('warm', {}, 20000).catch(() => {});
       paintConvo();
+      if (VOSK) window.JoshuaNative.voskStart();
       scheduleStandby();
       // No camera in the Portal app: it needs the Portal's memory for Joshua himself
       if (window.JoshuaNative) { const b = $('camBtn'); if (b) b.remove(); }
