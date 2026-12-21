@@ -1367,22 +1367,61 @@
     function finishListening() { if (rec) rec.stop(false); else stopListening(); }
 
     // Joshua's voice (MP3 pieces from his brain, played in order)
-    const audioQueue = []; let audioEl = null; let playing = false; let streamDone = true;
+    // iPhones and iPads only let a player make sound once a tap has started it, and that permission belongs to
+    // that one player. So there is a single player for everything he says, and the first tap anywhere unlocks it.
+    const audioQueue = []; let playing = false; let streamDone = true;
+    const voiceEl = new Audio(); voiceEl.setAttribute('playsinline', '');
+    const SILENCE = (() => { // 0.1 s of silent WAV
+      const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+      const str = (o, t) => { for (let k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); };
+      str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true);
+      b.fill(128, 44);
+      return `data:audio/wav;base64,${btoa(String.fromCharCode.apply(null, b))}`;
+    })();
+    let voiceUnlocked = false, voiceBlocked = false, voiceTurn = 0, swallowClickUntil = 0;
+    function voiceDone(turn) { if (turn !== voiceTurn) return; voiceTurn++; playing = false; voiceBlocked = false; playNext(); }
+    function startVoice(turn) {
+      voiceEl.play().then(() => { if (turn === voiceTurn) { voiceUnlocked = true; voiceBlocked = false; } }).catch((e) => {
+        if (turn !== voiceTurn) return; // stopped or replaced meanwhile
+        if (e && e.name === 'NotAllowedError') { voiceBlocked = true; voiceUnlocked = false; setOrbState('speaking', 'Tap anywhere to hear Joshua'); } // keep it: the tap plays it
+        else voiceDone(turn);
+      });
+    }
     function playNext() {
       if (playing) return;
       const next = audioQueue.shift();
       if (!next) { if (streamDone) setOrbState('idle'); return; }
       playing = true;
       setOrbState('speaking');
-      audioEl = new Audio(`data:audio/mpeg;base64,${next}`);
-      const done = () => { playing = false; audioEl = null; playNext(); };
-      audioEl.onended = done; audioEl.onerror = done;
-      audioEl.play().catch(() => { showToast('Tap anywhere once so Joshua can talk out loud.'); done(); });
+      const turn = ++voiceTurn;
+      voiceEl.onended = voiceEl.onerror = () => voiceDone(turn);
+      voiceEl.src = `data:audio/mpeg;base64,${next}`;
+      startVoice(turn);
     }
+    function unlockVoice(e) {
+      try { if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); } catch {}
+      if (voiceBlocked) { // he's waiting to speak: this tap lets him, and does nothing else
+        if (e.type !== 'keydown') swallowClickUntil = Date.now() + 700;
+        voiceBlocked = false; setOrbState('speaking'); startVoice(voiceTurn);
+        return;
+      }
+      if (voiceUnlocked || playing) return;
+      const turn = ++voiceTurn;
+      voiceEl.onended = voiceEl.onerror = null;
+      voiceEl.src = SILENCE;
+      voiceEl.play().then(() => { voiceUnlocked = true; }).catch(() => { if (turn === voiceTurn) voiceUnlocked = false; });
+    }
+    for (const type of ['touchend', 'click', 'keydown']) document.addEventListener(type, (e) => {
+      if (type === 'click' && Date.now() < swallowClickUntil) { swallowClickUntil = 0; e.stopPropagation(); e.preventDefault(); return; }
+      const waiting = voiceBlocked;
+      unlockVoice(e);
+      if (type === 'click' && waiting) { swallowClickUntil = 0; e.stopPropagation(); e.preventDefault(); }
+    }, true);
     function stopSpeaking() {
       audioQueue.length = 0;
-      if (audioEl) { try { audioEl.pause(); } catch {} audioEl = null; }
-      playing = false;
+      if (playing) { voiceTurn++; try { voiceEl.pause(); } catch {} }
+      playing = false; voiceBlocked = false;
       if (replyAbort) { replyAbort.abort(); replyAbort = null; }
       if (orbState === 'speaking') setOrbState('idle');
     }
