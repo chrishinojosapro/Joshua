@@ -46,7 +46,7 @@ const stopWhisper = () => { if (whisperProcess && !whisperProcess.killed) whispe
 startWhisper();
 
 // His local brain: a small AI run by llama.cpp (Termux package llama-cpp), started only when Chris puts it in charge.
-// It needs about 580 MB, so Whisper steps aside while it runs, and it pauses while the updater builds a new version.
+// It needs about 200 MB plus the 500 MB model file, so Whisper steps aside while it runs, and it pauses while the updater builds a new version.
 const localModel = process.env.JOSHUA_LOCAL_MODEL || path.join(process.env.HOME || "", "models/Qwen3.5-0.8B-Q4_0.gguf");
 const pauseFile = path.join(here, ".local-ai-pause");
 const paused = () => { try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
@@ -73,8 +73,9 @@ const localAI = {
     if (paused()) { if (localAI.child) { console.log("local brain: paused for an update"); localAI.child.kill("SIGTERM"); localAI.child = null; } localAI.up = false; return; }
     if (!localAI.child) {
       try { spawnSync("pkill", ["-x", "llama-server"]); } catch { /* none running */ }
-      // the two fast cores only, one conversation at a time, no thinking out loud
-      const child = spawn("taskset", ["c0", "llama-server", "-m", localModel, "--host", "127.0.0.1", "--port", "8182", "-t", "2", "-tb", "2", "-c", "3072", "-np", "1", "--cache-ram", "0", "--no-webui", "--reasoning-budget", "0"], { stdio: "ignore" });
+      // the two fast cores only, one conversation at a time, no thinking out loud. Without --no-repack it keeps a second
+      // copy of the model that fills the Portal's swap (645 MB instead of 205).
+      const child = spawn("taskset", ["c0", "llama-server", "-m", localModel, "--host", "127.0.0.1", "--port", "8182", "-t", "2", "-tb", "2", "-c", "2048", "-np", "1", "--cache-ram", "0", "--no-repack", "--ctx-checkpoints", "3", "--no-webui", "--reasoning-budget", "0"], { stdio: "ignore" });
       localAI.child = child;
       const gone = (why) => { if (localAI.child === child) { localAI.child = null; localAI.up = false; if (localAI.wanted) console.error(`local brain stopped (${why}); starting it again`); } };
       child.on("error", (e) => gone(e.message)); child.on("exit", (code, sig) => gone(sig || `code ${code}`));

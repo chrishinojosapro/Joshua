@@ -1172,6 +1172,7 @@ async function* streamDeltas(res: Response): AsyncGenerator<string> {
  * Turns a token stream into speakable chunks (whole sentences), hiding <think> blocks
  * and any REMEMBER/FORGET/EMAIL lines a model might write.
  */
+const TOOL_MARKUP = /<tool_call>|<function=/i;
 class SentenceSplitter {
   private full = "";
   private used = 0;
@@ -1221,6 +1222,8 @@ class SentenceSplitter {
     // code is shown on the canvas, not read aloud: a finished block becomes a line break, an unfinished one is hidden
     return this.full
       .replace(/<think>[\s\S]*?(<\/think>|$)/gi, "")
+      // some free models write a lookup as code; that's never read aloud
+      .replace(/<(tool_call|function)\b[\s\S]*?(<\/tool_call>|<\/function>|$)/gi, "").replace(/<\/?(?:tool_call|function)>/gi, "")
       .replace(/```[\s\S]*?```/g, "\n")
       .replace(/```[\s\S]*$/, "");
   }
@@ -2287,7 +2290,7 @@ const LOCAL_EXAMPLES: ChatMsg[] = [
   ["hey", "Hey, there you are. What's going on?"],
   ["i'm so tired", "Ugh, that sounds rough. Did you sleep at all?"],
   ["did you see the new batman movie", "No, I haven't. Was it any good?"],
-  ["i got the job!", "No way, congrats! I knew you'd get it. When do you start?"],
+  ["i got the job!", "No way, congrats! When do you start?"],
 ].flatMap(([q, a]) => [{ role: "user", content: q }, { role: "assistant", content: a }] as ChatMsg[]);
 const DATED = /\b(january|february|march|april|may \d|june|july|august|september|october|november|december|today|tonight|yesterday|tomorrow|this week|last night|party)\b|\b20\d\d\b/i;
 function localSystem(rows: Memory[]): string {
@@ -2296,13 +2299,13 @@ function localSystem(rows: Memory[]): string {
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.importance - a.importance)
     .slice(0, 6)
     .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
-  return `You are Joshua, an AI. Your brain is a small model running on the Portal, a screen in his home, not in the cloud. You are talking out loud with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
+  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
 
 What you know about your friend:
 His name is ${OWNER_NAME}.
 ${about.join("\n")}`;
 }
-function localMessages(userText: string, prepared: Prepared, found: RecordsFound): ChatMsg[] {
+function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
   const clip = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
   const quiet = !localTalk || Date.now() - localTalk.at > LOCAL_QUIET;
   const full = !!localTalk && localTalk.msgs.reduce((n, m) => n + m.content.length, 0) > 4500;
@@ -2313,11 +2316,8 @@ function localMessages(userText: string, prepared: Prepared, found: RecordsFound
     // anything said through the bigger models since then, so he isn't lost
     for (const t of prepared.turns.filter((x) => Date.parse(x.created_at) > localTalk!.at).slice(-4)) localTalk!.msgs.push({ role: t.role, content: clip(t.content, 200) });
   }
-  const notes: string[] = [];
-  if (quiet || full) notes.push(`It is ${localTime(new Date())}.`);
-  const mind = JUST_HELLO.test(userText.trim()) ? [] : (found.mind ?? []).filter((r) => r.source === "memory" && !SHOP_TALK.test(r.content) && !localTalk!.system.includes(aboutHim(r.content).slice(0, 60))).slice(0, 2);
-  if (mind.length) notes.push(`You remember: ${mind.map((m) => clip(aboutHim(m.content), 140)).join(" ")}`);
-  localTalk!.msgs.push({ role: "user", content: `${notes.length ? `(${notes.join(" ")})\n` : ""}${clip(userText, 500)}` });
+  // just his words: with notes in front (the time, a memory) a model this small copies its examples or changes the subject
+  localTalk!.msgs.push({ role: "user", content: clip(userText, 500) });
   return [{ role: "system", content: localTalk!.system }, ...LOCAL_EXAMPLES, ...localTalk!.msgs];
 }
 async function askLocal(messages: ChatMsg[], maxTokens = 60): Promise<Response> {
@@ -5429,7 +5429,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const [prepared, keyword, semantic] = await Promise.all([
     timed("load", ctx),
     timed("search", announce || fast ? Promise.resolve(nothing) : searchRecords(userText)),
-    timed("semantic", announce || JUST_HELLO.test(userText.trim()) ? Promise.resolve(noSemantic()) : semanticInTime(userText, ctx)),
+    timed("semantic", announce || local || JUST_HELLO.test(userText.trim()) ? Promise.resolve(noSemantic()) : semanticInTime(userText, ctx)),
   ]);
   const skip = announce || fast;
   const found = mergeFound(keyword, semantic);
@@ -5465,7 +5465,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const quick = !WRITE_CODE_ASK.test(userText);
   const ask = (extra: WireMsg[] = []): Promise<Response> => {
     if (local && !extra.length) {
-      return askLocal(localMessages(userText, prepared, found)).catch((e) => {
+      return askLocal(localMessages(userText, prepared)).catch((e) => {
         console.error("the local brain didn't answer; using a free OpenRouter model:", e instanceof Error ? e.message : e);
         return openRouter(messages, { penalties: true, stream: true, quick: true, effort: "low", maxTokens: 400 }, 30000);
       });
@@ -5550,7 +5550,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             up = await ask(extra);
             continue;
           }
-          if (!local && !nudged && lookups < 3 && promisedLookup(said)) {
+          if (!local && !nudged && lookups < 3 && (promisedLookup(said) || TOOL_MARKUP.test(said))) {
             nudged = true;
             console.log("he promised a lookup without writing one; giving him the chance to do it");
             extra.push({ role: "assistant", content: said }, { role: "user", content: LOOKUP_NUDGE });
