@@ -4431,7 +4431,7 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
 
 async function handleChat(body: Body, ctx: Promise<Prepared>) {
   const userText = latestUserText(body);
-  const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticSearch(userText, ctx)]);
+  const [prepared, keyword, semantic] = await Promise.all([ctx, searchRecords(userText), semanticInTime(userText, ctx)]);
   const found = mergeFound(keyword, semantic);
   const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
     codeContext(userText, prepared.turns),
@@ -4724,7 +4724,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const [prepared, keyword, semantic] = await Promise.all([
     timed("load", ctx),
     timed("search", announce ? Promise.resolve(nothing) : searchRecords(userText)),
-    timed("semantic", announce ? noSemantic() : semanticSearch(userText, ctx)),
+    timed("semantic", announce ? noSemantic() : semanticInTime(userText, ctx)),
   ]);
   const found = mergeFound(keyword, semantic);
   const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
@@ -5092,6 +5092,15 @@ type Semantic = { sims: Map<string, number>; turns: Recall[]; memories: Recall[]
 const noSemantic = (): Semantic => ({ sims: new Map(), turns: [], memories: [] });
 
 /** Every message: find memories and past moments that mean something similar, even with different words. */
+// A reply never waits long on the search by meaning: if it isn't back in time, he answers with the keyword search alone.
+const SEMANTIC_WAIT_MS = Number(env("JOSHUA_SEMANTIC_WAIT_MS", "1500")) || 1500;
+function semanticInTime(userText: string, ctx: Promise<Prepared>): Promise<Semantic> {
+  const search = semanticSearch(userText, ctx);
+  return Promise.race([search, new Promise<Semantic>((r) => setTimeout(() => r(noSemantic()), SEMANTIC_WAIT_MS))]);
+}
+// warm the search: load the embedding model and the saved vectors once at start-up, not on Chris's first message
+setTimeout(() => { semanticSearch("warming up", Promise.resolve({ turns: [] } as unknown as Prepared)).catch(() => {}); }, 3000);
+
 async function semanticSearch(userText: string, ctx: Promise<Prepared>): Promise<Semantic> {
   try {
     let query = userText;

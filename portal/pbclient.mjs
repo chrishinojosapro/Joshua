@@ -487,9 +487,18 @@ export function createClient(_url, _key, _opts) {
         }
       },
     },
+    // Saved vectors stay in memory; after 10 minutes they're reloaded in the background, so a reply never waits for it.
     async vectors(table) {
       const hit = vecCache[table];
-      if (hit && Date.now() - hit.at < 10 * 60_000) return hit.rows;
+      if (hit) {
+        if (Date.now() - hit.at > 10 * 60_000 && !hit.loading) {
+          hit.loading = client.loadVectors(table).catch((e) => console.error("vector refresh failed", e?.message ?? e)).finally(() => { if (vecCache[table]) vecCache[table].loading = null; });
+        }
+        return hit.rows;
+      }
+      return client.loadVectors(table);
+    },
+    async loadVectors(table) {
       const filter = table === "joshua_brain_turns" ? `forgotten = false` : `(expires_at = "" || expires_at > ${q(toPbDate(new Date()))})`;
       const fields = table === "joshua_brain_turns" ? "id,role,content,created_at,embedding" : "id,kind,content,created_at,updated_at,embedding";
       const rows = [];
@@ -560,7 +569,8 @@ const RPC = {
     for (const { r, s } of mems) out.push({ source: "memory", id: r.id, kind: r.kind, role: null, content: r.content, follow_up: null, created_at: r.updated_at || r.created_at, rank: s });
     const turns = (await c.vectors("joshua_brain_turns")).map((r) => ({ r, s: sim(r) })).filter((x) => x.s >= min_turn)
       .sort((a, b) => b.s - a.s).slice(0, Math.max(1, Math.min(max_turns, 40)));
-    for (const { r, s } of turns) out.push({ source: "turn", id: String(r.id), kind: null, role: r.role, content: r.content, follow_up: await c.followUp(r.id), created_at: r.created_at, rank: s });
+    const follows = await Promise.all(turns.map(({ r }) => c.followUp(r.id).catch(() => null)));
+    turns.forEach(({ r, s }, i) => out.push({ source: "turn", id: String(r.id), kind: null, role: r.role, content: r.content, follow_up: follows[i], created_at: r.created_at, rank: s }));
     return out;
   },
 
