@@ -2274,16 +2274,27 @@ function localTurn(text: string): boolean {
 type LocalTalk = { system: string; msgs: ChatMsg[]; at: number };
 let localTalk: LocalTalk | null = null;
 const LOCAL_QUIET = 15 * 60_000;
+/** Facts are stored as "Chris is…"; a small model then talks about Chris instead of to him, so they become "He is…". */
+const aboutHim = (t: string) => t.replace(new RegExp(`\\b${OWNER_NAME}['’]s\\b`, "g"), "his").replace(new RegExp(`\\b${OWNER_NAME}\\b`, "g"), "he").replace(/(^|[.!?]\s+)(his|he)\b/g, (_m, a, b) => a + b[0].toUpperCase() + b.slice(1));
+// a few made-up exchanges teach a model this small how to talk far better than instructions do
+const LOCAL_EXAMPLES: ChatMsg[] = [
+  ["hey", "Hey, there you are. What's going on?"],
+  ["i'm so tired", "Ugh, that sounds rough. Did you sleep at all?"],
+  ["did you see the new batman movie", "No, I haven't. Was it any good?"],
+  ["i got the job!", "No way, congrats! I knew you'd get it. When do you start?"],
+].flatMap(([q, a]) => [{ role: "user", content: q }, { role: "assistant", content: a }] as ChatMsg[]);
+const DATED = /\b(january|february|march|april|may \d|june|july|august|september|october|november|december|today|tonight|yesterday|tomorrow|this week|last night|party)\b|\b20\d\d\b/i;
 function localSystem(rows: Memory[]): string {
   const about = rows
-    .filter((m) => ["fact", "long_term", "life_context", "core"].includes(m.kind) && !SHOP_TALK.test(m.content) && new RegExp(`^(?:${OWNER_NAME}|his|mom|dad)\\b`, "i").test(m.content.trim()))
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(b.kind === "life_context") - Number(a.kind === "life_context") || b.importance - a.importance)
-    .slice(0, 8)
-    .map((m) => { const t = m.content.replace(/\s+/g, " ").trim(); return t.length > 130 ? `${t.slice(0, 130).replace(/\s+\S*$/, "")}.` : t; });
-  return `You are Joshua, an AI. You are talking out loud with your close friend ${OWNER_NAME}. Reply in one or two short sentences, like a friend: react to what he said, be warm, have an opinion. No emojis and no pet names. Only use the facts below. If you don't know something, say so.
+    .filter((m) => ["fact", "long_term", "life_context", "core"].includes(m.kind) && !SHOP_TALK.test(m.content) && !DATED.test(m.content) && new RegExp(`^(?:${OWNER_NAME}|his|mom|dad)\\b`, "i").test(m.content.trim()))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.importance - a.importance)
+    .slice(0, 6)
+    .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
+  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
 
-Facts about ${OWNER_NAME} (not about you):
-${about.join("\n") || `${OWNER_NAME} built you.`}`;
+What you know about your friend:
+His name is ${OWNER_NAME}.
+${about.join("\n")}`;
 }
 function localMessages(userText: string, prepared: Prepared, found: RecordsFound): ChatMsg[] {
   const clip = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
@@ -2298,16 +2309,16 @@ function localMessages(userText: string, prepared: Prepared, found: RecordsFound
   }
   const notes: string[] = [];
   if (quiet || full) notes.push(`It is ${localTime(new Date())}.`);
-  const mind = JUST_HELLO.test(userText.trim()) ? [] : (found.mind ?? []).filter((r) => r.source === "memory" && !SHOP_TALK.test(r.content) && !localTalk!.system.includes(r.content.slice(0, 60))).slice(0, 2);
-  if (mind.length) notes.push(`You remember: ${mind.map((m) => clip(m.content, 140)).join(" ")}`);
+  const mind = JUST_HELLO.test(userText.trim()) ? [] : (found.mind ?? []).filter((r) => r.source === "memory" && !SHOP_TALK.test(r.content) && !localTalk!.system.includes(aboutHim(r.content).slice(0, 60))).slice(0, 2);
+  if (mind.length) notes.push(`You remember: ${mind.map((m) => clip(aboutHim(m.content), 140)).join(" ")}`);
   localTalk!.msgs.push({ role: "user", content: `${notes.length ? `(${notes.join(" ")})\n` : ""}${clip(userText, 500)}` });
-  return [{ role: "system", content: localTalk!.system }, ...localTalk!.msgs];
+  return [{ role: "system", content: localTalk!.system }, ...LOCAL_EXAMPLES, ...localTalk!.msgs];
 }
-async function askLocal(messages: ChatMsg[], maxTokens = 80): Promise<Response> {
+async function askLocal(messages: ChatMsg[], maxTokens = 60): Promise<Response> {
   const r = await fetch(`${localEngine()!.url}/v1/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, stream: true, max_tokens: maxTokens, temperature: 0.5, top_p: 0.9, repeat_penalty: 1.1, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+    body: JSON.stringify({ messages, stream: true, max_tokens: maxTokens, temperature: 0.4, top_p: 0.9, repeat_penalty: 1.05, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
     signal: AbortSignal.timeout(45_000),
   });
   if (!r.ok) throw new Error(`the local brain said ${r.status}`);
@@ -2320,7 +2331,7 @@ async function warmLocal() {
   localTalk = null;
   const system = localSystem(await getMemoryRows());
   if (system === warmedWith) return;
-  const r = await askLocal([{ role: "system", content: system }, { role: "user", content: "Hi" }], 1);
+  const r = await askLocal([{ role: "system", content: system }, ...LOCAL_EXAMPLES, { role: "user", content: "Hi" }], 1);
   await r.text();
   warmedWith = system;
 }
