@@ -1366,7 +1366,7 @@
     }
     window.toggleCamera = () => (cam.stream ? stopCamera() : startCamera());
     async function startCamera(quiet = false) {
-      if (cam.starting || cam.stream) return;
+      if (cam.starting || cam.stream || window.JoshuaNative) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { if (!quiet) showToast("This device can't share video."); return; }
       cam.starting = true;
       try {
@@ -1902,7 +1902,9 @@
       setInterval(refreshMusic, 20000);
       api('warm', {}, 20000).catch(() => {});
       paintConvo();
-      if (localStorage.getItem('jsd-camera') === 'on') startCamera(true);
+      // No camera in the Portal app: it needs the Portal's memory for Joshua himself
+      if (window.JoshuaNative) { const b = $('camBtn'); if (b) b.remove(); }
+      else if (localStorage.getItem('jsd-camera') === 'on') startCamera(true);
     };
   </script>
 <script>(()=>{

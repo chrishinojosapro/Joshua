@@ -65,7 +65,6 @@ public class MainActivity extends Activity {
                     java.util.ArrayList<String> perms = new java.util.ArrayList<String>();
                     for (String res : r.getResources()) {
                         if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) { want.add(res); perms.add(Manifest.permission.RECORD_AUDIO); }
-                        else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) { want.add(res); perms.add(Manifest.permission.CAMERA); }
                         else { r.deny(); return; }
                     }
                     java.util.ArrayList<String> missing = new java.util.ArrayList<String>();
