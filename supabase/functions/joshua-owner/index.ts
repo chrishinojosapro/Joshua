@@ -2314,7 +2314,11 @@ function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
     localTalk = { system: localSystem(prepared.rows), msgs: carry, at: quiet ? Date.now() : localTalk!.at };
   } else {
     // anything said through the bigger models since then, so he isn't lost
-    for (const t of prepared.turns.filter((x) => Date.parse(x.created_at) > localTalk!.at).slice(-4)) localTalk!.msgs.push({ role: t.role, content: clip(t.content, 200) });
+    // (only questions that got an answer: he'd answer a leftover one in place of what was just said)
+    const since = prepared.turns.filter((x) => Date.parse(x.created_at) > localTalk!.at);
+    for (const [i, t] of since.entries()) {
+      if (t.role === "user" && since[i + 1]?.role === "assistant") localTalk!.msgs.push({ role: "user", content: clip(t.content, 200) }, { role: "assistant", content: clip(since[i + 1].content, 200) });
+    }
   }
   // just his words: with notes in front (the time, a memory) a model this small copies its examples or changes the subject
   localTalk!.msgs.push({ role: "user", content: clip(userText, 500) });
