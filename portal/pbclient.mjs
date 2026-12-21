@@ -523,6 +523,51 @@ export function createClient(_url, _key, _opts) {
   return client;
 }
 
+// Search by how much a row stands out: the average of all rows is taken out first, because gte-small gives everything
+// a similar score (0.74 for unrelated text). Only things he said, in more than a few words, count as past moments.
+function meanOf(rows) {
+  const m = new Float32Array(rows[0]?.vec.length ?? 0);
+  for (const r of rows) for (let i = 0; i < m.length; i++) m[i] += r.vec[i] / r.norm / rows.length;
+  return m;
+}
+const centers = new WeakMap(); // rows array -> its average and each row's length once centered
+function centerOf(rows) {
+  let c = centers.get(rows);
+  if (!c || c.n !== rows.length) {
+    const mean = meanOf(rows);
+    const norms = rows.map((r) => { let n = 0; for (let i = 0; i < mean.length; i++) { const d = r.vec[i] / r.norm - mean[i]; n += d * d; } return Math.sqrt(n) || 1; });
+    c = { n: rows.length, mean, norms };
+    centers.set(rows, c);
+  }
+  return c;
+}
+async function centeredSearch(c, v, { max_memories, max_turns, min_memory, min_turn }) {
+  let vn = 0; for (const x of v) vn += x * x; vn = Math.sqrt(vn) || 1;
+  const top = (rows, min, max, ok = () => true) => {
+    if (rows.length < 20) return []; // too few to know what's ordinary
+    const { mean, norms } = centerOf(rows);
+    const query = v.map((x, i) => x / vn - mean[i]);
+    let qn = 0; for (const x of query) qn += x * x; qn = Math.sqrt(qn) || 1;
+    const out = [];
+    rows.forEach((r, k) => {
+      if (!ok(r)) return;
+      let d = 0; for (let i = 0; i < query.length; i++) d += query[i] * (r.vec[i] / r.norm - mean[i]);
+      const s = d / (qn * norms[k]);
+      if (s >= min) out.push({ r, s });
+    });
+    out.sort((a, b) => b.s - a.s);
+    const seen = new Set(); // he often says the same thing twice
+    return out.filter(({ r }) => { const k = r.content.trim().toLowerCase(); return !seen.has(k) && !!seen.add(k); }).slice(0, max);
+  };
+  const mems = top(await c.vectors("joshua_brain_memory"), min_memory, max_memories);
+  const turns = top(await c.vectors("joshua_brain_turns"), min_turn, max_turns, (r) => r.role === "user" && r.content.trim().split(/\s+/).length >= 6);
+  const follows = await Promise.all(turns.map(({ r }) => c.followUp(r.id).catch(() => null)));
+  return [
+    ...mems.map(({ r, s }) => ({ source: "memory", id: r.id, kind: r.kind, role: null, content: r.content, follow_up: null, created_at: r.updated_at || r.created_at, rank: s })),
+    ...turns.map(({ r, s }, i) => ({ source: "turn", id: String(r.id), kind: null, role: r.role, content: r.content, follow_up: follows[i], created_at: r.created_at, rank: s })),
+  ];
+}
+
 // ---------------------------------------------------------------- database functions
 const RPC = {
   async joshua_recall(c, { q: text, since = null, until = null, max_turns = 12, max_memories = 10 }) {
@@ -559,8 +604,9 @@ const RPC = {
     return out;
   },
 
-  async joshua_semantic(c, { qe, max_memories = 12, max_turns = 12, min_memory = 0.78, min_turn = 0.8 }) {
+  async joshua_semantic(c, { qe, max_memories = 12, max_turns = 12, min_memory = 0.78, min_turn = 0.8, centered = false }) {
     const v = Float32Array.from(typeof qe === "string" ? JSON.parse(qe) : qe);
+    if (centered) return centeredSearch(c, v, { max_memories, max_turns, min_memory, min_turn });
     let qn = 0; for (const x of v) qn += x * x; qn = Math.sqrt(qn) || 1;
     const sim = (r) => { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * r.vec[i]; return d / (qn * r.norm); };
     const out = [];

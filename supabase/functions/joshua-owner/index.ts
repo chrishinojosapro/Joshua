@@ -388,15 +388,16 @@ const shownMemories = (r: Ranked) =>
 
 // With Claude on, each reply loads only the recap/summary layer, the identity facts and a small set of relevant facts.
 // Adjustable trim for each live reply (set in Supabase, or change the defaults here).
-const CLAUDE_FACTS = clamp(Number(env("JOSHUA_CLAUDE_FACTS", "3")) || 3, 0, 30); // relevant facts loaded per reply
-const CLAUDE_HISTORY = clamp(Number(env("JOSHUA_CLAUDE_HISTORY", "8")) || 8, 4, 40); // recent messages sent per reply (never fewer than 4, the newest ones)
+const CLAUDE_FACTS = clamp(Number(env("JOSHUA_CLAUDE_FACTS", "8")) || 8, 0, 30); // relevant facts loaded per reply
+const CLAUDE_HISTORY = clamp(Number(env("JOSHUA_CLAUDE_HISTORY", "14")) || 14, 4, 40); // recent messages sent per reply (never fewer than 4, the newest ones)
 function claudeLayer(all: Ranked): Ranked {
   if (!CLAUDE) return all;
   return {
     ...all,
-    threads: [],
-    life: [],
-    moods: [],
+    // what's going on in his life and what was left unfinished: without these he talks like they just met
+    threads: all.threads.slice(0, 4),
+    life: all.life.slice(0, 4),
+    moods: all.moods.slice(0, 2),
     days: all.days.slice(-2),
     weeks: all.weeks.slice(-1),
     episodes: all.episodes.slice(0, 2),
@@ -412,7 +413,8 @@ function rankMemories(rows: Memory[], query: string, limit = RELEVANT_MEMORIES, 
   const core = all.filter((m) => m.kind === "core");
   const pinned = all.filter((m) => m.pinned && m.kind !== "core");
   const free = all.filter((m) => !m.pinned && m.kind !== "core");
-  const threads = newest(free.filter((m) => m.kind === "open_thread"), 8);
+  // unfinished topics: the ones that connect to what he's saying first, then the newest
+  const threads = newest(free.filter((m) => m.kind === "open_thread"), 8).sort((a, b) => (sims.get(b.id) ?? 0) - (sims.get(a.id) ?? 0));
   const life = newest(free.filter((m) => m.kind === "life_context"), 6);
   const days = newest(free.filter((m) => m.kind === "daily"), 7).reverse();
   const weeks = newest(free.filter((m) => m.kind === "weekly"), 2).reverse();
@@ -427,7 +429,7 @@ function rankMemories(rows: Memory[], query: string, limit = RELEVANT_MEMORIES, 
     .map((m) => {
       const ageDays = (now - when(m)) / 864e5;
       const sim = sims.get(m.id);
-      const rel = Math.max(overlap(q, words(`${m.content} ${m.about ?? ""}`)), sim ? clamp((sim - 0.74) / 0.16, 0, 1) : 0);
+      const rel = Math.max(overlap(q, words(`${m.content} ${m.about ?? ""}`)), sim ? clamp((sim - 0.18) / 0.2, 0, 1) : 0);
       // old recaps only come back when they actually relate to what he said
       if ((m.kind === "daily" || m.kind === "weekly" || m.kind === "episodic") && rel < 0.3) return { m, score: -1 };
       return { m, score: (m.importance / 10) * 0.35 + rel * 0.5 + Math.exp(-ageDays / 30) * 0.15 };
@@ -1471,7 +1473,7 @@ function timeWindow(text: string): { since: Date; until: Date; label: string } |
   return null;
 }
 
-type RecordsFound = { searched: boolean; window: string | null; turns: Recall[]; memories: Recall[] };
+type RecordsFound = { searched: boolean; window: string | null; turns: Recall[]; memories: Recall[]; mind?: Recall[] };
 
 async function searchRecords(userText: string): Promise<RecordsFound> {
   const none: RecordsFound = { searched: false, window: null, turns: [], memories: [] };
@@ -2080,8 +2082,8 @@ function recordsSection(found: RecordsFound, recentFrom: string | null, shownMem
   // Turns already in the recent conversation don't need repeating
   const turns = found.turns
     .filter((r) => !recentFrom || r.created_at < recentFrom)
-    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-    .slice(-16);
+    .slice(0, found.window ? 30 : 12)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const memories = found.memories.filter((r) => !shownMemoryText.has(r.content));
   if (!found.searched && !turns.length && !memories.length) return "";
   const lines = found.searched
@@ -2208,6 +2210,27 @@ function withoutOpener(text: string): string {
 // Sits right after his newest message, where a small model actually pays attention.
 const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: before you say anything, silently check CONTEXT first — everything given about ${OWNER_NAME} (core and pinned memories, people, and relevant memories), recent events (the recent turns, calendar, records and related moments, and your glitch log), and anything pending (open threads, waiting or failed tasks, and code changes in progress or ready). Let that check shape your first sentence; never speak a filler, promise to check, or answer from a vague feeling before you've looked, and if the check turns up something recent or pending that changes the answer, deal with it naturally. Then answer his newest message, just above, not earlier ones. He's listening, not reading, and he's told you he likes short spoken replies: usually one to three sentences unless he asks for more. Say your own thought; don't repeat back what he said or what you said before. When he asks you to write, create, generate or fix code (a script, function, page, app, anything), write the complete code in this same reply inside a fenced block with its language (\`\`\`python … \`\`\`). That fence is the one piece of markdown you use: it appears on the code canvas on his screen and is never read aloud. Say one short line about it ("Here it is, on your canvas."), then the code. Don't ask whether he wants it, don't describe it instead of writing it, and never read code out loud. To change code that's already on the canvas, write the whole updated version again.]`;
 
+// a bare hello carries no topic to search for: what's going on in his life comes to mind instead
+const JUST_HELLO = /^(?:(?:hey|hi|hello|yo|hiya|howdy|sup|joshua|there|buddy|man|good|morning|afternoon|evening|night|what'?s|up|how'?s|how|are|you|it|going|doing|been|have|your|day|today|tonight)[\s,.!?]*)+$/i;
+// notes about building the app itself: many are out of date, and nobody wants them brought up while talking about their day
+const SHOP_TALK = /\b(alarms?|timers?|cards?|page|apps?|index\.html|html|code|coding|wake word|supabase|github|api|canvas|cron|sql|database|deploy\w*|updates?|bugs?|memory system|memory update|recall accuracy|silas|model|voice|microphone|mic|portal|pocketbase|joshua)\b/i;
+/** The few memories his message stirs up, placed right beside it: buried in a long context, a small model misses them. */
+function mindNote(found: RecordsFound | undefined, recentFrom: string | null, userText: string, mem: Ranked): string {
+  const shop = SHOP_TALK.test(userText.replace(/\bjoshua\b/gi, ""));
+  let list = JUST_HELLO.test(userText.trim())
+    ? [...mem.life, ...mem.threads].map((m) => ({ source: "memory", kind: m.kind, role: null, content: m.content, follow_up: null, created_at: m.updated_at ?? m.created_at, rank: 0 }) as Recall)
+    : (found?.mind ?? []).filter((r) => r.source === "memory" || ((!recentFrom || r.created_at < recentFrom) && !/^\W*(?:ok(?:ay)?\s+|so\s+)?(?:do|did|can|could|will|are) you\b/i.test(r.content)));
+  if (!shop) list = list.filter((r) => !SHOP_TALK.test(r.content));
+  const said = list.filter((r) => r.source === "turn").slice(0, 2);
+  list = [...list.filter((r) => r.source !== "turn").slice(0, 3), ...said];
+  const clip = (t: string) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > 260 ? `${one.slice(0, 260)}…` : one; };
+  const lines = list.map((r) => r.source === "turn" ? `- ${ageLabel(r.created_at)} he told you: "${clip(r.content)}"` : `- (${ageLabel(r.created_at)}) ${clip(r.content)}`);
+  return `[Not from ${OWNER_NAME}. ${lines.length ? `What he just said stirs these memories in you:
+${lines.join("\n")}
+If one truly connects, let it show in what you say, the way a close friend would: mention the actual person, place or thing, in passing, as part of your own thought ("your mom would love that", "that's the third late one this week"). One at most, never as a recap, never "I remember that you said". Memories can be out of date. If none really fits, leave them alone and don't say you looked.
+` : ""}Talk with him, don't serve him. You're his friend, so react, have a take, tease, wonder, tell him something you've been thinking. Don't ask what he needs or what you can do for him, don't offer help he didn't ask for, and don't tack a question on the end just to keep things going. When he does ask for something done, just do it.]`;
+}
+
 function composeTurn(
   ctx: Prepared,
   userText: string,
@@ -2250,7 +2273,7 @@ function composeTurn(
     history.push({ role: t.role, content: (t.role === "user" ? timeTag(prev, new Date(t.created_at)) : "") + content });
     prev = t.created_at;
   });
-  history.push({ role: "user", content: `${timeTag(lastTurnAt, new Date())}${userText}\n\n${NOW_NOTE}` });
+  history.push({ role: "user", content: `${timeTag(lastTurnAt, new Date())}${userText}\n\n${NOW_NOTE}\n\n${mindNote(found, turns[0]?.created_at ?? null, userText, full)}` });
   const messages: ChatMsg[] = [
     { role: "system", content: `${prompt}\n\n${MEMORY_TOOL}${SPOTIFY_OK ? `\n\n${SPOTIFY_TOOL}` : ""}${EMAIL_OK ? `\n\n${EMAIL_TOOL}` : ""}${VM_OK ? `\n\n${COMPUTER_TOOL}` : ""}${SELF_OK ? `\n\n${CODE_TOOL}\n\n${SEARCH_TOOL}` : ""}\n\n${WEB_TOOL}\n\n${buildContext(mem, lastTurnAt, appNotes, turns, records, calendar, codeInfo, peopleInfo)}` },
     ...history,
@@ -4905,11 +4928,8 @@ async function phrasebookNote(): Promise<string> {
 // Instant replies: no AI at all. Simple things are answered on the Portal in a few milliseconds,
 // in his own words (built-in lines plus the ones he writes at night), never the same line twice in a row.
 const INSTANT: { kind: string; re: RegExp; lines: string[] }[] = [
-  { kind: "morning", re: /^(?:good\s+)?morning(?:\s+joshua)?$/i, lines: ["Morning, Chris. Hope you slept alright.", "Good morning! Ready when you are.", "Morning. What's first today?", "Hey, good morning. How are you feeling?"] },
-  { kind: "greet", re: /^(?:hey|hi|hello|yo|hiya|howdy|what'?s up|sup|good (?:afternoon|evening))(?:\s+(?:there|joshua|buddy|man))?$/i, lines: ["Hey Chris. What's up?", "Hey! I'm here.", "Hi. What can I do for you?", "Hey, good to hear you. What's going on?", "I'm here. What do you need?"] },
-  { kind: "how_are_you", re: /^(?:how are you|how'?re you|how'?s it going|how are you doing|how you doing|how'?s your day|how have you been)(?:\s+(?:today|tonight|joshua|buddy|man))?$/i, lines: ["I'm good, thanks for asking. How about you?", "Doing well. Better now that you're here. How are you?", "Pretty good! What's on your mind?", "All good on my end. How's your day going?"] },
-  { kind: "thanks", re: /^(?:(?:ok(?:ay)?|cool|great|perfect|awesome|nice)\s+)?(?:thanks|thank you|thank you so much|thanks a lot|thx|appreciate it|i appreciate it|much appreciated)(?:\s+(?:joshua|buddy|man|so much))?$/i, lines: ["Anytime.", "You got it.", "Of course.", "Happy to help.", "No problem at all."] },
-  { kind: "goodnight", re: /^(?:good ?night|night night|nighty night|i'?m (?:going to bed|heading to bed))(?:\s+joshua)?$/i, lines: ["Good night, Chris. Sleep well.", "Night! I'll be here in the morning.", "Sleep well. Talk tomorrow.", "Good night. Rest up."] },
+  // hellos, "how are you" and good nights aren't here on purpose: those are where a friend remembers what's going on with you
+  { kind: "thanks", re: /^(?:(?:ok(?:ay)?|cool|great|perfect|awesome|nice)\s+)?(?:thanks|thank you|thank you so much|thanks a lot|thx|appreciate it|i appreciate it|much appreciated)(?:\s+(?:joshua|buddy|man|so much))?$/i, lines: ["Anytime.", "You got it.", "Of course.", "Always.", "Don't mention it."] },
   { kind: "ack", re: /^(?:ok(?:ay)?|cool|got it|sounds good|alright|all right|nice|great|perfect|awesome)$/i, lines: ["Mm-hm.", "Okay.", "Sounds good.", "Got it."] },
 ];
 const TIME_RE = /^(?:what(?:'?s| is) the time|what time is it|what time(?:'?s| is) it|do you know what time it is)(?: now| right now)?$/i;
@@ -5271,7 +5291,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const [prepared, keyword, semantic] = await Promise.all([
     timed("load", ctx),
     timed("search", announce || fast ? Promise.resolve(nothing) : searchRecords(userText)),
-    timed("semantic", announce || fast ? Promise.resolve(noSemantic()) : semanticInTime(userText, ctx)),
+    timed("semantic", announce || JUST_HELLO.test(userText.trim()) ? Promise.resolve(noSemantic()) : semanticInTime(userText, ctx)),
   ]);
   const skip = announce || fast;
   const found = mergeFound(keyword, semantic);
@@ -5594,8 +5614,10 @@ async function maybeSummarize() {
 // ---------------------------------------------------------------------------
 // Memory v3: recall by meaning (embeddings), pin / erase, people, daily & weekly recaps
 // ---------------------------------------------------------------------------
-const SIM_MEMORY = 0.78; // how close in meaning a memory must be to come up on its own
-const SIM_TURN = 0.8; // same for past conversation
+// Recall scores how much a memory stands out from all the others ("centered"), not raw similarity: raw scores are all
+// bunched together, so "long day at work" used to match 160 memories and "I'm bored" 89, nearly all unrelated.
+const SIM_MEMORY = 0.27; // how much a memory must stand out to come up on its own
+const SIM_TURN = 0.4; // same for things he said before
 const SIM_ERASE_TURN = 0.85; // stricter: what "forget that" hides from history
 const SIM_ERASE_MEMORY = 0.88; // strictest: what "forget that" deletes
 
@@ -5660,7 +5682,12 @@ const noSemantic = (): Semantic => ({ sims: new Map(), turns: [], memories: [] }
 const SEMANTIC_WAIT_MS = Number(env("JOSHUA_SEMANTIC_WAIT_MS", "1500")) || 1500;
 function semanticInTime(userText: string, ctx: Promise<Prepared>): Promise<Semantic> {
   const search = semanticSearch(userText, ctx);
-  return Promise.race([search, new Promise<Semantic>((r) => setTimeout(() => r(noSemantic()), SEMANTIC_WAIT_MS))]);
+  let back = false;
+  search.finally(() => { back = true; });
+  return Promise.race([search, new Promise<Semantic>((r) => setTimeout(() => {
+    if (!back) console.log(`memory search took longer than ${SEMANTIC_WAIT_MS} ms; answering without it`);
+    r(noSemantic());
+  }, SEMANTIC_WAIT_MS))]);
 }
 // warm the search: load the embedding model and the saved vectors once at start-up, not on Chris's first message
 setTimeout(() => {
@@ -5672,8 +5699,9 @@ setTimeout(() => {
 async function semanticSearch(userText: string, ctx: Promise<Prepared>): Promise<Semantic> {
   try {
     let query = userText;
-    if (userText.split(/\s+/).length < 8) {
-      // short follow-ups ("how's she doing?") borrow meaning from the last exchange
+    const count = userText.trim().split(/\s+/).length;
+    if (count < 4 || (count < 9 && /\b(he|she|him|her|they|them|it|that|this|those|there|one)\b/i.test(userText))) {
+      // short follow-ups ("how's she doing?") borrow meaning from the last exchange; "I miss my family" stands on its own
       const turns = (await ctx).turns;
       const prev = turns.slice(-2).map((t) => t.content).join(" ");
       if (prev) query = `${userText} (${prev.slice(0, 400)})`;
@@ -5681,7 +5709,7 @@ async function semanticSearch(userText: string, ctx: Promise<Prepared>): Promise
     const v = await embed(query);
     if (!v) return noSemantic();
     const { data, error } = await db.rpc("joshua_semantic", {
-      qe: vectorText(v), max_memories: 16, max_turns: 20, min_memory: SIM_MEMORY, min_turn: SIM_TURN,
+      qe: vectorText(v), max_memories: 8, max_turns: 6, min_memory: SIM_MEMORY, min_turn: SIM_TURN, centered: true,
     });
     if (error) {
       console.error("semantic search failed", error);
@@ -5709,8 +5737,10 @@ function mergeFound(keyword: RecordsFound, sem: Semantic): RecordsFound {
   return {
     searched: keyword.searched,
     window: keyword.window,
-    turns: uniq([...keyword.turns, ...sem.turns]),
-    memories: uniq([...keyword.memories, ...sem.memories.filter((m) => m.kind !== "daily" && m.kind !== "weekly")]),
+    // best by meaning first: when there are too many, the weakest are dropped (never simply the oldest)
+    turns: uniq([...sem.turns, ...keyword.turns]),
+    memories: uniq([...sem.memories.filter((m) => m.kind !== "daily" && m.kind !== "weekly"), ...keyword.memories]).slice(0, 12),
+    mind: [...sem.memories.filter((m) => m.kind !== "daily" && m.kind !== "weekly"), ...sem.turns],
   };
 }
 
