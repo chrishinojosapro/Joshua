@@ -1409,7 +1409,7 @@
       rawQuery = plainCommand(rawQuery);
       const q = rawQuery.toLowerCase();
       // "stop listening", "go to sleep", "goodbye"...: end the conversation; he waits for his name again
-      if (STOP_RE.test(q.replace(/^(?:(?:ok(?:ay)?|alright|all right|thanks|thank you|cool|great|perfect|got it)[\s,.!]+)+/, '').trim())) {
+      if (isStop(q)) {
         endConvo(); stopListening(); stopSpeaking();
         setOrbState('idle', wakeOn ? 'Okay. Say “Joshua” when you need me.' : 'Okay. Tap the orb when you need me.');
         return;
@@ -2144,6 +2144,15 @@
     let standbyTimer = null;
     const WAKE_RE = /\b(?:hey|hi|ok|okay)?[\s,]*(?:joshua|josh\s?ua|joshwa|jashua|josua|joshuah|joshua's)\b[\s,.!?:;-]*/i;
     const STOP_RE = /^(?:please\s+)?(?:stop listening|stop|go to sleep|sleep|goodbye|good ?bye|bye|good night|never ?mind|that'?s all|that is all|that'?s it|thanks,? that'?s all|we'?re done|i'?m done)(?:,?\s*(?:joshua|thanks|thank you))?$/i;
+    // "Stop listening.", "Okay, stop listening", "go to sleep Joshua"... Whisper adds punctuation and sometimes
+    // hears "stop listening" as "start listening" (which never makes sense mid-conversation anyway).
+    function isStop(text) {
+      const t = String(text).toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim()
+        .replace(/^(?:(?:ok(?:ay)?|alright|all right|thanks|thank you|cool|great|perfect|got it|hey|joshua)\s+)+/, '').trim();
+      if (STOP_RE.test(t)) return true;
+      const short = t.split(' ').length <= 6;
+      return short && /\b(?:stop|start|stopped|top|stops) listening\b|\bgo to sleep\b|\bthat'?s all\b|\bwe'?re done\b/.test(t);
+    }
     function wakeLabel() { if (orbState === 'idle' && !convoActive) $('orbPromptLabel').textContent = 'Say “Joshua” to talk, or tap the orb.'; }
     function scheduleStandby() {
       clearTimeout(standbyTimer);

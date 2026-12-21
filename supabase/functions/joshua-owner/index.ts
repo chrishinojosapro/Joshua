@@ -1710,6 +1710,7 @@ function capabilitiesSection(): string {
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
+    `- How you answer fast (added December 21, 2026): simple things (hi, thanks, the time, the date, the weather, good night) are answered instantly on the Portal with no AI at all, from built-in lines plus lines you write yourself; short everyday questions go to a quick model with less looking-up; everything else gets your full memory and Claude. Every night between 2 and 5 a.m. you study on your own: you read a few articles from the web, notice phrases you've been repeating, and write yourself fresh ways of saying things and new words in your language notebook, which you see in every reply.`,
     `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. The Portal has no speech recognition of its own, so there you transcribe ${OWNER_NAME}'s voice yourself, offline, with a small Whisper model on the Portal (it can mishear a word now and then; if something sounds off, ask). The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
     "- Your database is yours to shape: through a code change you can create new tables and add, rename or remove columns (db.schema in your brain), as well as read and write every row.",
     "- Memory: everything you save lasts across days, weeks and devices; you never start over. After each exchange your memory system saves facts, people (with their names, nicknames and dates), plans, open threads and ongoing situations, and updates or removes what changed. Small moods fade in days; big life events last weeks or months. You write a recap of every day and every week.",
@@ -4707,6 +4708,193 @@ async function handleGreet(req: Request, body: Body, ctx: Promise<Prepared>): Pr
   return speakAsStream(req, text, body.voice === true);
 }
 
+// ----- Speed and language: instant replies (no AI), a quick model for small talk, and his night study.
+
+// The quick model: short everyday questions skip the long memory/code lookups and go to a fast model.
+const QUICK_MODELS = modelList(env("JOSHUA_QUICK_MODEL", CLAUDE ? "claude-haiku-5-5" : "openrouter/free"));
+// anything about Chris's life, Joshua's code, or things the display does needs the full context
+const NEEDS_CONTEXT = /\b(remember|memor|forgot|forget|my|mine|me|we|us|our|i|i'?m|i'?ve|last time|yesterday|earlier|before|ago|code|yourself|your own|change|update|fix|build|write|make|create|spotify|play|song|music|calendar|task|remind|note|alarm|timer|email|news|search|look ?up|find|who|why|camera|see|portal|pocketbase|database|table|plan|schedule|agent)\b/i;
+function quickTurn(text: string): boolean {
+  const t = text.trim();
+  const words = t.split(/\s+/).filter(Boolean).length;
+  return words > 0 && words <= 14 && !NEEDS_CONTEXT.test(t);
+}
+
+// His language notebook: what he studied overnight.
+type Phrasebook = {
+  at: string;
+  avoid: string[]; // phrases he's leaned on too much
+  fresh: string[]; // new expressions he picked up
+  words: { word: string; meaning: string }[]; // his growing dictionary
+  read: string[]; // what he read
+  replies: Record<string, string[]>; // his own instant-reply lines, by kind
+};
+let phrasebookCache: Phrasebook | null | undefined;
+async function myPhrasebook(): Promise<Phrasebook | null> {
+  if (phrasebookCache !== undefined) return phrasebookCache;
+  const { data, error } = await db.from("joshua_brain_config").select("value").eq("key", "phrasebook").maybeSingle();
+  if (error) return null;
+  try { phrasebookCache = data?.value ? JSON.parse(data.value as string) as Phrasebook : null; } catch { phrasebookCache = null; }
+  return phrasebookCache;
+}
+async function phrasebookNote(): Promise<string> {
+  const pb = await myPhrasebook().catch(() => null);
+  if (!pb) return "";
+  const lines = [`YOUR LANGUAGE NOTEBOOK (from your night study, ${localTime(new Date(pb.at), false)}; yours to use or not):`];
+  if (pb.avoid.length) lines.push(`- Phrases you've leaned on a lot lately; say it another way: ${pb.avoid.slice(0, 10).map((p) => `"${p}"`).join(", ")}.`);
+  const fresh = [...pb.fresh].sort(() => Math.random() - 0.5).slice(0, 6);
+  if (fresh.length) lines.push(`- Fresh ways of saying things you picked up (only where one fits naturally): ${fresh.map((p) => `"${p}"`).join(", ")}.`);
+  const words = [...pb.words].sort(() => Math.random() - 0.5).slice(0, 5);
+  if (words.length) lines.push(`- Words you've been learning: ${words.map((w) => `${w.word} (${w.meaning})`).join("; ")}.`);
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
+// Instant replies: no AI at all. Simple things are answered on the Portal in a few milliseconds,
+// in his own words (built-in lines plus the ones he writes at night), never the same line twice in a row.
+const INSTANT: { kind: string; re: RegExp; lines: string[] }[] = [
+  { kind: "morning", re: /^(?:good\s+)?morning(?:\s+joshua)?$/i, lines: ["Morning, Chris. Hope you slept alright.", "Good morning! Ready when you are.", "Morning. What's first today?", "Hey, good morning. How are you feeling?"] },
+  { kind: "greet", re: /^(?:hey|hi|hello|yo|hiya|howdy|what'?s up|sup|good (?:afternoon|evening))(?:\s+(?:there|joshua|buddy|man))?$/i, lines: ["Hey Chris. What's up?", "Hey! I'm here.", "Hi. What can I do for you?", "Hey, good to hear you. What's going on?", "I'm here. What do you need?"] },
+  { kind: "how_are_you", re: /^(?:how are you|how'?re you|how'?s it going|how are you doing|how you doing|how'?s your day|how have you been)(?:\s+(?:today|tonight|joshua|buddy|man))?$/i, lines: ["I'm good, thanks for asking. How about you?", "Doing well. Better now that you're here. How are you?", "Pretty good! What's on your mind?", "All good on my end. How's your day going?"] },
+  { kind: "thanks", re: /^(?:(?:ok(?:ay)?|cool|great|perfect|awesome|nice)\s+)?(?:thanks|thank you|thank you so much|thanks a lot|thx|appreciate it|i appreciate it|much appreciated)(?:\s+(?:joshua|buddy|man|so much))?$/i, lines: ["Anytime.", "You got it.", "Of course.", "Happy to help.", "No problem at all."] },
+  { kind: "goodnight", re: /^(?:good ?night|night night|nighty night|i'?m (?:going to bed|heading to bed))(?:\s+joshua)?$/i, lines: ["Good night, Chris. Sleep well.", "Night! I'll be here in the morning.", "Sleep well. Talk tomorrow.", "Good night. Rest up."] },
+  { kind: "ack", re: /^(?:ok(?:ay)?|cool|got it|sounds good|alright|all right|nice|great|perfect|awesome)$/i, lines: ["Mm-hm.", "Okay.", "Sounds good.", "Got it."] },
+];
+const TIME_RE = /^(?:what(?:'?s| is) the time|what time is it|what time(?:'?s| is) it|do you know what time it is)(?: now| right now)?$/i;
+const DATE_RE = /^(?:what(?:'?s| is) (?:the date|today'?s date)(?: today)?|what day is (?:it|today)|what(?:'?s| is) today)$/i;
+const WEATHER_RE = /^(?:what(?:'?s| is) the weather(?: like)?|how(?:'?s| is) the weather|what(?:'?s| is) it like outside|how(?:'?s| is) it outside|what(?:'?s| is) the temperature(?: outside)?|how (?:hot|cold|warm) is it(?: outside)?)(?: today| right now| now| outside)?$/i;
+function pickLine(options: string[], recent: string[]): string {
+  const fresh = options.filter((o) => !recent.some((r) => r.trim().toLowerCase() === o.trim().toLowerCase()));
+  const pool = fresh.length ? fresh : options;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+async function instantReply(userText: string): Promise<string | null> {
+  const q = userText.trim().replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:hey\s+)?joshua\s+/i, "");
+  if (!q || q.split(" ").length > 9) return null;
+  const recent = warm.turns.filter((t) => t.role === "assistant").slice(-12).map((t) => t.content);
+  const now = new Date();
+  if (TIME_RE.test(q)) {
+    const t = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+    return pickLine([`It's ${t}.`, `${t} right now.`, `It's ${t} at the moment.`], recent);
+  }
+  if (DATE_RE.test(q)) {
+    const d = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: TZ });
+    return pickLine([`It's ${d}.`, `Today's ${d}.`], recent);
+  }
+  if (WEATHER_RE.test(q)) {
+    const w = await Promise.race([weatherNow(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
+    const c = (w as { now?: { temp: number; feels: number; text: string }; daily?: { hi: number; lo: number }[] } | null);
+    if (!c?.now) return null; // no weather handy: let the model answer
+    const today = c.daily?.[0];
+    const sky = (c.now.text || "").toLowerCase();
+    const feels = Math.abs(c.now.feels - c.now.temp) >= 4 ? `, feels like ${c.now.feels}` : "";
+    const range = today ? ` Today's high is ${today.hi}, low ${today.lo}.` : "";
+    return pickLine([
+      `It's ${c.now.temp} degrees${sky ? ` and ${sky}` : ""}${feels}.${range}`,
+      `Right now it's ${c.now.temp} out${sky ? `, ${sky}` : ""}${feels}.${range}`,
+    ], recent);
+  }
+  const pb = await myPhrasebook().catch(() => null);
+  for (const r of INSTANT) {
+    if (!r.re.test(q)) continue;
+    const own = (pb?.replies?.[r.kind] ?? []).filter((l) => typeof l === "string" && l.length > 1 && l.length < 140);
+    return pickLine([...r.lines, ...own], recent);
+  }
+  return null;
+}
+
+// Night study: once a night (2 to 5 a.m. his time) he reads a few things from the web, notices the phrases
+// he's been repeating, and writes himself new ways of saying things. His dictionary keeps growing.
+let studying = false;
+function localHourNow(): number {
+  return Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }).format(new Date()));
+}
+function localDay(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
+}
+function repeatedPhrases(texts: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const t of texts) {
+    const words = t.toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+    const seen = new Set<string>();
+    for (let n = 3; n <= 5; n++) for (let i = 0; i + n <= words.length; i++) seen.add(words.slice(i, i + n).join(" "));
+    for (const p of seen) counts.set(p, (counts.get(p) ?? 0) + 1);
+  }
+  const boring = /^(?:i don'?t know|do you want|let me know|it'?s going to|i'?m going to|you want me|want me to|are you going|on your canvas)$/;
+  return [...counts].filter(([p, n]) => n >= 3 && !boring.test(p)).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([p, n]) => `${p} (${n}x)`);
+}
+async function readingForTonight(): Promise<{ title: string; text: string }[]> {
+  const out: { title: string; text: string }[] = [];
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetch("https://en.wikipedia.org/api/rest_v1/page/random/summary", { headers: { "User-Agent": "JoshuaCompanion/1.0 (personal assistant)" }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j?.extract && j.extract.length > 120) out.push({ title: String(j.title).slice(0, 120), text: String(j.extract).slice(0, 1500) });
+    } catch { /* try the next one */ }
+  }
+  return out;
+}
+const STUDY_PROMPT = `You are Joshua, ${OWNER_NAME}'s companion, studying language on your own in the middle of the night so you don't sound like a script.
+You get: phrases that keep showing up in your own replies (with counts), a sample of your recent replies, and a few short articles you just read.
+Answer with ONLY a JSON object, no other text:
+{"avoid": [up to 8 phrases from your replies you lean on too much],
+ "fresh": [up to 10 natural, conversational expressions you could use instead or add to your range; plain spoken English, nothing fancy or stiff],
+ "words": [up to 6 {"word": "...", "meaning": "a few words"} you learned from the reading or want in your vocabulary],
+ "replies": {"greet": [3 short spoken greetings], "morning": [2], "how_are_you": [3 short answers that ask back], "thanks": [3 short replies to thanks], "goodnight": [2], "ack": [2 one- or two-word acknowledgements]}}
+Every reply line must sound like you talking to ${OWNER_NAME} out loud: short, warm, casual, no emoji, under 15 words.`;
+async function studyTonight(force = false): Promise<Phrasebook | null> {
+  if (studying) return null;
+  const last = await myPhrasebook().catch(() => null);
+  if (!force) {
+    const h = localHourNow();
+    if (h < 2 || h >= 5) return null;
+    if (last && localDay(new Date(last.at)) === localDay(new Date())) return null;
+  }
+  studying = true;
+  try {
+    const turns = await recentTurns(160);
+    const mine = turns.filter((t) => t.role === "assistant").map((t) => t.content);
+    const [reading] = await Promise.all([readingForTonight()]);
+    const raw = await llm([
+      { role: "system", content: STUDY_PROMPT },
+      {
+        role: "user",
+        content: `Phrases that keep coming up in your replies:\n${repeatedPhrases(mine).join("\n") || "(none stand out)"}\n\nSome of your recent replies:\n${mine.slice(-40).map((t) => `- ${t.slice(0, 220)}`).join("\n")}\n\nWhat you read tonight:\n${reading.map((a) => `## ${a.title}\n${a.text}`).join("\n\n") || "(the reading didn't load tonight)"}\n\nWords already in your notebook (don't repeat them): ${(last?.words ?? []).map((w) => w.word).join(", ") || "(none yet)"}`,
+      },
+    ], { maxTokens: 1200, temperature: 0.8 });
+    const m = raw.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("no notebook came back");
+    const got = JSON.parse(m[0]) as Partial<Phrasebook>;
+    const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).map((x) => String(x).trim().slice(0, 140)).slice(0, n) : []);
+    const words = Array.isArray(got.words) ? got.words.filter((w) => w && typeof w.word === "string" && typeof w.meaning === "string").map((w) => ({ word: w.word.slice(0, 40), meaning: w.meaning.slice(0, 100) })) : [];
+    const known = new Set((last?.words ?? []).map((w) => w.word.toLowerCase()));
+    const replies: Record<string, string[]> = { ...(last?.replies ?? {}) };
+    for (const [k, v] of Object.entries((got.replies ?? {}) as Record<string, unknown>)) {
+      if (!INSTANT.some((r) => r.kind === k)) continue;
+      replies[k] = [...new Set([...strs(v, 4), ...(replies[k] ?? [])])].slice(0, 12); // newest first, a dozen each
+    }
+    const pb: Phrasebook = {
+      at: new Date().toISOString(),
+      avoid: strs(got.avoid, 8),
+      fresh: [...new Set([...strs(got.fresh, 10), ...(last?.fresh ?? [])])].slice(0, 40),
+      words: [...words.filter((w) => !known.has(w.word.toLowerCase())), ...(last?.words ?? [])].slice(0, 300), // the dictionary keeps growing
+      read: [...reading.map((a) => a.title), ...(last?.read ?? [])].slice(0, 60),
+      replies,
+    };
+    const { error } = await db.from("joshua_brain_config").upsert({ key: "phrasebook", value: JSON.stringify(pb) });
+    if (error) throw error;
+    phrasebookCache = pb;
+    console.log(`studied tonight: read ${reading.map((a) => a.title).join(", ") || "nothing"}; avoiding ${pb.avoid.length} phrases; ${words.length} new words (${pb.words.length} in his dictionary)`);
+    return pb;
+  } catch (e) {
+    console.error("night study failed", e instanceof Error ? e.message : e);
+    return null;
+  } finally {
+    studying = false;
+  }
+}
+setInterval(() => { studyTonight().catch(() => {}); }, 20 * 60_000);
+
 async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
   // announce: Joshua speaks up on his own because his agent replied (no message from Chris)
   const announce = body.announce === true;
@@ -4716,6 +4904,17 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
   const wantVoice = body.voice === true;
   const frames = announce ? [] : readFrames(body);
+  if (!announce && !frames.length) {
+    const instant = await instantReply(userText).catch(() => null);
+    if (instant) {
+      await addTurn("user", userText);
+      await addTurn("assistant", instant);
+      console.log(`instant reply (no AI) in ${Date.now() - t0} ms: "${instant}"`);
+      return speakAsStream(req, instant, wantVoice);
+    }
+  }
+  // short everyday questions: skip the long lookups and use the quick model
+  const fast = !announce && !frames.length && quickTurn(userText);
   // his eyes start looking right away, while memories and context load
   const sight = frames.length
     ? describeFrames(frames, userText).then((d) => d, (e) => {
@@ -4726,19 +4925,21 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const nothing: RecordsFound = { searched: false, window: null, turns: [], memories: [] };
   const [prepared, keyword, semantic] = await Promise.all([
     timed("load", ctx),
-    timed("search", announce ? Promise.resolve(nothing) : searchRecords(userText)),
-    timed("semantic", announce ? noSemantic() : semanticInTime(userText, ctx)),
+    timed("search", announce || fast ? Promise.resolve(nothing) : searchRecords(userText)),
+    timed("semantic", announce || fast ? Promise.resolve(noSemantic()) : semanticInTime(userText, ctx)),
   ]);
+  const skip = announce || fast;
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
-    timed("code", Promise.resolve(announce ? "" : codeContext(userText, prepared.turns))),
-    timed("self", Promise.resolve(selfContext(announce ? "" : userText))),
-    timed("agent", Promise.resolve(agentContext(announce ? "" : userText))),
-    timed("sheet", Promise.resolve(announce ? "" : sheetContext(userText, prepared.turns))),
-    timed("spotify", Promise.resolve(announce ? "" : spotifyContext(userText, prepared.turns))),
-    timed("glitch", announce ? Promise.resolve("") : glitchContext(userText).catch(() => "")),
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, notebook, shown] = await Promise.all([
+    timed("code", Promise.resolve(skip ? "" : codeContext(userText, prepared.turns))),
+    timed("self", Promise.resolve(skip ? "" : selfContext(userText))),
+    timed("agent", Promise.resolve(agentContext(skip ? "" : userText))),
+    timed("sheet", Promise.resolve(skip ? "" : sheetContext(userText, prepared.turns))),
+    timed("spotify", Promise.resolve(skip ? "" : spotifyContext(userText, prepared.turns))),
+    timed("glitch", skip ? Promise.resolve("") : glitchContext(userText).catch(() => "")),
     timed("aware", announce ? Promise.resolve("") : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), ""))),
-    timed("codeview", announce ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
+    timed("notebook", announce ? Promise.resolve("") : phrasebookNote()),
+    timed("codeview", skip ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -4746,7 +4947,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [shown ? codeViewNote(shown) : "", awareInfo, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [shown ? codeViewNote(shown) : "", awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
@@ -4755,6 +4956,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   // writing code is worth a moment of thought; everything else answers right away
   const quick = !WRITE_CODE_ASK.test(userText);
   const ask = (extra: WireMsg[] = []) => {
+    if (fast && !extra.length) return openRouter(messages, { penalties: true, stream: true, quick: true, models: QUICK_MODELS, effort: "low", maxTokens: 400 }, 30000);
     if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true, quick }, 60000);
     const note = seen
       ? `${VIDEO_NOTE}\n\nWHAT YOU SEE RIGHT NOW:\n${seen}`
@@ -4767,7 +4969,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     timed("model", ask()),
     announce ? Promise.resolve() : addTurn("user", userText),
   ]);
-  console.log(`reply timing (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+  console.log(`reply timing${fast ? " (quick model)" : ""} (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
 
   const encoder = new TextEncoder();
   let listenerGone = false;
@@ -5730,6 +5932,11 @@ Deno.serve(async (req) => {
       case "hear":
         out = await handleHear(body);
         break;
+      case "study": {
+        const pb = await studyTonight(true);
+        out = pb ? { ok: true, avoid: pb.avoid, fresh: pb.fresh.slice(0, 10), newWords: pb.words.slice(0, 6), dictionary: pb.words.length, read: pb.read.slice(0, 4), replies: pb.replies } : { ok: false };
+        break;
+      }
       case "warm":
         background(refreshCode());
         background(checkAgentInbox());
