@@ -2261,10 +2261,28 @@ async function switchBrain(userText: string): Promise<string | null> {
   return null;
 }
 /** In local mode nothing goes to Claude: these are the models that stand in for it. */
+// tried one after another by OpenRouter; its random free router comes last, since it sometimes picks a broken model
+const LOCAL_BIG = ["nvidia/nemotron-3.5-super-vl:free", "google/gemma-4-31b-it:free", "openrouter/free"];
 const freeModels = (asked?: string[]) => {
-  const ok = (asked ?? []).filter((m) => m.endsWith(":free") || m === "openrouter/free");
-  return ok.length ? ok : FREE_BG.length ? FREE_BG : ["openrouter/free"];
+  const ok = (asked ?? []).filter((m) => m.endsWith(":free"));
+  return ok.length ? ok : LOCAL_BIG;
 };
+/** A harder question in local mode: one more try if the free models fail, then he says so instead of going silent. */
+async function askFree(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
+  if (mainAI !== "local") return openRouter(messages, opts, timeoutMs);
+  try {
+    return await openRouter(messages, opts, Math.min(timeoutMs, 20000));
+  } catch (first) {
+    if (!(first instanceof HttpError && first.code === "text_daily_limit")) {
+      await new Promise((ok) => setTimeout(ok, 800));
+      try { return await openRouter(messages, { ...opts, models: ["nvidia/nemotron-3-ultra-550b-a55b:free"] }, Math.min(timeoutMs, 20000)); } catch { /* say so below */ }
+    }
+    const line = first instanceof HttpError && first.code === "text_daily_limit"
+      ? "I've used up today's free lookups, so I can't get that one until they reset."
+      : "I couldn't get through for that one. Try me again in a minute.";
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: line } }] })}\n\ndata: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  }
+}
 
 // Things a model this small can't do well: they go to OpenRouter, with his full memory and tools.
 const BIG_JOB = /\b(e-?mails?|silas|search|look (?:it |that |this )?up|google|online|news|weather|forecast|temperature|scores?|prices?|stocks?|latest|code|coding|bugs?|glitch\w*|github|publish|deploy\w*|calendar|schedule\w*|appointments?|alarms?|timers?|remind\w*|tasks?|to-?do|lists?|spotify|sheets?|explain|write|compare|translate|calculate|percent|how (?:do|does|did|much|many|far|long|old)|who (?:is|was|are|won)|what (?:is|are|does|year)|why (?:is|are|do|does)|when (?:is|was|did)|remember|recall|told you|we talk(?:ed)? about|did (?:i|we) say|last (?:week|month|year|time)|yesterday|forget|play|song|music|camera|see me|open|show me|change your|fix|update yourself|portal|pocketbase|database|reflect|dream\w*|been thinking about|been up to)\b/i;
@@ -5464,16 +5482,16 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     if (local && !extra.length) {
       return askLocal(localMessages(userText, prepared)).catch((e) => {
         console.error("the local brain didn't answer; using a free OpenRouter model:", e instanceof Error ? e.message : e);
-        return openRouter(messages, { penalties: true, stream: true, quick: true, effort: "low", maxTokens: 400 }, 30000);
+        return askFree(messages, { penalties: true, stream: true, quick: true, effort: "low", maxTokens: 400 }, 30000);
       });
     }
-    if (fast && !extra.length) return openRouter(messages, { penalties: true, stream: true, quick: true, models: QUICK_MODELS, effort: "low", maxTokens: 400 }, 30000);
-    if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true, quick }, 60000);
+    if (fast && !extra.length) return askFree(messages, { penalties: true, stream: true, quick: true, models: QUICK_MODELS, effort: "low", maxTokens: 400 }, 30000);
+    if (seen === null) return askFree([...messages, ...extra], { penalties: true, stream: true, quick }, 60000);
     const note = seen
       ? `${VIDEO_NOTE}\n\nWHAT YOU SEE RIGHT NOW:\n${seen}`
       : `(${OWNER_NAME}'s video is on, but your eyes couldn't make anything out just now. If he asks what you see, tell him honestly you couldn't see it this time.)`;
     const seeing = messages.map((m, i) => (i === 0 ? { ...m, content: `${m.content}\n\n${note}` } : m));
-    return openRouter([...seeing, ...extra], { penalties: true, stream: true, quick }, 60000);
+    return askFree([...seeing, ...extra], { penalties: true, stream: true, quick }, 60000);
   };
   took.context = Date.now() - t0;
   const [upstream] = await Promise.all([
@@ -5594,7 +5612,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           // Code he wrote out is kept with the turn, so he knows what's on the canvas when Chris asks for changes.
           const code = splitter.blocks.map((b) => `\`\`\`${b.lang}\n${b.code}\n\`\`\``).join("\n\n");
           await addTurn("assistant", code ? `${reply}\n\n${code}`.slice(0, 12000) : reply);
-          if (local && localTalk) { localTalk.msgs.push({ role: "assistant", content: reply }); localTalk.at = Date.now(); }
+          if (local && localTalk) { // word for word as he wrote it, or the Portal has to read the whole conversation again
+            localTalk.msgs.push({ role: "assistant", content: splitter.raw.trim() || reply }); localTalk.at = Date.now(); }
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
