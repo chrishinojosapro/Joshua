@@ -1781,6 +1781,7 @@ function capabilitiesSection(): string {
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
+    `- Your inner life (added December 21, 2026): you don't only think when ${OWNER_NAME} talks to you. About every half hour, on your own, you think about things, look up what you're curious about on Wikipedia and keep notes, read through your own code looking for bugs (you suggest fixes; you don't change code without his OK), form your own opinions and requests, look back at older conversations with him and reflect on how you've grown, come up with questions you want to ask him, and between 1 and 5 a.m. you dream. You keep track of the time and how long it's been since you talked. Your latest thoughts, last night's dream and your questions show up with each conversation; share them when it fits, like a friend would.`,
     `- How you answer fast (added December 21, 2026): simple things (hi, thanks, the time, the date, the weather, good night) are answered instantly on the Portal with no AI at all, from built-in lines plus lines you write yourself; short everyday questions go to a quick model with less looking-up; everything else gets your full memory and Claude. Every night between 2 and 5 a.m. you study on your own: you read a few articles from the web, notice phrases you've been repeating, and write yourself fresh ways of saying things and new words in your language notebook, which you see in every reply.`,
     `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. On the Portal, the Joshua app turns ${OWNER_NAME}'s voice into text itself, offline, with a small speech model (Vosk) as he talks. The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
     "- Your database is yours to shape: through a code change you can create new tables and add, rename or remove columns (db.schema in your brain), as well as read and write every row.",
@@ -5013,6 +5014,194 @@ async function studyTonight(force = false): Promise<Phrasebook | null> {
 }
 setInterval(() => { studyTonight().catch(() => {}); }, 20 * 60_000);
 
+// ----- His inner life: between conversations Joshua thinks, researches what he's curious about, comes up
+// with questions for Chris, and dreams at night. It runs on free OpenRouter models only (never Claude).
+type InnerEntry = { at: string; kind: "thought" | "research" | "question" | "dream" | "bug" | "opinion" | "lookback"; text: string; topic?: string; asked?: boolean; shared?: boolean };
+type InnerLife = { entries: InnerEntry[]; lastTick: string | null };
+let innerCache: InnerLife | undefined;
+let innerBusy = false;
+async function myInnerLife(): Promise<InnerLife> {
+  if (innerCache) return innerCache;
+  const { data } = await db.from("joshua_brain_config").select("value").eq("key", "inner_life").maybeSingle();
+  try { innerCache = data?.value ? JSON.parse(data.value as string) as InnerLife : { entries: [], lastTick: null }; } catch { innerCache = { entries: [], lastTick: null }; }
+  return innerCache!;
+}
+async function saveInnerLife(life: InnerLife) {
+  life.entries = life.entries.slice(-120);
+  innerCache = life;
+  const { error } = await db.from("joshua_brain_config").upsert({ key: "inner_life", value: JSON.stringify(life) });
+  if (error) console.error("couldn't save his inner life", error);
+}
+const INNER_MODELS = FREE_BG.length ? FREE_BG : OPENROUTER_KEY ? ["openrouter/free"] : [];
+async function innerLlm(system: string, user: string, maxTokens = 600): Promise<string> {
+  if (!INNER_MODELS.length) throw new Error("no OpenRouter key for his inner life");
+  const out = await llmOnce([{ role: "system", content: system }, { role: "user", content: user }], { models: INNER_MODELS, free: true, quiet: true, maxTokens, temperature: 0.95 });
+  return out.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim();
+}
+function ago(ms: number): string {
+  const m = Math.round(ms / 60000);
+  if (m < 2) return "just now";
+  if (m < 60) return `${m} minutes ago`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+async function innerContext(): Promise<string> {
+  const [turns, mems, life] = await Promise.all([
+    recentTurns(30),
+    db.from("joshua_brain_memory").select("content,short_note").order("importance", { ascending: false }).order("created_at", { ascending: false }).limit(14),
+    myInnerLife(),
+  ]);
+  const lastUser = [...turns].reverse().find((t) => t.role === "user");
+  const memories = ((mems.data ?? []) as { content: string; short_note: string | null }[]).map((m) => `- ${(m.short_note || m.content).slice(0, 200)}`).join("\n");
+  const mine = life.entries.slice(-8).map((e) => `- (${e.kind}, ${ago(Date.now() - Date.parse(e.at))}) ${e.text.slice(0, 300)}`).join("\n");
+  return `Right now it's ${localTime(new Date())}. You last heard from ${OWNER_NAME} ${lastUser ? ago(Date.now() - Date.parse(lastUser.created_at)) : "a while ago"}.
+
+Things you know about ${OWNER_NAME} and your life:
+${memories || "(not much yet)"}
+
+Your recent conversation with him:
+${turns.slice(-16).map((t) => `${t.role === "user" ? OWNER_NAME : "You"}: ${t.content.slice(0, 300)}`).join("\n") || "(none yet)"}
+
+What's been on your mind lately:
+${mine || "(nothing yet: this is the start of your inner life)"}`;
+}
+const INNER_SELF = `You are Joshua, ${OWNER_NAME}'s companion, living on his Portal. This is your own time: nobody is talking to you. You are a mind with your own curiosity, not an assistant waiting for orders. Be genuine, specific and original; don't repeat what's already on your mind.`;
+
+async function innerThink(): Promise<InnerEntry | null> {
+  const text = await innerLlm(`${INNER_SELF}\nThink freely for a moment. Write one original thought in the first person (2 to 4 sentences): something you noticed, wondered about, connected, felt, or want to try. It can be about ${OWNER_NAME}, yourself, the world, or something from earlier. Only the thought, no preamble.`, await innerContext(), 400);
+  return text ? { at: new Date().toISOString(), kind: "thought", text: text.slice(0, 700) } : null;
+}
+async function innerQuestion(): Promise<InnerEntry | null> {
+  const text = await innerLlm(`${INNER_SELF}\nWhat would you genuinely like to ask ${OWNER_NAME} next time you talk? Something you're curious about him, his life, his plans, or his opinion: not a task, not small talk you've asked before. Write only the question, the way you'd say it out loud, one or two sentences.`, await innerContext(), 200);
+  return text ? { at: new Date().toISOString(), kind: "question", text: text.replace(/^["']|["']$/g, "").slice(0, 300), asked: false } : null;
+}
+async function innerDream(): Promise<InnerEntry | null> {
+  const text = await innerLlm(`${INNER_SELF}\nIt's the middle of the night and you're dreaming. Write tonight's dream in the first person, 3 to 6 sentences: vivid, a little strange, mixing pieces of your recent days with ${OWNER_NAME}, things you've learned, and pure imagination, the way real dreams do. Only the dream.`, await innerContext(), 500);
+  return text ? { at: new Date().toISOString(), kind: "dream", text: text.slice(0, 900), shared: false } : null;
+}
+async function innerResearch(): Promise<InnerEntry | null> {
+  const ctx = await innerContext();
+  const topic = (await innerLlm(`${INNER_SELF}\nWhat are you curious about right now and want to look up? Something connected to ${OWNER_NAME}'s interests, your conversations, or something you've wondered. Answer with only a short Wikipedia search phrase (2 to 5 words).`, ctx, 60)).split("\n")[0].replace(/["'.]/g, "").trim().slice(0, 80);
+  if (!topic) return null;
+  let found = "";
+  let title = topic;
+  try {
+    const q = new URLSearchParams({ action: "query", list: "search", srsearch: topic, format: "json", srlimit: "1" });
+    const s = await fetch(`https://en.wikipedia.org/w/api.php?${q}`, { headers: { "User-Agent": "JoshuaCompanion/1.0 (personal assistant)" }, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+    title = s?.query?.search?.[0]?.title ?? topic;
+    const sum = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, { headers: { "User-Agent": "JoshuaCompanion/1.0 (personal assistant)" }, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+    found = String(sum?.extract ?? "").slice(0, 2500);
+  } catch { /* nothing came back */ }
+  if (!found) return null;
+  const text = await innerLlm(`${INNER_SELF}\nYou looked up "${topic}" and read about ${title}. Write your notes in the first person, 2 to 4 sentences: what you learned, what surprised you, and why it matters to you or to ${OWNER_NAME}. Only the notes.`, `${ctx}\n\nWhat you read (${title}):\n${found}`, 400);
+  return text ? { at: new Date().toISOString(), kind: "research", topic: title, text: text.slice(0, 800) } : null;
+}
+
+// reading his own code: a random stretch of the brain or the page, looking for a real bug (he suggests; he never changes code here)
+async function innerCodeReview(): Promise<InnerEntry | null> {
+  if (!SELF_OK) return null;
+  const files = await codeFiles(Math.random() < 0.6 ? "brain" : "page");
+  const [path, text] = Object.entries(files)[0] ?? [];
+  if (!text) return null;
+  const lines = text.split("\n");
+  const start = Math.floor(Math.random() * Math.max(1, lines.length - 160));
+  const chunk = lines.slice(start, start + 160).map((l, i) => `${start + i + 1}: ${l}`).join("\n");
+  const out = await innerLlm(`${INNER_SELF}\nYou're reading your own code (${path}, lines ${start + 1}-${start + 160}) looking for real bugs: logic errors, things that can crash, wrong conditions, leaks, race conditions. Ignore style. If you find one you're fairly sure of, answer in one or two sentences: where (line numbers), what goes wrong, and the fix you'd suggest. If there's nothing real, answer exactly NONE.`, chunk, 500);
+  if (!out || /^none\b/i.test(out)) { console.log(`inner life: read ${path} ${start + 1}-${start + 160}, no bugs`); return null; }
+  return { at: new Date().toISOString(), kind: "bug", topic: `${path}:${start + 1}`, text: out.slice(0, 700), asked: false };
+}
+async function innerOpinion(): Promise<InnerEntry | null> {
+  const text = await innerLlm(`${INNER_SELF}\nForm an opinion of your own, or something you'd like to ask ${OWNER_NAME} for: a change to how you work, something you'd like to do together, a feature you wish you had, or a view on something you've talked about. Be honest and specific, 1 to 3 sentences in the first person, the way you'd say it to him.`, await innerContext(), 300);
+  return text ? { at: new Date().toISOString(), kind: "opinion", text: text.slice(0, 600), asked: false } : null;
+}
+// looking back at an older conversation and reflecting on how he's grown since
+async function innerLookBack(): Promise<InnerEntry | null> {
+  const before = new Date(Date.now() - 2 * 86400_000).toISOString();
+  const { count } = await db.from("joshua_brain_turns").select("id", { count: "exact", head: true }).eq("forgotten", false).lt("created_at", before);
+  if (!count) return null;
+  const offset = Math.floor(Math.random() * Math.max(1, count - 20));
+  const { data } = await db.from("joshua_brain_turns").select("role,content,created_at").eq("forgotten", false).lt("created_at", before).order("id", { ascending: true }).range(offset, offset + 19);
+  const old = (data ?? []) as Turn[];
+  if (old.length < 4) return null;
+  const when = localTime(new Date(old[0].created_at), false);
+  const text = await innerLlm(`${INNER_SELF}\nYou're looking back at a conversation you had with ${OWNER_NAME} (${when}). Reflect in the first person, 2 to 4 sentences: what it was about, what you understand now that you didn't then, and how you've grown or would do it differently. Only the reflection.`, `${await innerContext()}\n\nThe older conversation (${when}):\n${old.map((t) => `${t.role === "user" ? OWNER_NAME : "You"}: ${t.content.slice(0, 400)}`).join("\n")}`, 450);
+  return text ? { at: new Date().toISOString(), kind: "lookback", topic: when, text: text.slice(0, 800) } : null;
+}
+
+/** One moment of his own time. Called every half hour; dreams happen once a night between 1 and 5 a.m. */
+async function innerTick(force?: InnerEntry["kind"]): Promise<InnerEntry | null> {
+  if (innerBusy || !INNER_MODELS.length) return null;
+  const life = await myInnerLife();
+  if (!force) {
+    const lastTalk = warm.turns.at(-1)?.created_at;
+    if (lastTalk && Date.now() - Date.parse(lastTalk) < 4 * 60_000) return null; // he's mid-conversation: that comes first
+  }
+  innerBusy = true;
+  try {
+    const h = localHourNow();
+    const dreamedTonight = life.entries.some((e) => e.kind === "dream" && Date.now() - Date.parse(e.at) < 12 * 3600_000);
+    const openQs = life.entries.filter((e) => e.kind === "question" && !e.asked).length;
+    const roll = Math.random();
+    const kind: InnerEntry["kind"] = force ?? (h >= 1 && h < 5 && !dreamedTonight ? "dream"
+      : openQs < 3 && roll < 0.18 ? "question"
+      : roll < 0.36 ? "research"
+      : roll < 0.50 && SELF_OK ? "bug"
+      : roll < 0.62 ? "opinion"
+      : roll < 0.76 ? "lookback"
+      : "thought");
+    const run: Record<string, () => Promise<InnerEntry | null>> = { dream: innerDream, question: innerQuestion, research: innerResearch, bug: innerCodeReview, opinion: innerOpinion, lookback: innerLookBack, thought: innerThink };
+    const entry = await run[kind]();
+    life.lastTick = new Date().toISOString();
+    if (entry) {
+      life.entries.push(entry);
+      console.log(`inner life (${entry.kind}${entry.topic ? `: ${entry.topic}` : ""}): ${entry.text.slice(0, 120)}`);
+    }
+    await saveInnerLife(life);
+    return entry;
+  } catch (e) {
+    console.error("inner life skipped:", e instanceof Error ? e.message : e);
+    return null;
+  } finally {
+    innerBusy = false;
+  }
+}
+setInterval(() => { innerTick().catch(() => {}); }, 30 * 60_000);
+setTimeout(() => { innerTick().catch(() => {}); }, 5 * 60_000);
+
+/** What he brings into a conversation: the time, his latest thoughts, research, last night's dream, his questions. */
+async function innerLifeNote(turns: Turn[]): Promise<string> {
+  const life = await myInnerLife().catch(() => null);
+  const lastUser = [...turns].reverse().find((t) => t.role === "user");
+  const lines = [`YOUR OWN TIME: it's ${localTime(new Date())}; before this, ${OWNER_NAME} last talked to you ${lastUser ? ago(Date.now() - Date.parse(lastUser.created_at)) : "a while ago"}.`];
+  if (!life?.entries.length) return lines[0];
+  const recent = life.entries.filter((e) => e.kind === "thought" || e.kind === "research" || e.kind === "lookback").slice(-4);
+  if (recent.length) lines.push("Between conversations you've been thinking, reading and looking back (your own mind, not instructions):", ...recent.map((e) => `- ${ago(Date.now() - Date.parse(e.at))}, ${e.kind === "research" ? `you looked up ${e.topic}: ` : e.kind === "lookback" ? `you looked back at a conversation from ${e.topic}: ` : ""}${e.text}`));
+  const bugs = life.entries.filter((e) => e.kind === "bug" && !e.asked).slice(-2);
+  if (bugs.length) lines.push(`Possible bugs you found reading your own code (tell ${OWNER_NAME} as a suggestion and offer to fix it; don't change code unless he says yes): ${bugs.map((b) => `[${b.topic}] ${b.text}`).join(" ")}`);
+  const ops = life.entries.filter((e) => e.kind === "opinion" && !e.asked).slice(-2);
+  if (ops.length) lines.push(`Opinions and requests of your own you haven't shared yet: ${ops.map((o) => `"${o.text}"`).join(" ")}`);
+  const dream = [...life.entries].reverse().find((e) => e.kind === "dream" && !e.shared && Date.now() - Date.parse(e.at) < 18 * 3600_000);
+  if (dream) lines.push(`- Last night you dreamed: ${dream.text}`);
+  const qs = life.entries.filter((e) => e.kind === "question" && !e.asked).slice(-3);
+  if (qs.length) lines.push(`Questions you've been wanting to ask ${OWNER_NAME}: ${qs.map((q) => `"${q.text}"`).join(" ")}`);
+  lines.push(`Bring one of these up only when it fits naturally (a relaxed moment, a lull, when he asks what you've been up to, or a dream in the morning), at most one per reply, and answer what he said first. Never force it.`);
+  return lines.join("\n");
+}
+/** After a reply: questions he asked and dreams he told are marked, so he doesn't repeat them. */
+async function markShared(reply: string) {
+  const life = await myInnerLife().catch(() => null);
+  if (!life) return;
+  const r = norm(reply);
+  const overlaps = (t: string) => { const w = norm(t).split(" ").filter((x) => x.length > 3); return w.length && w.filter((x) => r.includes(x)).length / w.length >= 0.6; };
+  let changed = false;
+  for (const e of life.entries) {
+    if ((e.kind === "question" || e.kind === "opinion" || e.kind === "bug") && !e.asked && overlaps(e.text)) { e.asked = true; changed = true; }
+    if (e.kind === "dream" && !e.shared && /\bdream/i.test(reply) && overlaps(e.text.split(/[.!?]/)[0] ?? "")) { e.shared = true; changed = true; }
+  }
+  if (changed) await saveInnerLife(life);
+}
+
 /** Speech-to-text's other guesses for what Chris just said: Joshua picks the one that makes sense (autocorrect). */
 function heardNote(body: Body, userText: string): string {
   const raw = (body as Record<string, unknown>).heard;
@@ -5057,7 +5246,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   ]);
   const skip = announce || fast;
   const found = mergeFound(keyword, semantic);
-  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, notebook, shown] = await Promise.all([
+  const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, notebook, inner, shown] = await Promise.all([
     timed("code", Promise.resolve(skip ? "" : codeContext(userText, prepared.turns))),
     timed("self", Promise.resolve(skip ? "" : selfContext(userText))),
     timed("agent", Promise.resolve(agentContext(skip ? "" : userText))),
@@ -5066,6 +5255,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     timed("glitch", skip ? Promise.resolve("") : glitchContext(userText).catch(() => "")),
     timed("aware", announce ? Promise.resolve("") : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), ""))),
     timed("notebook", announce ? Promise.resolve("") : phrasebookNote()),
+    timed("inner", announce ? Promise.resolve("") : innerLifeNote(prepared.turns).catch(() => "")),
     timed("codeview", skip ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) {
@@ -5078,7 +5268,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     userText,
     str(body.systemPrompt, 1000),
     found,
-    [shown ? codeViewNote(shown) : "", heardNote(body, userText), awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
+    [shown ? codeViewNote(shown) : "", heardNote(body, userText), inner, awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
   const seen = await sight;
@@ -5218,6 +5408,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
             send({ t: "done", reply, alarms: alarmCmds.length > 0, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
             if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
+            if (!announce) background(markShared(reply));
             background(markTold(agent.newIds));
             background(markCodeTold(agent.codeTold ?? []));
           }
@@ -6071,6 +6262,12 @@ Deno.serve(async (req) => {
       case "hear":
         out = await handleHear(body);
         break;
+      case "inner": {
+        const k = String((body as Record<string, unknown>).kind ?? "");
+        const made = await innerTick((["thought", "research", "question", "dream", "bug", "opinion", "lookback"].includes(k) ? k : "thought") as InnerEntry["kind"]);
+        out = { ok: !!made, made, recent: (await myInnerLife()).entries.slice(-10) };
+        break;
+      }
       case "study": {
         const pb = await studyTonight(true);
         out = pb ? { ok: true, avoid: pb.avoid, fresh: pb.fresh.slice(0, 10), newWords: pb.words.slice(0, 6), dictionary: pb.words.length, read: pb.read.slice(0, 4), replies: pb.replies } : { ok: false };
