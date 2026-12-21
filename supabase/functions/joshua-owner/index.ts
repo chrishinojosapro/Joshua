@@ -1255,8 +1255,12 @@ async function llmOnce(messages: WireMsg[], opts: LlmOpts) {
   throw new HttpError(502, "empty_text_reply", "Joshua did not return a reply.");
 }
 
+// once the paid voice model says "no credit", go straight to the free one for an hour (saves a round trip per sentence)
+let paidVoiceOffUntil = 0;
 async function speak(text: string): Promise<{ audio?: string; voiceError?: string }> {
   if (!FISH_KEY || !FISH_VOICE) return { voiceError: "Alok's voice is not set up, so Joshua replied in text." };
+  const t0 = Date.now();
+  let used = "";
   try {
     const ask = (model: string) => fetch("https://api.fish.audio/v1/tts", {
       method: "POST",
@@ -1264,11 +1268,15 @@ async function speak(text: string): Promise<{ audio?: string; voiceError?: strin
       body: JSON.stringify({ text: text.slice(0, 1500), reference_id: FISH_VOICE, format: "mp3", mp3_bitrate: 128, latency: "balanced" }),
       signal: AbortSignal.timeout(15000),
     });
-    let r = await ask(FISH_MODEL);
+    used = FISH_MODEL !== FISH_FREE_MODEL && Date.now() < paidVoiceOffUntil ? FISH_FREE_MODEL : FISH_MODEL;
+    let r = await ask(used);
     // No credit for the paid voice model: Fish Audio's free model still speaks in the same voice.
-    if (r.status === 402 && FISH_MODEL !== FISH_FREE_MODEL) {
+    if (r.status === 402 && used !== FISH_FREE_MODEL) {
       await r.body?.cancel().catch(() => {});
-      r = await ask(FISH_FREE_MODEL);
+      console.log(`voice: ${used} has no credit (${Date.now() - t0} ms wasted); using ${FISH_FREE_MODEL} for the next hour`);
+      paidVoiceOffUntil = Date.now() + 3600_000;
+      used = FISH_FREE_MODEL;
+      r = await ask(used);
     }
     if (!r.ok) {
       console.error("Fish Audio error", r.status, (await r.text().catch(() => "")).slice(0, 300));
@@ -1276,8 +1284,10 @@ async function speak(text: string): Promise<{ audio?: string; voiceError?: strin
     }
     const bytes = new Uint8Array(await r.arrayBuffer());
     if (!bytes.length) return { voiceError: "Alok's voice returned no audio, so Joshua replied in text." };
+    console.log(`voice timing: ${used}, ${text.length} chars in ${Date.now() - t0} ms`);
     return { audio: encodeBase64(bytes) };
   } catch {
+    console.error(`voice: ${used || FISH_MODEL} timed out after ${Date.now() - t0} ms`);
     return { voiceError: "Alok's voice timed out, so Joshua replied in text." };
   }
 }

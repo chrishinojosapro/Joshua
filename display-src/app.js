@@ -325,7 +325,7 @@
           enqueueTranscription(nextWindowStart, nextWindowStart + windowSamples);
           nextWindowStart += stepSamples;
         }
-        if ((heard && now - quietSince > 1000) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
+        if ((heard && now - quietSince > 700) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
       };
       src.connect(node); node.connect(ctx.destination);
       setOrbState('listening', 'Listening... tap the orb when you\'re done');

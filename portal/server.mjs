@@ -4,7 +4,7 @@
 //   everything else                     -> PocketBase (the page itself, sign-in, admin dashboard)
 import http from "node:http";
 import fs from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -31,7 +31,12 @@ let whisperProcess = null;
 if (process.env.JOSHUA_SKIP_NATIVE_WHISPER !== "1" && fs.existsSync(whisperBin) && fs.existsSync(whisperModel)) {
   const whisperPort = process.env.JOSHUA_NATIVE_WHISPER_PORT || "8181";
   process.env.JOSHUA_NATIVE_WHISPER_URL ||= `http://127.0.0.1:${whisperPort}`;
-  whisperProcess = spawn(whisperBin, ["-m", whisperModel, "--host", "127.0.0.1", "--port", whisperPort, "-t", "4", "-bo", "1", "-bs", "1", "-nf", "-ng", "-nt"], { stdio: "ignore" });
+  // a Whisper left over from an earlier start would hold the port and share the CPU: clear it first
+  try { spawnSync("pkill", ["-f", "build/bin/whisper-server"]); } catch { /* none running */ }
+  // Whisper pads every clip to 30 s by default; the display never sends more than about 7 s,
+  // so a 10 s audio window (512) makes each clip several times quicker to transcribe.
+  const audioCtx = process.env.JOSHUA_WHISPER_AUDIO_CTX || "512";
+  whisperProcess = spawn(whisperBin, ["-m", whisperModel, "--host", "127.0.0.1", "--port", whisperPort, "-t", "4", "-bo", "1", "-bs", "1", "-ac", audioCtx, "-nf", "-ng", "-nt"], { stdio: "ignore" });
   whisperProcess.on("error", (e) => console.error("native Whisper could not start:", e.message));
   whisperProcess.on("exit", (code) => { if (code && code !== 0) console.error(`native Whisper exited with code ${code}`); });
 }
