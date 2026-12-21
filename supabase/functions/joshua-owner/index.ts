@@ -55,6 +55,7 @@ const MEMORY_MODELS = modelList(SUMMARY_SETTING).length ? modelList(SUMMARY_SETT
 const FISH_KEY = env("FISH_AUDIO_API_KEY");
 const FISH_VOICE = env("FISH_AUDIO_VOICE_ID");
 const FISH_MODEL = env("FISH_AUDIO_MODEL", "s1");
+const FISH_FREE_MODEL = env("FISH_AUDIO_FREE_MODEL", "s2.1-pro-free");
 const TZ = env("JOSHUA_TIMEZONE", "UTC");
 const EMAIL_URL = env("JOSHUA_EMAIL_WEBHOOK_URL");
 const EMAIL_SECRET = env("JOSHUA_EMAIL_WEBHOOK_SECRET");
@@ -1257,12 +1258,18 @@ async function llmOnce(messages: WireMsg[], opts: LlmOpts) {
 async function speak(text: string): Promise<{ audio?: string; voiceError?: string }> {
   if (!FISH_KEY || !FISH_VOICE) return { voiceError: "Alok's voice is not set up, so Joshua replied in text." };
   try {
-    const r = await fetch("https://api.fish.audio/v1/tts", {
+    const ask = (model: string) => fetch("https://api.fish.audio/v1/tts", {
       method: "POST",
-      headers: { Authorization: `Bearer ${FISH_KEY}`, "Content-Type": "application/json", model: FISH_MODEL },
+      headers: { Authorization: `Bearer ${FISH_KEY}`, "Content-Type": "application/json", model },
       body: JSON.stringify({ text: text.slice(0, 1500), reference_id: FISH_VOICE, format: "mp3", mp3_bitrate: 128, latency: "balanced" }),
       signal: AbortSignal.timeout(15000),
     });
+    let r = await ask(FISH_MODEL);
+    // No credit for the paid voice model: Fish Audio's free model still speaks in the same voice.
+    if (r.status === 402 && FISH_MODEL !== FISH_FREE_MODEL) {
+      await r.body?.cancel().catch(() => {});
+      r = await ask(FISH_FREE_MODEL);
+    }
     if (!r.ok) {
       console.error("Fish Audio error", r.status, (await r.text().catch(() => "")).slice(0, 300));
       return { voiceError: "Alok's voice is unavailable right now, so Joshua replied in text." };
