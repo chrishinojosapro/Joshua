@@ -509,7 +509,7 @@ async function setProfileMemory(field: string, write: MemoryWrite | null) {
 type PersonWrite = Omit<Person, "id" | "updated_at">;
 
 // Commands can come mid-line ("On it! EMAIL|…") or wrapped in markdown; put each on its own line.
-const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||\bCODE_(?:OK|NO|UNDO)\b|\b(?:SEARCH|WEB|WEATHER)\s*\|)/g;
+const COMMAND_INLINE = /[ \t]*[*_`"']*(?=\b(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON|ALARM)\s*\||\bCODE_(?:OK|NO|UNDO)\b|\b(?:SEARCH|WEB|WEATHER)\s*\|)/g;
 const separateCommands = (text: string) => text.replace(COMMAND_INLINE, "\n");
 
 // Pull REMEMBER / FORGET / PIN / ERASE / PERSON / EMAIL lines out of the model's reply
@@ -523,6 +523,7 @@ function splitReply(raw: string) {
   const pins: { about: string | null; content: string }[] = [];
   const erases: { what: string; person: string | null }[] = [];
   const people: PersonWrite[] = [];
+  const alarms: AlarmCmd[] = [];
   const spoken: string[] = [];
   const empty = (s: string) => /^(none|null|n\/a|-|)$/i.test(s);
 
@@ -544,6 +545,13 @@ function splitReply(raw: string) {
           });
         }
       }
+      continue;
+    }
+    m = /^ALARM\s*[|:]\s*(.*)$/i.exec(t);
+    if (m) {
+      const [action, a, b, c] = m[1].split("|").map((x) => x.trim());
+      const act = (action || "").toLowerCase();
+      if (["set", "change", "off", "on", "delete"].includes(act)) alarms.push({ action: act as AlarmCmd["action"], a: a ?? "", b: b ?? "", c: c ?? "" });
       continue;
     }
     m = /^PIN\s*[|:]\s*(.*)$/i.exec(t);
@@ -631,7 +639,60 @@ function splitReply(raw: string) {
     pins: pins.slice(0, 4),
     erases: erases.slice(0, 3),
     people: people.slice(0, 6),
+    alarms: alarms.slice(0, 4),
   };
+}
+
+// ----- Alarms Joshua sets himself (ALARM lines), saved on the display like the ones the page sets
+type AlarmCmd = { action: "set" | "change" | "off" | "on" | "delete"; a: string; b: string; c: string };
+/** "6:30am", "18:30", "7 pm", "7" -> "6:30 AM" style, the way the display stores alarm times */
+function alarmTime(v: string): string | null {
+  const m = /(\d{1,2})(?::([0-5]\d))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/i.exec(v || "");
+  if (!m) return null;
+  let h = Number(m[1]); const min = Number(m[2] || 0); const ap = (m[3] || "").toLowerCase().replace(/[.\s]/g, "");
+  if (h > 23) return null;
+  if (ap === "pm" && h < 12) h += 12; if (ap === "am" && h === 12) h = 0;
+  if (!ap && h >= 1 && h <= 12 && /\b(tonight|evening|afternoon)\b/i.test(v)) h = h % 12 + 12;
+  return `${h % 12 || 12}:${String(min).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+function alarmRepeatOf(v: string): string {
+  const x = (v || "").toLowerCase();
+  return /weekday/.test(x) ? "weekdays" : /weekend/.test(x) ? "weekends" : /daily|every ?day|every morning/.test(x) ? "daily" : "once";
+}
+async function runAlarmCommands(cmds: AlarmCmd[]) {
+  for (const c of cmds) {
+    try {
+      const { data } = await db.from("joshua_display").select("*").eq("kind", "alarm");
+      const list = (data ?? []) as { id: string; title: string; done: boolean; data: { time?: string; repeat?: string } | null }[];
+      const same = (t: string) => { const want = alarmTime(t); return list.filter((x) => want && alarmTime(x.data?.time ?? "") === want); };
+      const now = new Date().toISOString();
+      if (c.action === "set") {
+        const time = alarmTime(c.a);
+        if (!time) { console.error(`ALARM set: couldn't read the time "${c.a}"`); continue; }
+        const repeat = alarmRepeatOf(c.b);
+        const title = (c.c || "Alarm").slice(0, 80);
+        const { error } = await db.from("joshua_display").insert({ kind: "alarm", title, body: "", when_at: null, done: false, data: { time, repeat }, created_at: now, updated_at: now });
+        if (error) throw error;
+        console.log(`alarm set by Joshua: ${time} (${repeat})${title !== "Alarm" ? ` "${title}"` : ""}`);
+      } else if (c.action === "change") {
+        const from = same(c.a); const to = alarmTime(c.b);
+        const target = from[0] ?? (list.length === 1 ? list[0] : null);
+        if (!target || !to) { console.error(`ALARM change: no alarm at "${c.a}" or bad time "${c.b}"`); continue; }
+        const repeat = c.c ? alarmRepeatOf(c.c) : target.data?.repeat;
+        await db.from("joshua_display").update({ done: false, data: { ...(target.data ?? {}), time: to, ...(repeat ? { repeat } : {}) }, updated_at: now }).eq("id", target.id);
+        console.log(`alarm moved by Joshua: ${target.data?.time} -> ${to}`);
+      } else {
+        const pick = /^all$/i.test(c.a) ? list : same(c.a).length ? same(c.a) : list.length === 1 ? list : [];
+        for (const x of pick) {
+          if (c.action === "delete") await db.from("joshua_display").delete().eq("id", x.id);
+          else await db.from("joshua_display").update({ done: c.action === "off", updated_at: now }).eq("id", x.id);
+        }
+        console.log(`alarm ${c.action} by Joshua: ${pick.map((x) => x.data?.time).join(", ") || "(none matched)"}`);
+      }
+    } catch (e) {
+      console.error("alarm command failed", e instanceof Error ? e.message : e);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1166,7 +1227,7 @@ class SentenceSplitter {
     let rest = this.visible().slice(this.used);
     while (rest) {
       const lead = rest.replace(/^\s+/, "");
-      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||COMPUTER\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/.test(lead)) {
+      if (/^[-*•`"'_>]*\s*(?:(?:REMEMBER|FORGET|PIN|ERASE|PERSON|ALARM)\s*[|:]|(?:EMAIL|SPOTIFY)\s*\|)/i.test(lead) || /^[-*•`"'_>]*\s*(?:CODE\s*\||COMPUTER\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/.test(lead)) {
         const nl = rest.indexOf("\n");
         if (nl < 0) {
           if (final) this.used += rest.length;
@@ -1186,7 +1247,7 @@ class SentenceSplitter {
       if (!final && lead.length < 9 && /^(C(O(D(E(_(O(K)?|N(O)?|U(N(D(O)?)?)?)?)?)?|M(P(U(T(E(R)?)?)?)?)?)?)?|S(E(A(R(C(H)?)?)?)?)?|W(E(B|A(T(H(E(R)?)?)?)?)?)?)$/.test(lead)) break;
       if (!final && lead.length < 9 && /^(R(E(M(E(M(B(E(R)?)?)?)?)?)?)?|F(O(R(G(E(T)?)?)?)?)?|E(M(A(I(L)?)?)?|R(A(S(E)?)?)?)?|P(I(N)?|E(R(S(O(N)?)?)?)?)?|S(P(O(T(I(F(Y)?)?)?)?)?)?|<(t(h(i(n(k)?)?)?)?)?)$/i.test(lead)) break;
       const m = /[.!?…]+["'”’)\]]*(?=\s)|\n/.exec(rest);
-      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON)\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/);
+      const cmd = rest.search(/[*_`"']*\b(?:(?:EMAIL|SPOTIFY|CODE|COMPUTER|REMEMBER|FORGET|PIN|ERASE|PERSON|ALARM)\s*\||CODE_(?:OK|NO|UNDO)\b|(?:SEARCH|WEB|WEATHER)\s*\|)/);
       if (cmd > 0 && (!m || cmd < m.index + m[0].length)) {
         // "On it EMAIL|…": say "On it", hide the rest of the line
         this.used += cmd;
@@ -3013,7 +3074,7 @@ async function displaySection(): Promise<string> {
   const notes = items.filter((i) => i.kind === "note").slice(0, 5);
   if (notes.length) lines.push(`- Notes: ${notes.map((n) => n.title || n.body.slice(0, 40)).join("; ")}.`);
   if (lines.length === 1) lines.push("- Nothing saved on it yet.");
-  lines.push(`- He can say things like "add a task…", "remind me to… at 5pm", "add … to my calendar tomorrow at 3", "set an alarm for 6:30" (one-time; "every day", "weekdays" or "weekends" repeat), "turn off my alarm", "set a timer for 5 minutes", "take a note…"; the display does those itself and confirms out loud, so if one reaches you, just confirm in a few words. He talks to you by saying "Joshua"; "stop listening" or "that's all" ends the conversation, and saying "Joshua" while you're talking cuts you off so he can speak.`);
+  lines.push(`- He can say things like "add a task…", "remind me to… at 5pm", "add … to my calendar tomorrow at 3", "set an alarm for 6:30" (one-time; "every day", "weekdays" or "weekends" repeat), "turn off my alarm", "set a timer for 5 minutes", "take a note…"; the display does the simple ones itself and confirms out loud. Alarms you set yourself: when he asks for an alarm in his own words ("wake me up around 6", "I need to be up early for my flight", "make it 7 instead", "kill my alarm"), add a line to your reply, which is never read aloud: ALARM | set | 6:30 AM | once (or daily, weekdays, weekends) | label ; ALARM | change | 6:30 AM | 7:00 AM ; ALARM | off | 6:30 AM (or all) ; ALARM | on | 6:30 AM ; ALARM | delete | 6:30 AM (or all). Always write the time with AM or PM in his time zone, pick the sensible one from context, and only confirm what you actually wrote a line for. He talks to you by saying "Joshua"; "stop listening" or "that's all" ends the conversation, and saying "Joshua" while you're talking cuts you off so he can speak.`);
   return lines.join("\n");
 }
 
@@ -5108,6 +5169,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           const started = splitReply(written).code.filter((c) => c.action === "edit");
           if (started.length) background(runCodeCommands(started));
         }
+        const alarmCmds = splitReply(splitter.raw).alarms;
+        if (alarmCmds.length && !interrupted) await runAlarmCommands(alarmCmds);
         const reply = spoken.join(" ").trim();
         if (!reply && stayedQuiet) {
           console.log(`stayed quiet: "${userText.slice(0, 80)}" sounded like background, not ${OWNER_NAME} talking to him`);
@@ -5122,7 +5185,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
-            send({ t: "done", reply, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
+            send({ t: "done", reply, alarms: alarmCmds.length > 0, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
             if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
             background(markTold(agent.newIds));
             background(markCodeTold(agent.codeTold ?? []));

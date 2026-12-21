@@ -776,7 +776,7 @@
             if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
             else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
             else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
-            else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; }
+            else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; if (ev.alarms) refreshAll().then(() => { syncNativeAlarm(); if (activeCardType !== 'alarms') openSmartCard('alarms'); else renderActiveCard(); }); }
             else if (ev.t === 'error') throw new Error(ev.error || 'Joshua could not reply.');
           }
         }
