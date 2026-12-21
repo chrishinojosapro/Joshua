@@ -4,6 +4,7 @@
 //   everything else                     -> PocketBase (the page itself, sign-in, admin dashboard)
 import http from "node:http";
 import fs from "node:fs";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -21,6 +22,23 @@ if (fs.existsSync(envFile)) {
 process.env.SUPABASE_URL ||= process.env.PUBLIC_URL || "http://localhost:8080";
 process.env.SUPABASE_SERVICE_ROLE_KEY ||= "pocketbase";
 process.env.JOSHUA_MODEL_DIR ||= path.join(here, "models");
+
+// Use native ARM Whisper for faster Portal transcription when the optional Termux build is installed.
+const whisperHome = path.join(process.env.HOME || "", "whisper.cpp");
+const whisperBin = path.join(whisperHome, "build/bin/whisper-server");
+const whisperModel = path.join(whisperHome, "models/ggml-tiny.en.bin");
+let whisperProcess = null;
+if (process.env.JOSHUA_SKIP_NATIVE_WHISPER !== "1" && fs.existsSync(whisperBin) && fs.existsSync(whisperModel)) {
+  const whisperPort = process.env.JOSHUA_NATIVE_WHISPER_PORT || "8181";
+  process.env.JOSHUA_NATIVE_WHISPER_URL ||= `http://127.0.0.1:${whisperPort}`;
+  whisperProcess = spawn(whisperBin, ["-m", whisperModel, "--host", "127.0.0.1", "--port", whisperPort, "-t", "4", "-bo", "1", "-bs", "1", "-nf", "-ng", "-nt"], { stdio: "ignore" });
+  whisperProcess.on("error", (e) => console.error("native Whisper could not start:", e.message));
+  whisperProcess.on("exit", (code) => { if (code && code !== 0) console.error(`native Whisper exited with code ${code}`); });
+}
+const stopWhisper = () => { if (whisperProcess && !whisperProcess.killed) whisperProcess.kill("SIGTERM"); };
+process.on("exit", stopWhisper);
+process.on("SIGTERM", () => { stopWhisper(); process.exit(0); });
+process.on("SIGINT", () => { stopWhisper(); process.exit(0); });
 globalThis.__joshuaJobs = [];
 
 await import("./brain.mjs");

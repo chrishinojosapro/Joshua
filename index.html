@@ -1183,7 +1183,25 @@
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(4096, 1, 1);
       const chunks = []; let heard = false, quietSince = performance.now(), started = performance.now(), done = false;
+      // Send overlapping 3 second windows while the mic is still recording so Whisper
+      // can work before the user finishes. The 0.5 second overlap helps preserve words
+      // at window boundaries.
+      const windowSamples = 48000, stepSamples = 40000;
+      let capturedSamples = 0, nextWindowStart = 0, transcriptionQueue = Promise.resolve();
+      const transcripts = [];
       const ratio = ctx.sampleRate / 16000;
+      const enqueueTranscription = (start, end) => {
+        const all = new Int16Array(capturedSamples); let offset = 0;
+        for (const part of chunks) { all.set(part, offset); offset += part.length; }
+        const pcm = all.subarray(start, end);
+        const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength); let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        const encoded = btoa(bin);
+        transcriptionQueue = transcriptionQueue.then(async () => {
+          const j = await apiJson('hear', { pcm: encoded }, 60000);
+          if (j.text?.trim()) transcripts.push(j.text.trim());
+        });
+      };
       node.onaudioprocess = (e) => {
         if (done) return;
         const x = e.inputBuffer.getChannelData(0);
@@ -1198,6 +1216,11 @@
           out[i] = Math.max(-1, Math.min(1, sum / (end - start))) * 32767;
         }
         chunks.push(out);
+        capturedSamples += out.length;
+        while (capturedSamples - nextWindowStart >= windowSamples) {
+          enqueueTranscription(nextWindowStart, nextWindowStart + windowSamples);
+          nextWindowStart += stepSamples;
+        }
         if ((heard && now - quietSince > 1000) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
       };
       src.connect(node); node.connect(ctx.destination);
@@ -1209,16 +1232,21 @@
         ctx.close().catch(() => {});
         if (cancel) { endConvo(); setOrbState('idle'); return; }
         if (!heard) { const wasConvo = convoActive && convoOn; endConvo(); setOrbState('idle'); if (!wasConvo) showToast("Didn't hear anything. Tap the orb and try again."); return; }
-        const total = chunks.reduce((n, c) => n + c.length, 0);
-        const pcm = new Int16Array(total); let o = 0; for (const c of chunks) { pcm.set(c, o); o += c.length; }
-        const bytes = new Uint8Array(pcm.buffer); let bin = '';
-        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        if (capturedSamples - nextWindowStart >= 6400) enqueueTranscription(nextWindowStart, capturedSamples);
         setOrbState('thinking', 'Joshua is listening back...');
         try {
-          const j = await apiJson('hear', { pcm: btoa(bin) }, 60000);
-          if (j.text) {
+          await transcriptionQueue;
+          const heardText = transcripts.reduce((merged, part) => {
+            if (!merged) return part;
+            const left = merged.toLowerCase().split(/\s+/), right = part.split(/\s+/);
+            let overlap = 0;
+            for (let n = Math.min(6, left.length, right.length); n > 0; n--) {
+              if (left.slice(-n).join(' ') === right.slice(0, n).join(' ').toLowerCase()) { overlap = n; break; }
+            }
+            return `${merged} ${part.split(/\s+/).slice(overlap).join(' ')}`.trim();
+          }, '');
+          if (heardText) {
             $('commandInput').value = '';
-            const heardText = j.text.trim();
             showToast(`I heard: ${heardText.slice(0, 115)}${heardText.length > 115 ? '…' : ''}`);
             submitQuery(heardText);
           }

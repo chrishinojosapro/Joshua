@@ -107,7 +107,7 @@ async function healthy(port, ms, gaveUp = () => false) {
 
 async function testBuild() {
   const out = [];
-  const child = spawn("node", [path.join(NEXT, "server.mjs")], { cwd: NEXT, env: { ...process.env, PORT: String(TEST_PORT), JOSHUA_ENV: envFile, JOSHUA_MODEL_DIR: path.join(LIVE, "models") } });
+  const child = spawn("node", [path.join(NEXT, "server.mjs")], { cwd: NEXT, env: { ...process.env, PORT: String(TEST_PORT), JOSHUA_ENV: envFile, JOSHUA_MODEL_DIR: path.join(LIVE, "models"), JOSHUA_SKIP_NATIVE_WHISPER: "1" } });
   child.stdout.on("data", (d) => out.push(String(d)));
   child.stderr.on("data", (d) => out.push(String(d)));
   let exited = false; child.on("exit", () => { exited = true; });
