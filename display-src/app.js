@@ -149,8 +149,31 @@
     // ---------------------------------------------------------
     // 3. ORB STATE & VOICE
     // ---------------------------------------------------------
+    // Conversation mode: after Joshua answers, the mic opens again by itself until you stop talking.
+    let convoOn = localStorage.getItem('jsd-convo') !== 'off';
+    let convoActive = false; // you started talking, and haven't gone quiet yet
+    let convoTimer = null;
+    function paintConvo() {
+      const b = $('convoBtn'); if (!b) return;
+      b.classList.toggle('text-emerald-300', convoOn); b.classList.toggle('bg-emerald-500/20', convoOn); b.classList.toggle('border-emerald-400/40', convoOn);
+      b.classList.toggle('text-slate-400', !convoOn);
+      b.title = convoOn ? 'Conversation mode is on: the mic reopens after Joshua answers' : 'Conversation mode is off: tap the mic each time';
+      b.setAttribute('aria-pressed', String(convoOn));
+    }
+    window.toggleConvo = () => {
+      convoOn = !convoOn; localStorage.setItem('jsd-convo', convoOn ? 'on' : 'off');
+      if (!convoOn) { convoActive = false; clearTimeout(convoTimer); }
+      paintConvo();
+      showToast(convoOn ? 'Conversation mode on. Keep talking after Joshua answers.' : 'Conversation mode off. Tap the mic each time.');
+    };
+    function endConvo() { convoActive = false; clearTimeout(convoTimer); }
     function setOrbState(newState, customLabel) {
+      const prev = orbState;
       orbState = newState;
+      if (newState === 'idle' && (prev === 'speaking' || prev === 'thinking') && convoOn && convoActive && !document.hidden) {
+        clearTimeout(convoTimer);
+        convoTimer = setTimeout(() => { if (orbState === 'idle' && convoActive && !playing && !replyAbort) startVoiceRecognition(); }, 500);
+      }
       const map = {
         idle: 'Tap to talk to Joshua or ask a question.',
         listening: 'Listening... speak now',
@@ -160,8 +183,9 @@
       $('orbPromptLabel').textContent = customLabel || map[newState] || map.idle;
     }
     function handleOrbClick() {
-      if (orbState === 'speaking') { stopSpeaking(); return; }
-      if (orbState === 'listening') { if (rec) finishListening(); else { stopListening(); setOrbState('idle'); } return; }
+      if (orbState === 'speaking') { endConvo(); stopSpeaking(); return; }
+      if (orbState === 'listening') { if (rec) finishListening(); else { endConvo(); stopListening(); setOrbState('idle'); } return; }
+      convoActive = true;
       startVoiceRecognition();
     }
 
@@ -174,6 +198,8 @@
     }
     // Browsers with speech recognition (Chrome) use it; the Portal has none, so there the page records and Joshua transcribes on the Portal.
     function startVoiceRecognition() {
+      clearTimeout(convoTimer);
+      if (orbState === 'listening') return;
       stopSpeaking();
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR && !window.JoshuaNative) return startWebSpeech(SR);
@@ -196,14 +222,14 @@
           $('commandInput').value = finalText || interim;
         };
         recognition.onerror = (ev) => {
-          if (ev.error === 'not-allowed') showToast('Allow the microphone to talk to Joshua.');
+          if (ev.error === 'not-allowed') { endConvo(); showToast('Allow the microphone to talk to Joshua.'); }
           else if (ev.error !== 'aborted' && ev.error !== 'no-speech') showToast("The mic didn't work. Try again.");
         };
         recognition.onend = () => {
           recognition = null;
           const text = (finalText || $('commandInput').value).trim();
           $('commandInput').value = '';
-          if (text) submitQuery(text); else if (orbState === 'listening') setOrbState('idle');
+          if (text) submitQuery(text); else { endConvo(); if (orbState === 'listening') setOrbState('idle'); }
         };
         recognition.start();
       } catch { setOrbState('idle'); showToast("The mic didn't start. Try again."); }
@@ -211,7 +237,7 @@
     async function startWhisper() {
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-      catch { showToast('Allow the microphone to talk to Joshua.'); return; }
+      catch { endConvo(); showToast('Allow the microphone to talk to Joshua.'); return; }
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(4096, 1, 1);
@@ -236,8 +262,8 @@
         try { node.disconnect(); src.disconnect(); } catch {}
         stream.getTracks().forEach((t) => t.stop());
         ctx.close().catch(() => {});
-        if (cancel) { setOrbState('idle'); return; }
-        if (!heard) { setOrbState('idle'); showToast("Didn't hear anything. Tap the orb and try again."); return; }
+        if (cancel) { endConvo(); setOrbState('idle'); return; }
+        if (!heard) { const wasConvo = convoActive && convoOn; endConvo(); setOrbState('idle'); if (!wasConvo) showToast("Didn't hear anything. Tap the orb and try again."); return; }
         const total = chunks.reduce((n, c) => n + c.length, 0);
         const pcm = new Int16Array(total); let o = 0; for (const c of chunks) { pcm.set(c, o); o += c.length; }
         const bytes = new Uint8Array(pcm.buffer); let bin = '';
@@ -246,12 +272,13 @@
         try {
           const j = await apiJson('hear', { pcm: btoa(bin) }, 60000);
           if (j.text) { $('commandInput').value = ''; submitQuery(j.text); }
-          else { setOrbState('idle'); showToast("Didn't catch that. Try again."); }
-        } catch (e) { setOrbState('idle'); showToast(e.message || "Couldn't understand that. Try again."); }
+          else { endConvo(); setOrbState('idle'); showToast("Didn't catch that. Tap the orb to try again."); }
+        } catch (e) { endConvo(); setOrbState('idle'); showToast(e.message || "Couldn't understand that. Try again."); }
       };
       rec = { stop: (cancel) => finish(cancel) };
     }
     // Tapping the orb while listening sends what was said so far
+    window.micTapped = () => { if (orbState === 'listening') { handleOrbClick(); return; } convoActive = true; startVoiceRecognition(); };
     function finishListening() { if (rec) rec.stop(false); else stopListening(); }
 
     // Joshua's voice (MP3 pieces from his brain, played in order)
@@ -357,17 +384,91 @@
     }
 
     let replyAbort = null;
-    async function askJoshua(text, { card = true } = {}) {
+    // Live video: Joshua sees the last few seconds of your camera with every message, and may speak up
+    // on his own when the picture changes while it's quiet. Frames are never stored.
+    const cam = { stream: null, frames: [], timer: null, grab: document.createElement('canvas'), tiny: document.createElement('canvas'), base: null, hits: 0, lastLook: 0, lastTalk: Date.now(), starting: false };
+    cam.tiny.width = 32; cam.tiny.height = 24;
+    function grabFrame(maxSide = 512, quality = 0.62) {
+      const v = $('camVideo'); const w = v.videoWidth, h = v.videoHeight;
+      if (!cam.stream || !w || !h) return null;
+      const k = Math.min(1, maxSide / Math.max(w, h));
+      cam.grab.width = Math.round(w * k); cam.grab.height = Math.round(h * k);
+      cam.grab.getContext('2d').drawImage(v, 0, 0, cam.grab.width, cam.grab.height);
+      try { return cam.grab.toDataURL('image/jpeg', quality); } catch { return null; }
+    }
+    function videoFrames() {
+      if (!cam.stream) return [];
+      const now = grabFrame(640, 0.7);
+      if (now) { const f = $('camFlash'); f.classList.remove('opacity-60'); void f.offsetWidth; f.classList.add('opacity-60'); setTimeout(() => f.classList.remove('opacity-60'), 180); }
+      return [...cam.frames.slice(-2), now].filter(Boolean);
+    }
+    function sceneChange() {
+      const v = $('camVideo'); if (!v.videoWidth) return 0;
+      const g = cam.tiny.getContext('2d', { willReadFrequently: true });
+      g.drawImage(v, 0, 0, 32, 24);
+      const px = g.getImageData(0, 0, 32, 24).data; const gray = new Uint8Array(768);
+      for (let i = 0; i < 768; i++) gray[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10;
+      if (!cam.base) { cam.base = gray; return 0; }
+      let sum = 0; for (let i = 0; i < 768; i++) sum += Math.abs(gray[i] - cam.base[i]);
+      const diff = sum / 768; if (diff < 10) cam.base = gray;
+      return diff;
+    }
+    function videoTick() {
+      const f = grabFrame(); if (f) { cam.frames.push(f); if (cam.frames.length > 3) cam.frames.shift(); }
+      const diff = sceneChange();
+      cam.hits = diff > 24 ? cam.hits + 1 : 0;
+      const now = Date.now();
+      if (cam.hits >= 2 && orbState === 'idle' && !replyAbort && !playing && !document.hidden && now - cam.lastLook > 30000 && now - cam.lastTalk > 20000 && !$('ringOverlay').classList.contains('flex')) {
+        cam.hits = 0; cam.base = null; cam.lastLook = now;
+        askJoshua('', { look: true, card: false });
+      }
+    }
+    window.toggleCamera = () => (cam.stream ? stopCamera() : startCamera());
+    async function startCamera(quiet = false) {
+      if (cam.starting || cam.stream) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { if (!quiet) showToast("This device can't share video."); return; }
+      cam.starting = true;
+      try {
+        cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        const v = $('camVideo'); v.srcObject = cam.stream; await v.play().catch(() => {});
+        $('camTile').classList.remove('hidden'); $('camTile').classList.add('flex');
+        $('camBtn').classList.add('text-rose-300', 'bg-rose-500/20', 'border-rose-400/40');
+        cam.frames = []; cam.base = null; cam.lastLook = Date.now();
+        cam.timer = setInterval(videoTick, 1000);
+        localStorage.setItem('jsd-camera', 'on');
+        if (!quiet) showToast('Live video on. Joshua can see you while you talk.');
+      } catch (e) {
+        cam.stream = null;
+        if (!quiet) showToast(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'Camera access was blocked. Allow the camera for Joshua.' : "Couldn't start the camera.");
+      } finally { cam.starting = false; }
+    }
+    function stopCamera() {
+      clearInterval(cam.timer); cam.timer = null;
+      if (cam.stream) cam.stream.getTracks().forEach((t) => t.stop());
+      cam.stream = null; cam.frames = []; $('camVideo').srcObject = null;
+      $('camTile').classList.add('hidden'); $('camTile').classList.remove('flex');
+      $('camBtn').classList.remove('text-rose-300', 'bg-rose-500/20', 'border-rose-400/40');
+      localStorage.setItem('jsd-camera', 'off');
+      showToast('Live video off.');
+    }
+
+    async function askJoshua(text, { card = true, look = false } = {}) {
       stopSpeaking();
-      lastAnswer = { q: text, text: '', pending: true };
+      if (!look) cam.lastTalk = Date.now();
+      const frames = videoFrames();
+      if (look && !frames.length) return;
+      lastAnswer = { q: look ? 'Joshua noticed something' : text, text: '', pending: true };
       if (card) openSmartCard('answer');
-      setOrbState('thinking');
+      setOrbState('thinking', look ? 'Joshua noticed something...' : undefined);
       const controller = new AbortController();
       replyAbort = controller;
       streamDone = false;
       let musicChanged = false;
       try {
-        const r = await api('', { messages: [{ role: 'user', content: text }], systemPrompt: '', voice: true, stream: true }, 90000, controller.signal);
+        const r = look
+          ? await api('look', { frames, voice: true }, 45000, controller.signal)
+          : await api('', { messages: [{ role: 'user', content: text }], systemPrompt: '', voice: true, stream: true, ...(frames.length ? { frames } : {}) }, 90000, controller.signal);
+        if (look && !r.ok) return;
         if (!r.ok) {
           const d = await r.json().catch(() => ({}));
           throw new Error(d.code === 'text_daily_limit' ? (d.error || "Joshua has used up today's free AI messages.")
@@ -386,7 +487,7 @@
             const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
             if (!line) continue;
             let ev; try { ev = JSON.parse(line); } catch { continue; }
-            if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
+            if (ev.t === 'text') { if (look && activeCardType !== 'answer') openSmartCard('answer'); lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
             else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
             else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
             else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; }
@@ -394,7 +495,7 @@
           }
         }
       } catch (e) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !look) {
           lastAnswer.text = lastAnswer.text || (e.name === 'AbortError' ? 'Joshua took too long to answer. Try again.' : e.message);
           showToast(e.message && e.name !== 'AbortError' ? e.message : 'Joshua took too long to answer.');
         }
@@ -859,4 +960,6 @@
       setInterval(async () => { await refreshAll(); setConnected(loaded); }, 5 * 60e3);
       setInterval(refreshMusic, 20000);
       api('warm', {}, 20000).catch(() => {});
+      paintConvo();
+      if (localStorage.getItem('jsd-camera') === 'on') startCamera(true);
     };

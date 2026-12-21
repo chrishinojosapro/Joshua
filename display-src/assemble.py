@@ -116,10 +116,32 @@ s = one(s, '''text-sm font-semibold text-white transition">Save</button>
       </div>''', '''text-sm font-semibold text-white transition">Save</button>
         </span>
       </div>''')
+# camera + conversation buttons beside the mic, and the live video tile
+s = one(s, 'onclick="startVoiceRecognition()"', 'onclick="micTapped()"')
+i = s.index('        id="micBtn"'); i = s.rfind('<button', 0, i)
+btn = 'class="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white transition shrink-0"'
+s = s[:i] + f"""<button type="button" id="camBtn" onclick="toggleCamera()" {btn} title="Live video: let Joshua see you" aria-label="Live video">
+        <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.55-2.28A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.9L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+      </button>
+      <button type="button" id="convoBtn" onclick="toggleConvo()" {btn} title="Conversation mode" aria-label="Conversation mode" aria-pressed="true">
+        <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0113.66-5.66M20 12a8 8 0 01-13.66 5.66M17.66 3v3.34H14.3M6.34 21v-3.34H9.7" /></svg>
+      </button>
+      """ + s[i:]
+tile = """
+  <!-- LIVE VIDEO (Joshua can see you) -->
+  <div id="camTile" class="fixed top-3 left-1/2 -translate-x-1/2 z-30 hidden flex-col items-center gap-1.5 pointer-events-auto">
+    <div class="relative w-[208px] h-[124px] rounded-2xl overflow-hidden border border-white/15 shadow-[0_10px_40px_rgba(0,0,0,0.5)] bg-black">
+      <video id="camVideo" class="absolute inset-0 w-full h-full object-cover -scale-x-100" playsinline muted autoplay></video>
+      <div id="camFlash" class="absolute inset-0 bg-white opacity-0 transition-opacity duration-150 pointer-events-none"></div>
+      <button type="button" onclick="toggleCamera()" class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/55 text-white/90 text-sm flex items-center justify-center" aria-label="Turn off live video">✕</button>
+    </div>
+    <span class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse"></span>Live · Joshua can see you</span>
+  </div>
+"""
 # ringing overlay + close the app wrapper, then the scripts
 i = s.index('  <!-- =========================================================\n       APPLICATION LOGIC & AI ORB ENGINE')
 j = s.index('</body>')
-s = s[:i] + '''  <!-- ALARM / REMINDER / TIMER RINGING -->
+s = s[:i] + tile + '''  <!-- ALARM / REMINDER / TIMER RINGING -->
   <div id="ringOverlay" class="fixed inset-0 z-[70] hidden items-center justify-center p-6 bg-black/80 backdrop-blur-md">
     <div class="frost-panel w-full max-w-lg p-10 flex flex-col items-center gap-5 text-center">
       <span class="text-5xl">⏰</span>
