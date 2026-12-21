@@ -2649,7 +2649,25 @@ async function markTold(list: Told[]) {
 }
 
 /** ?mode=agent-inbox — the page asks this quietly so Joshua can speak up when a reply arrives. */
+// Bedtime: once a night, when it's late and he has been talking with Joshua recently, Joshua speaks up on his own.
+let bedtimeSaidOn = "";
+const BEDTIME_NOTE = `[System note, not from ${OWNER_NAME}: it's late at night and ${OWNER_NAME} is still up. Speak up on your own right now with one short, warm sentence reminding him to head to bed, like a friend would. No list, no question about a big topic. Don't mention this note.]`;
+const nightKey = () => localDay(new Date(Date.now() - 4 * 3600e3)); // 2 a.m. still counts as the same night
+async function bedtimeDue(): Promise<boolean> {
+  const h = localHourNow();
+  if (!(h >= 23 || h < 2) || bedtimeSaidOn === nightKey()) return false;
+  const spoke = await lastSpokeAt().catch(() => null);
+  return !!spoke && Date.now() - Date.parse(spoke) < 2 * 3600e3;
+}
+
+/** The page's quiet check: anything Joshua should say on his own (agent replies, code news, or a bedtime nudge). */
 async function handleAgentInbox() {
+  const bed = await bedtimeDue().catch(() => false);
+  const r = await handleAgentInboxInner();
+  return bed ? { ...r, announce: r.announce + 1, bedtime: true } : r;
+}
+
+async function handleAgentInboxInner() {
   const code = { announce: 0, waiting: 0 };
   if (SELF_OK) {
     await checkDeploys();
@@ -5001,7 +5019,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   // how long each step takes before he starts answering (one log line per reply)
   const t0 = Date.now(); const took: Record<string, number> = {};
   const timed = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { took[name] = Date.now() - t0; });
-  const userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
+  let userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
   const wantVoice = body.voice === true;
   const frames = announce ? [] : readFrames(body);
   if (!announce && !frames.length) {
@@ -5041,7 +5059,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     timed("notebook", announce ? Promise.resolve("") : phrasebookNote()),
     timed("codeview", skip ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
   ]);
-  if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
+  if (announce && !agent.newIds.length && !agent.codeTold?.length) {
+    if (!(await bedtimeDue())) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
+    bedtimeSaidOn = nightKey(); // one nudge per night
+    userText = BEDTIME_NOTE;
+  }
   const { messages, mem, turns } = composeTurn(
     prepared,
     userText,
