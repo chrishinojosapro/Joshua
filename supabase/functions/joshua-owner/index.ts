@@ -1821,11 +1821,10 @@ async function selfContext(userText: string): Promise<string> {
   const display = `\n\n${await displaySection().catch(() => "")}`;
   if (!SELF_CUE.test(userText)) return capabilitiesSection() + display + cron;
   let d: Record<string, unknown> | null = null;
-  try {
-    d = await Promise.race([selfInspect(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
-  } catch (e) {
-    console.error("self inspect failed", e);
-  }
+  // the last self-inspection answers right away (it counts every row, which is slow on the Portal); a fresh one loads behind it
+  const fresh = selfInspect().catch((e) => (console.error("self inspect failed", e), null));
+  if (self.data) d = self.data;
+  else d = await Promise.race([fresh, new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
   return `${capabilitiesSection()}${display}\n\n${supabaseSection(d ?? self.data)}${cron}`;
 }
 
@@ -2981,8 +2980,12 @@ async function weatherNow(): Promise<Record<string, unknown> | null> {
 /** What's on Chris's display, for Joshua's own context (short). */
 async function displaySection(): Promise<string> {
   let items: DisplayItem[] = [];
-  try { items = await Promise.race([displayItems(), new Promise<DisplayItem[]>((r) => setTimeout(() => r(displayCache.items), 1500))]); } catch { /* table not there yet */ }
-  const w = await Promise.race([weatherNow(), new Promise<null>((r) => setTimeout(() => r(weatherCache.data as null), 1500))]) as Record<string, any> | null;
+  const capped = <T,>(p: Promise<T>, fallback: () => T, ms = 1200) => Promise.race([p.catch(() => fallback()), new Promise<T>((r) => setTimeout(() => r(fallback()), ms))]);
+  const [list, w] = await Promise.all([
+    capped(displayItems(), () => displayCache.items),
+    capped(weatherNow(), () => weatherCache.data as Record<string, any> | null) as Promise<Record<string, any> | null>,
+  ]);
+  items = list ?? [];
   const now = Date.now();
   const when = (v: string | null) => (v ? localTime(new Date(v)) : "no time set");
   const open = (k: DisplayKind) => items.filter((i) => i.kind === k && !i.done);
@@ -5099,7 +5102,11 @@ function semanticInTime(userText: string, ctx: Promise<Prepared>): Promise<Seman
   return Promise.race([search, new Promise<Semantic>((r) => setTimeout(() => r(noSemantic()), SEMANTIC_WAIT_MS))]);
 }
 // warm the search: load the embedding model and the saved vectors once at start-up, not on Chris's first message
-setTimeout(() => { semanticSearch("warming up", Promise.resolve({ turns: [] } as unknown as Prepared)).catch(() => {}); }, 3000);
+setTimeout(() => {
+  semanticSearch("warming up", Promise.resolve({ turns: [] } as unknown as Prepared)).catch(() => {});
+  selfInspect().catch(() => {}); // and his self-inspection, so questions about himself never wait for it
+  weatherNow().catch(() => {});
+}, 3000);
 
 async function semanticSearch(userText: string, ctx: Promise<Prepared>): Promise<Semantic> {
   try {
