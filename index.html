@@ -947,6 +947,7 @@
 
     // Timer (kept across reloads)
     let timer = store.get('timer', { total: 300, endsAt: 0, remaining: 300, running: false });
+    let lastTimerCommandAt = 0; // when a timer command was last accepted (repeats within 3 seconds are ignored)
 
     const ENDPOINT = () => `${$('ownerPanel').dataset.project}/functions/v1/joshua-owner`;
     function api(mode, body = {}, timeoutMs = 15000, signal = null) {
@@ -1326,6 +1327,8 @@
           activeNoteId = it.id; openSmartCard('notes'); showToast('Note saved'); return;
         }
         if ((m = /(?:set\s+(?:a\s+)?)?(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours)\s+timer|timer\s+(?:for\s+)?(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours)/i.exec(q))) {
+          if (Date.now() - lastTimerCommandAt < 3000) return; // repeat of a timer command just handled: ignore
+          lastTimerCommandAt = Date.now();
           const n = Number(m[1] || m[3]); const u = (m[2] || m[4]).toLowerCase();
           startTimer(u.startsWith('s') ? n : u.startsWith('h') ? n * 3600 : n * 60);
           openSmartCard('timer'); return;
