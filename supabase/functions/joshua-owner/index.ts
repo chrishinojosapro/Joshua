@@ -2242,8 +2242,14 @@ setTimeout(async () => {
 }, 1500);
 const TO_CLAUDE = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)(?: the| using)? (?:claude|cloud|clawed|claud)(?: brain| ai| model| api)?(?: please)?$/i;
 const TO_LOCAL = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)?(?: the| your| using)? (?:local|offline|on ?device|portal)(?: one| brain| ai| model| mode)?(?: please)?$/i;
+const WHICH_BRAIN = /^(?:hey |okay |ok |so )?(?:joshua )?(?:(?:what|which) (?:ai |language )?(?:brain|model|ai)(?: are you| is this| do you)?(?: running| using| use| on| run)*(?: right now| now)?|(?:are you|do you know (?:that )?you(?:'?re| are)|did you know (?:that )?you(?:'?re| are)) (?:still )?(?:running |using |on |in )*(?:a |the |your )?(?:local|offline|claude|on ?device)(?: ?ly)?(?: brain| model| ai| mode)?(?: right now| now)?)(?: joshua)?$/i;
 async function switchBrain(userText: string): Promise<string | null> {
   const q = userText.replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (WHICH_BRAIN.test(q)) {
+    return mainAI === "local"
+      ? "I'm on my local brain, a small model running right here on the Portal. Harder stuff goes to OpenRouter's free models."
+      : "I'm on Claude right now. You can switch me to the local brain anytime.";
+  }
   if (TO_CLAUDE.test(q)) {
     if (!CLAUDE) return "I can't, Claude isn't set up on the Portal.";
     return (await setMainAI("claude")) ? "Okay, I'm on Claude now." : "That didn't save, so I'm staying where I am.";
@@ -2290,7 +2296,7 @@ function localSystem(rows: Memory[]): string {
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.importance - a.importance)
     .slice(0, 6)
     .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
-  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
+  return `You are Joshua, an AI. Your brain is a small model running on the Portal, a screen in his home, not in the cloud. You are talking out loud with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
 
 What you know about your friend:
 His name is ${OWNER_NAME}.
