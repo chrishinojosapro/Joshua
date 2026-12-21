@@ -241,7 +241,6 @@
       const t = String(text || '').trim();
       if (!t) { endConvo(); setOrbState('idle'); return; }
       $('commandInput').value = '';
-      showToast(`I heard: ${t.slice(0, 115)}`);
       submitQuery(t);
     }
     function voskWake() { // you said his name: chime and listen (cutting him off if he's talking)
@@ -397,7 +396,6 @@
           }, '');
           if (heardText) {
             $('commandInput').value = '';
-            showToast(`I heard: ${heardText.slice(0, 115)}${heardText.length > 115 ? '…' : ''}`);
             submitQuery(heardText);
           }
           else { endConvo(); setOrbState('idle'); showToast("Didn't catch that. Tap the orb to try again."); }
