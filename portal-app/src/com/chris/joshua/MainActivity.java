@@ -20,8 +20,6 @@ import java.io.File;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
-import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
 
 // Joshua's Smart Display, full screen on the Portal Go. The page lives on GitHub Pages; Joshua's brain is on this Portal.
 public class MainActivity extends Activity {
@@ -42,50 +40,81 @@ public class MainActivity extends Activity {
     PermissionRequest pending;
     String[] pendingRes;
 
-    // ----- Vosk: offline speech recognition inside the app. It hears continuously and hands the page
-    // each phrase the moment you stop talking (and what you're saying while you say it).
-    Model voskModel; SpeechService speech; boolean voskLoading, voskWanted;
+    // ----- Vosk: offline speech recognition inside the app. It hears continuously, shows the page what
+    // you're saying as you say it, and the moment you stop it hands the page the phrase's text AND its audio
+    // (16 kHz PCM), so the page can have Whisper write it down accurately.
+    Model voskModel; Thread listenThread; volatile boolean listening; boolean voskLoading, voskWanted;
     File voskDir() { File d = getExternalFilesDir(null); return d == null ? null : new File(d, "vosk-model"); }
     boolean voskReady() { File d = voskDir(); return d != null && new File(d, "am/final.mdl").exists(); }
-    void toPage(final String kind, final String text) {
+    void toPage(final String kind, final String text, final String pcm) {
         runOnUiThread(new Runnable() { public void run() {
-            if (web != null) web.evaluateJavascript("window.onVosk&&window.onVosk(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + ")", null);
+            if (web != null) web.evaluateJavascript("window.onVosk&&window.onVosk(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + (pcm == null ? "" : ",\"" + pcm + "\"") + ")", null);
         } });
     }
+    void toPage(String kind, String text) { toPage(kind, text, null); }
     static String field(String json, String key) { try { return new JSONObject(json).optString(key, ""); } catch (Exception e) { return ""; } }
-    final RecognitionListener heard = new RecognitionListener() {
-        public void onPartialResult(String h) { String t = field(h, "partial"); if (t.length() > 0) toPage("partial", t); }
-        public void onResult(String h) { String t = field(h, "text"); if (t.length() > 0) toPage("final", t); }
-        public void onFinalResult(String h) { String t = field(h, "text"); if (t.length() > 0) toPage("final", t); }
-        public void onError(Exception e) { toPage("error", String.valueOf(e)); voskStop(); keeper.postDelayed(new Runnable() { public void run() { if (voskWanted) voskStart(); } }, 3000); }
-        public void onTimeout() { voskStop(); if (voskWanted) voskStart(); }
-    };
+    static final int RATE = 16000, MAX_UTTER = RATE * 9, PREROLL = RATE * 6 / 10;
     void voskStart() { // UI thread
         voskWanted = true;
-        if (speech != null || voskLoading || !voskReady()) return;
+        if (listening || voskLoading || !voskReady()) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 2); return; }
         voskLoading = true;
-        new Thread(new Runnable() { public void run() {
-            try {
-                if (voskModel == null) voskModel = new Model(voskDir().getAbsolutePath());
-                final Recognizer r = new Recognizer(voskModel, 16000.0f);
-                runOnUiThread(new Runnable() { public void run() {
-                    try {
-                        if (!voskWanted) { r.close(); return; }
-                        speech = new SpeechService(r, 16000.0f);
-                        speech.startListening(heard);
-                        toPage("ready", "");
-                    } catch (Exception e) { toPage("error", String.valueOf(e)); }
-                    finally { voskLoading = false; }
-                } });
-            } catch (Throwable e) { voskLoading = false; toPage("error", String.valueOf(e)); }
-        } }).start();
+        listening = true;
+        listenThread = new Thread(new Runnable() { public void run() { listenLoop(); } });
+        listenThread.start();
     }
-    void voskStop() { if (speech != null) { try { speech.stop(); speech.shutdown(); } catch (Exception e) { } speech = null; } }
+    void listenLoop() {
+        android.media.AudioRecord rec = null; Recognizer r = null;
+        try {
+            if (voskModel == null) voskModel = new Model(voskDir().getAbsolutePath());
+            r = new Recognizer(voskModel, (float) RATE);
+            int min = android.media.AudioRecord.getMinBufferSize(RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+            rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
+            rec.startRecording();
+            voskLoading = false;
+            toPage("ready", "");
+            short[] buf = new short[RATE / 10];             // 100 ms at a time
+            short[] pre = new short[PREROLL]; int preLen = 0; // the moment just before you start talking
+            short[] utter = new short[MAX_UTTER]; int len = 0; boolean speaking = false;
+            while (listening) {
+                int n = rec.read(buf, 0, buf.length);
+                if (n <= 0) continue;
+                if (speaking) { int k = Math.min(n, MAX_UTTER - len); System.arraycopy(buf, 0, utter, len, k); len += k; }
+                else { // keep the last 0.6 s
+                    if (preLen + n > PREROLL) { int drop = preLen + n - PREROLL; System.arraycopy(pre, drop, pre, 0, preLen - drop); preLen -= drop; }
+                    System.arraycopy(buf, 0, pre, preLen, n); preLen += n;
+                }
+                if (r.acceptWaveForm(buf, n)) {
+                    String t = field(r.getResult(), "text");
+                    if (t.length() > 0) toPage("final", t, speaking && len > RATE / 4 && len < MAX_UTTER ? pcm64(utter, len) : null);
+                    speaking = false; len = 0; preLen = 0;
+                } else {
+                    String t = field(r.getPartialResult(), "partial");
+                    if (t.length() > 0) {
+                        if (!speaking) { speaking = true; System.arraycopy(pre, 0, utter, 0, preLen); len = preLen; System.arraycopy(buf, 0, utter, len, n); len += n; }
+                        toPage("partial", t);
+                    }
+                }
+            }
+        } catch (Throwable e) {
+            toPage("error", String.valueOf(e));
+            if (voskWanted) keeper.postDelayed(new Runnable() { public void run() { if (voskWanted && !listening) voskStart(); } }, 3000);
+        } finally {
+            voskLoading = false; listening = false;
+            try { if (rec != null) { rec.stop(); rec.release(); } } catch (Exception e) { }
+            try { if (r != null) r.close(); } catch (Exception e) { }
+        }
+    }
+    static String pcm64(short[] s, int n) {
+        byte[] b = new byte[n * 2];
+        for (int i = 0; i < n; i++) { b[i * 2] = (byte) (s[i] & 0xff); b[i * 2 + 1] = (byte) ((s[i] >> 8) & 0xff); }
+        return android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
+    }
+    void voskStop() { listening = false; }
 
     public class Native {
         @JavascriptInterface public boolean isApp() { return true; }
-        @JavascriptInterface public String version() { return "1.6"; }
+        @JavascriptInterface public String version() { return "1.7"; }
         @JavascriptInterface public boolean hasVosk() { return voskReady(); }
         // the page tells the app when the next alarm rings; Android wakes the Portal and opens Joshua just before it
         @JavascriptInterface public void setNextAlarm(final double atMs) { runOnUiThread(new Runnable() { public void run() { scheduleWake((long) atMs); } }); }
@@ -143,7 +172,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.6");
+        s.setUserAgentString(s.getUserAgentString() + " JoshuaPortal/1.7");
         web.addJavascriptInterface(new Native(), "JoshuaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {

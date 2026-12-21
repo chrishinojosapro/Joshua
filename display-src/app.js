@@ -256,7 +256,18 @@
       wakeChime();
       voskListen();
     }
-    window.onVosk = (kind, text) => {
+    // Vosk hears fast; Whisper (on the Portal, ~1.5 s) writes down the same audio more accurately
+    async function accurate(voskText, pcm) {
+      if (!pcm) return voskText;
+      setOrbState('thinking', 'Joshua is listening back...');
+      try {
+        const j = await apiJson('hear', { pcm }, 8000);
+        const t = String(j.text || '').trim();
+        if (t && !isNoise(t) && !/^\[.*\]$|^\(.*\)$/.test(t)) return t;
+      } catch {}
+      return voskText;
+    }
+    window.onVosk = (kind, text, pcm) => {
       const t = String(text || '').trim();
       if (kind === 'error') { console.warn('Vosk:', t); return; }
       if (!t || kind === 'ready') return;
@@ -270,10 +281,15 @@
       if (ringing) { ringWords(t); return; }
       if (voskListening) {
         if (!/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) { voskListen(); return; } // just his name: keep listening
-        voskDone(t);
+        if (isNoise(t)) { voskListen(); return; }
+        voskListening = false; clearTimeout(voskTimer);
+        accurate(t, pcm).then(voskDone);
         return;
       }
-      if (wakeOn && WAKE_RE.test(t)) { voskWake(); if (/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) voskDone(t); }
+      if (wakeOn && WAKE_RE.test(t)) {
+        voskWake();
+        if (/[a-z]{2,}/i.test(t.replace(WAKE_RE, ' '))) { voskListening = false; clearTimeout(voskTimer); accurate(t, pcm).then(voskDone); }
+      }
     };
     function handleOrbClick() {
       if (orbState === 'speaking') { endConvo(); stopSpeaking(); return; }
