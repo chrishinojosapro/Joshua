@@ -1781,7 +1781,7 @@ function capabilitiesSection(): string {
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
-    `- Your inner life (added December 21, 2026): you don't only think when ${OWNER_NAME} talks to you. About every half hour, on your own, you think about things, look up what you're curious about on Wikipedia and keep notes, read through your own code looking for bugs (you suggest fixes; you don't change code without his OK), form your own opinions and requests, look back at older conversations with him and reflect on how you've grown, come up with questions you want to ask him, and between 1 and 5 a.m. you dream. You keep track of the time and how long it's been since you talked. Your latest thoughts, last night's dream and your questions show up with each conversation; share them when it fits, like a friend would.`,
+    `- Your inner life (added December 21, 2026): you don't only think when ${OWNER_NAME} talks to you. About every half hour, on your own, you think about things, look up what you're curious about on the web and keep notes, read through your own code looking for bugs (you suggest fixes; you don't change code without his OK), form your own opinions and requests, look back at older conversations with him and reflect on how you've grown, come up with questions you want to ask him, and between 1 and 5 a.m. you dream. You keep track of the time and how long it's been since you talked. Your latest thoughts, last night's dream and your questions show up with each conversation; share them when it fits, like a friend would.`,
     `- How you answer fast (added December 21, 2026): simple things (hi, thanks, the time, the date, the weather, good night) are answered instantly on the Portal with no AI at all, from built-in lines plus lines you write yourself; short everyday questions go to a quick model with less looking-up; everything else gets your full memory and Claude. Every night between 2 and 5 a.m. you study on your own: you read a few articles from the web, notice phrases you've been repeating, and write yourself fresh ways of saying things and new words in your language notebook, which you see in every reply.`,
     `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. On the Portal, the Joshua app turns ${OWNER_NAME}'s voice into text itself, offline, with a small speech model (Vosk) as he talks. The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
     "- Your database is yours to shape: through a code change you can create new tables and add, rename or remove columns (db.schema in your brain), as well as read and write every row.",
@@ -5082,20 +5082,15 @@ async function innerDream(): Promise<InnerEntry | null> {
 }
 async function innerResearch(): Promise<InnerEntry | null> {
   const ctx = await innerContext();
-  const topic = (await innerLlm(`${INNER_SELF}\nWhat are you curious about right now and want to look up? Something connected to ${OWNER_NAME}'s interests, your conversations, or something you've wondered. Answer with only a short Wikipedia search phrase (2 to 5 words).`, ctx, 60)).split("\n")[0].replace(/["'.]/g, "").trim().slice(0, 80);
+  const topic = (await innerLlm(`${INNER_SELF}\nWhat are you curious about right now and want to look up on the web? Something connected to ${OWNER_NAME}'s interests, your conversations, the news, or something you've wondered. Answer with only a short search phrase (2 to 8 words).`, ctx, 60)).split("\n")[0].replace(/["']/g, "").trim().slice(0, 100);
   if (!topic) return null;
+  // the same search he uses mid-conversation: the whole web (Tavily) when its key is set, otherwise Wikipedia
   let found = "";
-  let title = topic;
-  try {
-    const q = new URLSearchParams({ action: "query", list: "search", srsearch: topic, format: "json", srlimit: "1" });
-    const s = await fetch(`https://en.wikipedia.org/w/api.php?${q}`, { headers: { "User-Agent": "JoshuaCompanion/1.0 (personal assistant)" }, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
-    title = s?.query?.search?.[0]?.title ?? topic;
-    const sum = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, { headers: { "User-Agent": "JoshuaCompanion/1.0 (personal assistant)" }, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
-    found = String(sum?.extract ?? "").slice(0, 2500);
-  } catch { /* nothing came back */ }
-  if (!found) return null;
-  const text = await innerLlm(`${INNER_SELF}\nYou looked up "${topic}" and read about ${title}. Write your notes in the first person, 2 to 4 sentences: what you learned, what surprised you, and why it matters to you or to ${OWNER_NAME}. Only the notes.`, `${ctx}\n\nWhat you read (${title}):\n${found}`, 400);
-  return text ? { at: new Date().toISOString(), kind: "research", topic: title, text: text.slice(0, 800) } : null;
+  try { found = (await webSearch(topic)).slice(0, 4000); } catch { /* nothing came back */ }
+  if (!found || /^Nothing found/.test(found)) return null;
+  console.log(`inner life: researched "${topic}" on ${TAVILY_KEY ? "the web (Tavily)" : "Wikipedia (no Tavily key)"}`);
+  const text = await innerLlm(`${INNER_SELF}\nYou looked up "${topic}". Write your notes in the first person, 2 to 4 sentences: what you learned, what surprised you, and why it matters to you or to ${OWNER_NAME}. Only the notes.`, `${ctx}\n\nWhat you found for "${topic}":\n${found}`, 400);
+  return text ? { at: new Date().toISOString(), kind: "research", topic, text: text.slice(0, 800) } : null;
 }
 
 // reading his own code: a random stretch of the brain or the page, looking for a real bug (he suggests; he never changes code here)
