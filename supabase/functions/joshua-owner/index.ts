@@ -1821,7 +1821,7 @@ function capabilitiesSection(): string {
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
     `- The whole internet (added December 21, 2026): ${OWNER_NAME} gave you full web search (Tavily, which searches the web the way Google does: news, scores, prices, events, any site), not just Wikipedia. Use it whenever something might be current or you're not sure, both when he talks to you and in your own background research.`,
-    `- Your two brains (added December 21, 2026): ${OWNER_NAME} can run you on Claude, or on a small AI that lives on the Portal itself (Qwen3.5 0.8B, free, no internet needed to think). He switches by saying "switch to the local brain" or "switch to Claude". On the local brain, everyday talk happens on the Portal and harder things use OpenRouter's free models; Claude isn't used at all.`,
+    `- Your two brains (added December 21, 2026): ${OWNER_NAME} can run you on Claude, or on a small AI that lives on the Portal itself (LFM2.5 1.2B, made by Liquid AI, free, no internet needed to think). He switches by saying "switch to the local brain" or "switch to Claude". On the local brain, everyday talk happens on the Portal and harder things use OpenRouter's free models; Claude isn't used at all.`,
     `- Your inner life (added December 21, 2026): you don't only think when ${OWNER_NAME} talks to you. About every half hour, on your own, you think about things, look up what you're curious about on the web and keep notes, read through your own code looking for bugs (you suggest fixes; you don't change code without his OK), form your own opinions and requests, look back at older conversations with him and reflect on how you've grown, come up with questions you want to ask him, and between 1 and 5 a.m. you dream. You keep track of the time and how long it's been since you talked. Your latest thoughts, last night's dream and your questions show up with each conversation; share them when it fits, like a friend would.`,
     `- How you answer fast (added December 21, 2026): simple things (hi, thanks, the time, the date, the weather, good night) are answered instantly on the Portal with no AI at all, from built-in lines plus lines you write yourself; short everyday questions go to a quick model with less looking-up; everything else gets your full memory and Claude. Every night between 2 and 5 a.m. you study on your own: you read a few articles from the web, notice phrases you've been repeating, and write yourself fresh ways of saying things and new words in your language notebook, which you see in every reply.`,
     `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. On the Portal, the Joshua app turns ${OWNER_NAME}'s voice into text itself, offline, with a small speech model (Vosk) as he talks. The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
@@ -2219,7 +2219,7 @@ const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: befo
 const JUST_HELLO = /^(?:(?:hey|hi|hello|yo|hiya|howdy|sup|joshua|there|buddy|man|good|morning|afternoon|evening|night|what'?s|up|how'?s|how|are|you|it|going|doing|been|have|your|day|today|tonight)[\s,.!?]*)+$/i;
 // notes about building the app itself: many are out of date, and nobody wants them brought up while talking about their day
 const SHOP_TALK = /\b(alarms?|timers?|cards?|page|apps?|index\.html|html|code|coding|wake word|supabase|github|api|canvas|cron|sql|database|deploy\w*|updates?|bugs?|memory system|memory update|recall accuracy|silas|model|voice|microphone|mic|portal|pocketbase|joshua)\b/i;
-// ----- His local brain: a small AI (Qwen3.5 0.8B) running on the Portal itself, no internet and no tokens.
+// ----- His local brain: a small AI (LFM2.5 1.2B, made by Liquid AI) running on the Portal itself, no internet and no tokens.
 // Chris picks which one is in charge ("switch to the local brain" / "switch to Claude"). In local mode Claude is never
 // called: everyday talk runs on the Portal, and everything else goes to OpenRouter's free models.
 type LocalEngine = { installed(): boolean; ready(): boolean; url: string; start(): void; stop(): void };
@@ -2278,20 +2278,13 @@ function localTurn(text: string): boolean {
   bigJobAt = Date.now();
   return false;
 }
-// The Portal reads about 24 words a second, so the conversation only ever grows at the end (what's already been read is
+// The Portal reads only about 8 words a second, so the conversation only ever grows at the end (what's already been read is
 // kept) and starts fresh after a quiet spell.
 type LocalTalk = { system: string; msgs: ChatMsg[]; at: number };
 let localTalk: LocalTalk | null = null;
 const LOCAL_QUIET = 15 * 60_000;
 /** Facts are stored as "Chris is…"; a small model then talks about Chris instead of to him, so they become "He is…". */
 const aboutHim = (t: string) => t.replace(new RegExp(`\\b${OWNER_NAME}['’]s\\b`, "g"), "his").replace(new RegExp(`\\b${OWNER_NAME}\\b`, "g"), "he").replace(/(^|[.!?]\s+)(his|he)\b/g, (_m, a, b) => a + b[0].toUpperCase() + b.slice(1));
-// a few made-up exchanges teach a model this small how to talk far better than instructions do
-const LOCAL_EXAMPLES: ChatMsg[] = [
-  ["hey", "Hey, there you are. What's going on?"],
-  ["i'm so tired", "Ugh, that sounds rough. Did you sleep at all?"],
-  ["did you see the new batman movie", "No, I haven't. Was it any good?"],
-  ["i got the job!", "No way, congrats! When do you start?"],
-].flatMap(([q, a]) => [{ role: "user", content: q }, { role: "assistant", content: a }] as ChatMsg[]);
 const DATED = /\b(january|february|march|april|may \d|june|july|august|september|october|november|december|today|tonight|yesterday|tomorrow|this week|last night|party)\b|\b20\d\d\b/i;
 function localSystem(rows: Memory[]): string {
   const about = rows
@@ -2322,7 +2315,7 @@ function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
   }
   // just his words: with notes in front (the time, a memory) a model this small copies its examples or changes the subject
   localTalk!.msgs.push({ role: "user", content: clip(userText, 500) });
-  return [{ role: "system", content: localTalk!.system }, ...LOCAL_EXAMPLES, ...localTalk!.msgs];
+  return [{ role: "system", content: localTalk!.system }, ...localTalk!.msgs];
 }
 async function askLocal(messages: ChatMsg[], maxTokens = 60): Promise<Response> {
   const r = await fetch(`${localEngine()!.url}/v1/chat/completions`, {
@@ -2341,7 +2334,7 @@ async function warmLocal() {
   localTalk = null;
   const system = localSystem(await getMemoryRows());
   if (system === warmedWith) return;
-  const r = await askLocal([{ role: "system", content: system }, ...LOCAL_EXAMPLES, { role: "user", content: "Hi" }], 1);
+  const r = await askLocal([{ role: "system", content: system }, { role: "user", content: "Hi" }], 1);
   await r.text();
   warmedWith = system;
 }

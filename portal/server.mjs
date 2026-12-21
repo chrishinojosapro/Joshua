@@ -46,8 +46,9 @@ const stopWhisper = () => { if (whisperProcess && !whisperProcess.killed) whispe
 startWhisper();
 
 // His local brain: a small AI run by llama.cpp (Termux package llama-cpp), started only when Chris puts it in charge.
-// It needs about 200 MB plus the 500 MB model file, so Whisper steps aside while it runs, and it pauses while the updater builds a new version.
-const localModel = process.env.JOSHUA_LOCAL_MODEL || path.join(process.env.HOME || "", "models/Qwen3.5-0.8B-Q4_0.gguf");
+// It needs about 70 MB plus the 700 MB model file, so Whisper steps aside while it runs, and it pauses while the updater builds a new version.
+const localModels = ["LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf", "Qwen3.5-0.8B-Q4_0.gguf"].map((f) => path.join(process.env.HOME || "", "models", f)); // best first
+const localModel = process.env.JOSHUA_LOCAL_MODEL || localModels.find((f) => fs.existsSync(f)) || localModels[0];
 const pauseFile = path.join(here, ".local-ai-pause");
 const paused = () => { try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
 const localAI = {
