@@ -1400,8 +1400,41 @@ function localDayStart(daysBack: number, base = new Date()): Date {
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
+/** A specific calendar day written out: "December 20, 2026", "Dec 20", "12/20/2026" -> that whole day (Joshua's time zone). */
+function explicitDay(text: string, now: Date): { since: Date; until: Date; label: string } | null {
+  const t = text.toLowerCase();
+  let month = -1;
+  let day = 0;
+  let year = 0;
+  const named = t.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/);
+  if (named) {
+    const prefix = named[1].slice(0, 3);
+    month = MONTHS.findIndex((x) => x.toLowerCase().startsWith(prefix));
+    day = Number(named[2]);
+    year = named[3] ? Number(named[3]) : 0;
+  } else {
+    const numeric = t.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/);
+    if (!numeric) return null;
+    month = Number(numeric[1]) - 1;
+    day = Number(numeric[2]);
+    year = numeric[3] ? Number(numeric[3]) : 0;
+  }
+  const localYear = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric" }).format(now));
+  if (!year) year = localYear;
+  if (month < 0 || month > 11 || day < 1 || day > new Date(Date.UTC(year, month + 1, 0)).getUTCDate()) return null;
+  const start = Date.UTC(year, month, day);
+  const end = Date.UTC(year, month, day + 1);
+  return {
+    since: new Date(start - tzOffsetMs(new Date(start))),
+    until: new Date(end - tzOffsetMs(new Date(end))),
+    label: `${MONTHS[month]} ${day}, ${year}`,
+  };
+}
+
 /** Turns "yesterday", "last Tuesday", "3 days ago", "in March"… into a time window. */
 function timeWindow(text: string): { since: Date; until: Date; label: string } | null {
+  const exact = explicitDay(text, new Date());
+  if (exact) return exact;
   const t = text.toLowerCase();
   const now = new Date();
   const day = (n: number) => localDayStart(n, now);
@@ -1442,7 +1475,7 @@ type RecordsFound = { searched: boolean; window: string | null; turns: Recall[];
 
 async function searchRecords(userText: string): Promise<RecordsFound> {
   const none: RecordsFound = { searched: false, window: null, turns: [], memories: [] };
-  if (!RECALL_CUE.test(userText)) return none;
+  if (!RECALL_CUE.test(userText) && !explicitDay(userText, new Date())) return none;
   const win = timeWindow(userText);
   try {
     const calls = [db.rpc("joshua_recall", { q: userText, max_turns: 10, max_memories: 12 })];
