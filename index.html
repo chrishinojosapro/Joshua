@@ -1021,12 +1021,14 @@
     async function updateItem(id, fields) {
       const j = await apiJson('display', { action: 'update', id, fields });
       D.items = D.items.map((i) => (i.id === id ? j.item : i));
+      if (fields && fields.done === true) dropSnoozeFor(id); // turning an alarm off cancels its snooze too
       updateGlanceWidgets();
       return j.item;
     }
     async function deleteItem(id) {
       await apiJson('display', { action: 'delete', id });
       D.items = D.items.filter((i) => i.id !== id);
+      dropSnoozeFor(id); // so does deleting it
       updateGlanceWidgets();
     }
 
@@ -2174,11 +2176,23 @@
       if (open) bits.push(`You have ${open} task${open === 1 ? '' : 's'} on your list.`);
       sayLine(bits.join(' '));
     }
+    function dropSnoozeFor(id) {
+      const sz = store.get('snooze', null);
+      if (sz && sz.id === id) { store.set('snooze', null); try { syncNativeAlarm(); } catch {} }
+    }
+    // a snooze only counts while its alarm still exists and is on (Joshua or another screen may have deleted it)
+    function liveSnooze() {
+      const sz = store.get('snooze', null);
+      if (!sz) return null;
+      const a = sz.id && items('alarm').find((x) => x.id === sz.id);
+      if (!a || (a.done && repeatOf(a) !== 'once')) { store.set('snooze', null); return null; }
+      return sz;
+    }
     function snoozeRing() {
       if (!ringing) return;
       const r = ringing; stopRing(true);
       const at = Date.now() + SNOOZE_MIN * 60e3;
-      store.set('snooze', { at, title: r.title, sub: r.sub });
+      store.set('snooze', { at, title: r.title, sub: r.sub, id: r.id || null });
       showToast(`Snoozed for ${SNOOZE_MIN} minutes`);
     }
     window.snoozeRing = snoozeRing;
@@ -2201,7 +2215,7 @@
           if (t.getTime() > now && ringsOn(a, t.getDay())) { best = Math.min(best, t.getTime()); break; }
         }
       }
-      const sz = store.get('snooze', null);
+      const sz = liveSnooze();
       if (sz && sz.at > now) best = Math.min(best, sz.at);
       return best === Infinity ? 0 : best;
     }
@@ -2222,7 +2236,7 @@
         const mins = alarmMinutes(alarmTimeOf(a));
         const key = `alarm:${a.id}:${minuteKey}`;
         if (mins === now.getHours() * 60 + now.getMinutes() && ringsOn(a, now.getDay()) && !fired.has(key)) {
-          fired.add(key); ring(alarmTimeOf(a), a.title || 'Alarm', 'alarm');
+          fired.add(key); ring(alarmTimeOf(a), a.title || 'Alarm', 'alarm'); if (ringing) ringing.id = a.id;
           if (repeatOf(a) === 'once') updateItem(a.id, { done: true }).catch(() => {}); // a one-time alarm turns itself off
         }
       }
@@ -2232,8 +2246,8 @@
         const due = new Date(r.when_at).getTime();
         if (due <= now.getTime() && now.getTime() - due < 6 * 3600e3 && !fired.has(key)) { fired.add(key); ring('Reminder', r.title); }
       }
-      const sz = store.get('snooze', null);
-      if (sz && sz.at <= now.getTime() && !ringing) { store.set('snooze', null); ring(sz.title, `${sz.sub || 'Alarm'} (snoozed)`, 'alarm'); }
+      const sz = liveSnooze();
+      if (sz && sz.at <= now.getTime() && !ringing) { store.set('snooze', null); ring(sz.title, `${sz.sub || 'Alarm'} (snoozed)`, 'alarm'); if (ringing) ringing.id = sz.id; }
       store.set('fired', [...fired].slice(-200));
       syncNativeAlarm();
     }
