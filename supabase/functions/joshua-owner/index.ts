@@ -4707,6 +4707,9 @@ async function handleGreet(req: Request, body: Body, ctx: Promise<Prepared>): Pr
 async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
   // announce: Joshua speaks up on his own because his agent replied (no message from Chris)
   const announce = body.announce === true;
+  // how long each step takes before he starts answering (one log line per reply)
+  const t0 = Date.now(); const took: Record<string, number> = {};
+  const timed = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { took[name] = Date.now() - t0; });
   const userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
   const wantVoice = body.voice === true;
   const frames = announce ? [] : readFrames(body);
@@ -4719,20 +4722,20 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     : Promise.resolve(null);
   const nothing: RecordsFound = { searched: false, window: null, turns: [], memories: [] };
   const [prepared, keyword, semantic] = await Promise.all([
-    ctx,
-    announce ? nothing : searchRecords(userText),
-    announce ? noSemantic() : semanticSearch(userText, ctx),
+    timed("load", ctx),
+    timed("search", announce ? Promise.resolve(nothing) : searchRecords(userText)),
+    timed("semantic", announce ? noSemantic() : semanticSearch(userText, ctx)),
   ]);
   const found = mergeFound(keyword, semantic);
   const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, shown] = await Promise.all([
-    announce ? "" : codeContext(userText, prepared.turns),
-    selfContext(announce ? "" : userText),
-    agentContext(announce ? "" : userText),
-    announce ? "" : sheetContext(userText, prepared.turns),
-    announce ? "" : spotifyContext(userText, prepared.turns),
-    announce ? "" : glitchContext(userText).catch(() => ""),
-    announce ? "" : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), "")),
-    announce ? null : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null)),
+    timed("code", Promise.resolve(announce ? "" : codeContext(userText, prepared.turns))),
+    timed("self", Promise.resolve(selfContext(announce ? "" : userText))),
+    timed("agent", Promise.resolve(agentContext(announce ? "" : userText))),
+    timed("sheet", Promise.resolve(announce ? "" : sheetContext(userText, prepared.turns))),
+    timed("spotify", Promise.resolve(announce ? "" : spotifyContext(userText, prepared.turns))),
+    timed("glitch", announce ? Promise.resolve("") : glitchContext(userText).catch(() => "")),
+    timed("aware", announce ? Promise.resolve("") : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), ""))),
+    timed("codeview", announce ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) throw new HttpError(409, "nothing_new", "No new reply from the agent.");
   const { messages, mem, turns } = composeTurn(
@@ -4756,10 +4759,12 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     const seeing = messages.map((m, i) => (i === 0 ? { ...m, content: `${m.content}\n\n${note}` } : m));
     return openRouter([...seeing, ...extra], { penalties: true, stream: true, quick }, 60000);
   };
+  took.context = Date.now() - t0;
   const [upstream] = await Promise.all([
-    ask(),
+    timed("model", ask()),
     announce ? Promise.resolve() : addTurn("user", userText),
   ]);
+  console.log(`reply timing (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
 
   const encoder = new TextEncoder();
   let listenerGone = false;
