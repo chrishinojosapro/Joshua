@@ -1,0 +1,80 @@
+// Joshua on the Portal: one public port.
+//   /functions/v1/joshua-owner*        -> Joshua's brain (same paths the page used on Supabase)
+//   /functions/v1/joshua-correspondence -> not moved yet (needs that function's code)
+//   everything else                     -> PocketBase (the page itself, sign-in, admin dashboard)
+import http from "node:http";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const envFile = process.env.JOSHUA_ENV || path.join(here, ".env");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (!m || line.trim().startsWith("#")) continue;
+    let v = m[2];
+    if (/^".*"$|^'.*'$/.test(v)) v = v.slice(1, -1);
+    if (v !== "" && process.env[m[1]] === undefined) process.env[m[1]] = v;
+  }
+}
+process.env.SUPABASE_URL ||= process.env.PUBLIC_URL || "http://localhost:8080";
+process.env.SUPABASE_SERVICE_ROLE_KEY ||= "pocketbase";
+process.env.JOSHUA_MODEL_DIR ||= path.join(here, "models");
+globalThis.__joshuaJobs = [];
+
+await import("./brain.mjs");
+const brain = globalThis.__joshuaHandler;
+if (typeof brain !== "function") throw new Error("brain did not register a handler");
+
+const PB = new URL(process.env.PB_URL || "http://127.0.0.1:8090");
+const PORT = Number(process.env.PORT || 8080);
+
+const readBody = (req) => new Promise((ok, bad) => {
+  const chunks = []; let n = 0;
+  req.on("data", (c) => { n += c.length; if (n > 2_000_000) { bad(new Error("too large")); req.destroy(); } else chunks.push(c); });
+  req.on("end", () => ok(Buffer.concat(chunks)));
+  req.on("error", bad);
+});
+
+async function toBrain(req, res, url) {
+  const body = ["GET", "HEAD"].includes(req.method) ? undefined : await readBody(req);
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
+  const proto = req.headers["x-forwarded-proto"] || (req.headers["cf-visitor"]?.includes("https") ? "https" : "http");
+  const request = new Request(`${proto}://${req.headers.host}${url.pathname}${url.search}`, { method: req.method, headers, body });
+  let response;
+  try { response = await brain(request); }
+  catch (e) { console.error("brain crashed", e); response = new Response(JSON.stringify({ code: "internal", error: "Joshua hit an unexpected error." }), { status: 500 }); }
+  const out = {};
+  response.headers.forEach((v, k) => { out[k] = v; });
+  res.writeHead(response.status, out);
+  if (!response.body) return res.end();
+  for await (const chunk of response.body) res.write(chunk);
+  res.end();
+}
+
+function toPocketBase(req, res) {
+  const p = http.request({ host: PB.hostname, port: PB.port, method: req.method, path: req.url, headers: { ...req.headers, host: PB.host } }, (r) => {
+    res.writeHead(r.statusCode, r.headers);
+    r.pipe(res);
+  });
+  p.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end("PocketBase is not reachable."); });
+  req.pipe(p);
+}
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  try {
+    if (url.pathname === "/functions/v1/joshua-owner" || url.pathname.startsWith("/functions/v1/joshua-owner/")) return await toBrain(req, res, url);
+    if (url.pathname.startsWith("/functions/v1/joshua-correspondence")) {
+      res.writeHead(req.method === "OPTIONS" ? 204 : 503, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(req.method === "OPTIONS" ? "" : JSON.stringify({ error: "Correspondence is unavailable." }));
+    }
+    return toPocketBase(req, res);
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  }
+}).listen(PORT, "0.0.0.0", () => console.log(`Joshua listening on :${PORT} (PocketBase at ${PB.origin})`));

@@ -1,0 +1,25 @@
+# Joshua on the Portal Go
+
+Joshua's brain and data run on Chris's Portal Go (Android, Termux). His page is on GitHub Pages
+(https://chrishinojosapro.github.io/Joshua/) and finds the Portal through `portal.json` on the
+`portal-address` branch, which the Portal keeps up to date.
+
+On the Portal:
+
+| Path | What |
+| --- | --- |
+| `~/pb/` | PocketBase (Joshua's database). Dashboard: `<portal address>/_/` |
+| `~/joshua/` | the running brain (`brain.mjs`, `server.mjs`), settings and keys in `.env`, embedding model |
+| `~/joshua/repo/` | a clone of this repo; the updater builds from it |
+| `~/pb/start.sh` | starts everything; Termux:Boot runs it at boot |
+
+How a change goes live: a commit to `main` that touches the brain or this folder is picked up within a
+minute by `updater.mjs`, built with `build.mjs`, started on port 8081 and health-checked, then swapped in.
+If it fails, the old brain keeps running and the commit is reverted on GitHub. Results are written to
+`joshua_brain_config.portal_deploys`, which Joshua reads to track his own changes. Page changes are
+published by GitHub Pages.
+
+Files here: `pbclient.mjs` (supabase-js style client on PocketBase, plus `db.schema` for table changes),
+`runtime.mjs` (Deno/Supabase globals for Node), `server.mjs` (one port for brain + PocketBase),
+`meta.json` / `collections.json` (the tables that came from Supabase), `import.mjs` (data import),
+`embedder.mjs` (gte-small embeddings on WebAssembly; built to `~/joshua/embed.mjs`).

@@ -1702,7 +1702,8 @@ function capabilitiesSection(): string {
     CLAUDE
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
-    `- You live in a Supabase project: your memories, every conversation turn and your instructions are stored in its database, and your logic runs in an edge function called joshua-owner. Only ${OWNER_NAME}'s account can talk to you.`,
+    `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
+    "- Your database is yours to shape: through a code change you can create new tables and add, rename or remove columns (db.schema in your brain), as well as read and write every row.",
     "- Memory: everything you save lasts across days, weeks and devices; you never start over. After each exchange your memory system saves facts, people (with their names, nicknames and dates), plans, open threads and ongoing situations, and updates or removes what changed. Small moods fade in days; big life events last weeks or months. You write a recap of every day and every week.",
     `- ${OWNER_NAME} controls your memory by voice: \"remember this forever\" pins it (never fades, never overwritten); \"forget that\" really erases it from your memories and your searchable history.`,
     "- Every message, you automatically recall related memories and past moments by meaning (not just matching words), and you can search all past conversation by keyword or date (\"what did I say last Tuesday\").",
@@ -1720,13 +1721,13 @@ function capabilitiesSection(): string {
     VM_OK ? `- You have your own Linux computer in the cloud (Oracle): give it real work with COMPUTER (running code, reading sites and files in depth, building things) and tell ${OWNER_NAME} what it reports.` : "",
     `- You can look things up on the web yourself (news, events, scores, prices, facts${TAVILY_KEY ? "" : "; for now only Wikipedia-style facts, not news"}) with WEB, and check the weather anywhere with WEATHER, and answer from what you find; you don't need ${AGENT_NAME} for a quick lookup. On your own you can't: see his screen (or his camera while video is off), send texts, ${EMAIL_OK ? `email anyone except ${AGENT_NAME} (though ${AGENT_NAME} can)` : "send emails"}, make calls, or message him first. You only talk when he talks to you, so you can't set alarms or timers; you can remember something and bring it up next time.${EMAIL_OK ? ` For anything you can't do yourself, ask ${AGENT_NAME} to do it.` : ""}`,
     SELF_OK
-      ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change and it's published on its own as soon as it's ready (no need to wait for his yes); you can change any part of your code. GitHub checks brain changes and restores the last working version automatically if anything breaks, and he can say "undo that". You never see API keys or passwords.\n- Your tracking is live and complete: every code change has a full HISTORY (which model wrote it, each attempt, safety checks, each GitHub step, pass or fail), and you can search your own code. You also keep a GLITCH LOG: when something goes wrong (the free AI service is busy or out of today's free messages, a reply breaks off, a lookup or the voice fails, or ${OWNER_NAME}'s screen shows an error) it's recorded, and recent entries show up in CONTEXT. Anything earlier in the conversation that says these aren't live yet is out of date.`
+      ? `- You can change your own code (your page and your brain) when ${OWNER_NAME} asks: a coding model writes the change and it's published on its own as soon as it's ready (no need to wait for his yes); you can change any part of your code. Brain changes are built and health-checked on the Portal within a couple of minutes; if one fails, the Portal keeps your last working version running and takes the change back off GitHub. Page changes publish through GitHub Pages. He can say "undo that". You never see API keys or passwords.\n- Your tracking is live and complete: every code change has a full HISTORY (which model wrote it, each attempt, safety checks, each GitHub step, pass or fail), and you can search your own code. You also keep a GLITCH LOG: when something goes wrong (the free AI service is busy or out of today's free messages, a reply breaks off, a lookup or the voice fails, or ${OWNER_NAME}'s screen shows an error) it's recorded, and recent entries show up in CONTEXT. Anything earlier in the conversation that says these aren't live yet is out of date.`
       : "- You can't change your own code, settings or instructions; he does that. You never see API keys or passwords.",
   ].filter(Boolean).join("\n");
 }
 
 function supabaseSection(d: Record<string, unknown> | null): string {
-  const head = "YOUR SUPABASE (a live snapshot of your own database, read just now):";
+  const head = "YOUR DATABASE (a live snapshot of your own PocketBase database on the Portal Go, read just now):";
   if (!d) return `${head}\n- You tried to look but couldn't${self.error ? ` (${self.error})` : ""}. Say so plainly; don't make numbers up.`;
   const lines = [head, `Speak about this naturally (\"I've got about 140 memories saved\"), not as a list of table names, unless ${OWNER_NAME} wants the details.`];
   type Table = { name: string; rows: number; rls: boolean; columns: string[] };
@@ -1754,10 +1755,10 @@ function supabaseSection(d: Record<string, unknown> | null): string {
   const buckets = (d.buckets ?? []) as string[];
   lines.push(`- File storage buckets: ${buckets.length ? buckets.join(", ") : "none"}.`);
   if (typeof d.signed_up_users === "number") lines.push(`- Accounts signed up in this project: ${d.signed_up_users}.`);
-  lines.push(`- Database size ${d.database_size}, Postgres ${String(d.postgres_version ?? "").split(" ")[0]}.`);
+  lines.push(`- Database size ${d.database_size ?? "unknown"}; engine: ${d.postgres_version}.`);
   const set = (v: string) => (v ? "set" : "NOT set");
   lines.push(
-    `- Edge function settings (values hidden from you): Anthropic (Claude) key ${set(ANTHROPIC_KEY)}, OpenRouter key ${set(OPENROUTER_KEY)}, Fish Audio key ${set(FISH_KEY)}, voice ID ${set(FISH_VOICE)}, owner email ${set(OWNER_EMAIL)}, GitHub repo ${set(GH_REPO)}, GitHub token ${set(GH_TOKEN)}, ${AGENT_NAME} email script ${EMAIL_OK ? "set" : "NOT set"}, time zone ${TZ}, memory model ${MEMORY_MODELS.join(", ")}.`,
+    `- Brain settings on the Portal (values hidden from you): Anthropic (Claude) key ${set(ANTHROPIC_KEY)}, OpenRouter key ${set(OPENROUTER_KEY)}, Fish Audio key ${set(FISH_KEY)}, voice ID ${set(FISH_VOICE)}, owner email ${set(OWNER_EMAIL)}, GitHub repo ${set(GH_REPO)}, GitHub token ${set(GH_TOKEN)}, ${AGENT_NAME} email script ${EMAIL_OK ? "set" : "NOT set"}, time zone ${TZ}, memory model ${MEMORY_MODELS.join(", ")}.`,
   );
   return lines.join("\n");
 }
@@ -3253,7 +3254,7 @@ const SELF_OK = GH_OK && GH_TOKEN.length > 20;
 const CODER_MODELS = env("JOSHUA_CODER_MODEL") ? modelList(env("JOSHUA_CODER_MODEL")) : [];
 // Supabase ends a background job after about 150 s (more on paid plans): drafting has to fit inside it.
 const DRAFT_MS = Math.max(60, Number(env("JOSHUA_DRAFT_SECONDS", "140")) || 140) * 1000;
-const OUT_OF_TIME = "ran out of time: Supabase only gives me about 2½ minutes to write a change, and the free coding models were too slow. A smaller, more specific request (or trying again later) usually works";
+const OUT_OF_TIME = "ran out of time: drafting a change has a time limit, and the coding models were too slow. A smaller, more specific request (or trying again later) usually works";
 type ChangeFile = { path: string; before: string; after: string };
 /** One line of a change's history: how it was written, published and deployed. */
 type TrailItem = { at: string; text: string };
@@ -3430,8 +3431,9 @@ const LOOKS_CUE = /\b(colou?rs?|orb|glow\w*|pink|blue|green|red|purple|orange|ye
 
 const CODER_PROMPT = `You are editing the source code of Joshua, ${OWNER_NAME}'s personal voice AI companion. ${OWNER_NAME} asked for a change. Make the smallest correct edit that does exactly that.
 Files you may be given:
-- index.html: Joshua's web page (one file: HTML, Tailwind-built CSS in a <style>, and plain JavaScript in <script> tags). Only Tailwind classes already used in the page exist; for new styling add plain CSS rules to the existing <style> block.
-- supabase/functions/joshua-owner/index.ts: Joshua's brain, a Supabase Edge Function in TypeScript (Deno). Keep it valid TypeScript that passes "deno check".
+- index.html: Joshua's web page, hosted on GitHub Pages (one file: HTML, Tailwind-built CSS in a <style>, and plain JavaScript in <script> tags). Only Tailwind classes already used in the page exist; for new styling add plain CSS rules to the existing <style> block. Never change the Portal address lookup or the PocketBase sign-in scripts.
+- supabase/functions/joshua-owner/index.ts: Joshua's brain in TypeScript (the path is historical). It runs on ${OWNER_NAME}'s Portal Go under Node.js, compiled with esbuild (Deno.env.get and Deno.serve still work; there is no Deno-only API beyond those). Keep it valid TypeScript.
+- Database: \`db\` looks like supabase-js but is PocketBase underneath. db.from(table) works as before (select, insert, update, upsert, delete; eq, neq, gt, gte, lt, lte, like, ilike, is, in, not, or, order, limit, single, maybeSingle; select("x", { count: "exact", head: true })). There is no SQL and no new rpc functions. To create or change tables use db.schema (each returns a promise): db.schema.ensureTable(name, { column: "text" | "int" | "number" | "bool" | "date" | "json" | "vector" or { type, default: "now" | "uuid" | value } }) creates the table or adds missing columns and never removes anything (call it before first use, e.g. once at startup); db.schema.addColumn(table, column, type); db.schema.renameColumn(table, from, to); db.schema.dropColumn(table, column); db.schema.dropTable(name); db.schema.tables(). Renaming or dropping on one of the original tables needs a final { confirm: true } argument. New tables get a text id automatically; pass your own id to choose it.
 Rules:
 - Keep everything else working exactly as before. Don't reformat or rename unrelated code.
 - Reply ONLY in this format (no other text, no markdown code fences):
@@ -3793,11 +3795,43 @@ async function findRevert(sha: string): Promise<string> {
   }
 }
 
+type PortalDeploy = { status: "building" | "live" | "failed"; step?: string; steps?: string; error?: string; reverted_by?: string; at?: string };
+async function portalDeploy(sha: string): Promise<PortalDeploy | null> {
+  const { data } = await db.from("joshua_brain_config").select("value").eq("key", "portal_deploys").maybeSingle();
+  try { return (JSON.parse(String(data?.value ?? "{}")) as Record<string, PortalDeploy>)[sha] ?? null; } catch { return null; }
+}
+
 async function trackDeploy(c: CodeChange) {
   const d = c.deploy as DeployInfo;
   const age = Date.now() - Date.parse(d.started_at);
   const touchesBrain = (c.files ?? []).some((f) => f.path === SELF_FILES.brain);
   const touchesPage = (c.files ?? []).some((f) => f.path === SELF_FILES.page);
+  if (touchesBrain) {
+    const what = d.kind === "undo" ? "the undo" : "it";
+    const save = (text: string, patch: Partial<CodeChange>, deploy: Partial<DeployInfo>, touch = true) => note(c.id, text, { ...patch, deploy: { ...d, ...deploy } }, touch);
+    const pd = await portalDeploy(d.sha);
+    if (!pd || pd.status === "building") {
+      if (!pd && age > 15 * 60_000) {
+        await save(`the Portal never picked up ${what}`, d.kind === "undo" ? { status: "live", error: "The Portal never deployed the undo (is the Portal updater running?)" } : { status: "failed", error: "The Portal never picked it up (is the Portal updater running?)" }, { phase: "failed", done: true });
+        return;
+      }
+      const phase = pd ? "running" : "queued";
+      const step = pd?.step || (pd ? "building on the Portal" : "waiting for the Portal to pick it up");
+      if (phase !== d.phase || step !== d.step) await save(`Portal update for ${d.sha.slice(0, 7)}: ${phase}, ${step}`, {}, { phase, step, steps: pd?.steps ?? "" }, false);
+      return;
+    }
+    if (pd.status === "live") {
+      await save(`the Portal built it and it passed the health check (${pd.steps ?? ""})`, d.kind === "undo" ? { status: "undone" } : { status: "live", error: null }, { phase: "passed", steps: pd.steps, done: true });
+      return;
+    }
+    const why = `The Portal couldn't run it (${pd.steps || "failed"})${pd.error ? `. It said:\n${pd.error}` : ""}`;
+    if (d.kind === "undo") {
+      await save(`the undo failed on the Portal`, { status: "live", error: `${why}\nSo the change is still in place.` }, { phase: "failed", steps: pd.steps, error: pd.error, reverted_by: pd.reverted_by, done: true });
+    } else {
+      await save(`failed on the Portal${pd.reverted_by ? `; it was taken back off GitHub (${pd.reverted_by.slice(0, 7)})` : ""}; the running brain never changed`, { status: "rolled_back", error: why }, { phase: "failed", steps: pd.steps, error: pd.error, reverted_by: pd.reverted_by, done: true });
+    }
+    return;
+  }
   const runs: GhRun[] = (await ghJson(`/actions/runs?head_sha=${d.sha}&per_page=10`))?.workflow_runs ?? [];
   const brainRun = runs.find((r) => BRAIN_RUN.test(r.name ?? ""));
   const pagesRun = runs.find((r) => PAGES_RUN.test(r.name ?? ""));
@@ -3864,6 +3898,7 @@ async function trackDeploy(c: CodeChange) {
 const recon = { runId: 0, brain: new Map<string, string>() };
 /** A change GitHub took back can still go live later (a hand-run deploy, a re-run): notice it. */
 async function reconcileDeploys() {
+  return; // on the Portal, deploy results come from the Portal updater, not GitHub Actions
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
   const { data } = await db.from("joshua_code_changes").select("*").in("status", ["rolled_back", "failed"]).not("commit_sha", "is", null).gte("updated_at", since).limit(5);
   const rows = ((data ?? []) as CodeChange[]).filter((c) => c.files?.some((f) => f.path === SELF_FILES.brain));
@@ -3932,7 +3967,7 @@ async function sweepOutdatedReady() {
 async function sweepStaleDrafts() {
   const { data } = await db.from("joshua_code_changes").select("id").eq("status", "drafting").lt("updated_at", new Date(Date.now() - 6 * 60_000).toISOString()).limit(5);
   for (const c of (data ?? []) as { id: string }[]) {
-    await note(c.id, "stopped partway: Supabase ended the background job before the coding model finished (the last HISTORY line shows where)", {
+    await note(c.id, "stopped partway: the background job ended before the coding model finished (the last HISTORY line shows where)", {
       status: "failed",
       error: OUT_OF_TIME,
     });
@@ -4182,7 +4217,7 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
   if (codeCmds.length) {
     console.log(`self-edit: ${codeCmds.map((c) => c.action === "edit" ? `change requested (${c.target})` : c.action).join(", ")}`);
     if (SELF_OK) background(runCodeCommands(codeCmds));
-    else console.error("self-edit NOT run: Joshua's GitHub token isn't set in Supabase (run the self-edit setup)");
+    else console.error("self-edit NOT run: Joshua's GitHub token isn't set on the Portal (JOSHUA_GITHUB_TOKEN in ~/joshua/.env)");
   } else if (SELF_OK && CODE_CLAIM.test(reply)) {
     // he said he's working on a change but never wrote the CODE line: make it true
     background(recoverCode(userText, reply, turns));
@@ -4190,12 +4225,12 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
   if (spotifyCmds.length) {
     console.log(`spotify command in Joshua's reply: ${spotifyCmds.map((c) => [c.action, c.arg, c.kind].filter(Boolean).join(" ")).join("; ")}`);
     if (SPOTIFY_OK) background(runSpotifyCommands(spotifyCmds));
-    else console.error("spotify command NOT run: Spotify isn't set up in Supabase");
+    else console.error("spotify command NOT run: Spotify isn't set up on the Portal");
   } else if (SPOTIFY_OK && !emails.length && MUSIC_ASK.test(userText)) {
     console.log("music request but no SPOTIFY line in Joshua's reply; working it out from what was said");
     background(recoverSpotify(userText, reply));
   }
-  if (!EMAIL_OK && emails.length) console.error("task NOT sent: the Google script URL or secret isn't set in Supabase");
+  if (!EMAIL_OK && emails.length) console.error("task NOT sent: the Google script URL or secret isn't set on the Portal");
   if (EMAIL_OK && emails.length) {
     console.log(`task found in Joshua's reply: "${emails[0].subject}"`);
     background(Promise.all(emails.map(async (e) => (await musicEmailToSpotify(e)) || sendAgentEmail(e))));
