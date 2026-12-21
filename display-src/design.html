@@ -1,0 +1,1738 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Joshua — Smart Display</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            obsidian: '#06080e',
+            indigoGlow: '#6366f1',
+            violetGlow: '#a855f7',
+            cobaltGlow: '#3b82f6',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --frost-alpha: 0.87;
+      --frost-sub-alpha: 0.58;
+      --frost-blur: 34px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+      background-color: #030408;
+      color: #f8fafc;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Custom Full-Screen Background & Subtle Vignette */
+    .bg-wallpaper-img {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .bg-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 80% 70% at 50% 45%, rgba(6, 8, 18, 0.14) 0%, rgba(3, 4, 10, 0.42) 100%),
+        linear-gradient(180deg, rgba(3, 4, 10, 0.28) 0%, rgba(3, 4, 10, 0.36) 100%);
+    }
+
+    /* Ultra-Dark Frosted Glass Panel */
+    .frost-panel {
+      background: rgba(6, 8, 14, var(--frost-alpha));
+      backdrop-filter: blur(var(--frost-blur)) saturate(130%);
+      -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(130%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 26px;
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.78),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Ultra-Dark Frosted Sub-Card */
+    .frost-subcard {
+      background: rgba(20, 25, 40, 0.42);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 12px 36px rgba(0, 0, 0, 0.12);
+      transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+    }
+    .frost-subcard-interactive:hover {
+      background: rgba(20, 25, 42, 0.75);
+      border-color: rgba(139, 92, 246, 0.28);
+      transform: translateY(-1px);
+    }
+
+    /* Command Dock & Chips */
+    .frost-dock {
+      background: rgba(6, 8, 14, 0.90);
+      backdrop-filter: blur(36px) saturate(140%);
+      -webkit-backdrop-filter: blur(36px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+    .quick-chip {
+      background: rgba(14, 18, 30, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .quick-chip:hover {
+      background: rgba(45, 55, 105, 0.45);
+      border-color: rgba(129, 140, 248, 0.4);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+    .quick-chip:active {
+      transform: scale(0.96);
+    }
+
+    /* Center Orb Container Transition (Docking when card is active) */
+    #orbStage {
+      transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.card-open #orbStage {
+      opacity: 0.15;
+      transform: scale(0.72);
+      pointer-events: none;
+    }
+
+    /* Docked Mini Orb in Top Bar */
+    #miniOrbWrapper {
+      transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s ease;
+    }
+    body:not(.card-open) #miniOrbWrapper {
+      opacity: 0;
+      transform: scale(0.5);
+      width: 0;
+      margin-right: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    body.card-open #miniOrbWrapper {
+      opacity: 1;
+      transform: scale(1);
+      width: 34px;
+      margin-right: 8px;
+    }
+
+    /* Nest Hub Pop-Up Card Spring Animation */
+    #cardOverlay {
+      background: rgba(2, 4, 9, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: opacity 0.25s ease;
+    }
+    #cardOverlay.hidden-overlay {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #cardOverlay:not(.hidden-overlay) {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #popupCardContainer {
+      background:
+        radial-gradient(ellipse at 18% 0%, rgba(129, 140, 248, 0.13), transparent 42%),
+        radial-gradient(ellipse at 92% 100%, rgba(56, 189, 248, 0.075), transparent 38%),
+        rgba(9, 12, 22, 0.59);
+      backdrop-filter: blur(48px) saturate(165%);
+      -webkit-backdrop-filter: blur(48px) saturate(165%);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 30px 100px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 80px rgba(163, 180, 255, 0.035);
+      transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+    }
+    #cardOverlay.hidden-overlay #popupCardContainer {
+      transform: translateY(36px) scale(0.95);
+      opacity: 0;
+    }
+    #cardOverlay:not(.hidden-overlay) #popupCardContainer {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+
+    /* Animated Album Art Gradient */
+    @keyframes albumShift {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    .album-art-animated {
+      background-size: 220% 220%;
+      animation: albumShift 7s ease infinite;
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.12);
+      height: 5px;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 10px rgba(99, 102, 241, 0.7);
+      cursor: pointer;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex flex-col justify-between p-3 sm:p-5 lg:p-6 select-none relative">
+
+  <!-- =========================================================
+       FULL-SCREEN CUSTOM BACKGROUND (NO-REFERRER) & VIGNETTE
+  ========================================================== -->
+  <img
+    src="https://i.imgur.com/kGHg3j5.png"
+    referrerpolicy="no-referrer"
+    alt="Background"
+    class="bg-wallpaper-img"
+  />
+  <div class="bg-vignette"></div>
+
+  <!-- =========================================================
+       TOP STATUS BAR
+  ========================================================== -->
+  <header class="relative w-full max-w-[1440px] mx-auto flex items-center justify-between gap-3 z-30">
+    <!-- Left: Brand & Wi-Fi Status -->
+    <div class="frost-dock px-4 py-2 rounded-full flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#818cf8]"></span>
+        <span id="aiBrandName" class="text-xs font-semibold tracking-wider text-white uppercase">JOSHUA</span>
+      </div>
+      <div class="h-3.5 w-px bg-white/10"></div>
+      <div class="flex items-center gap-1.5 text-xs text-slate-300">
+        <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+        </svg>
+        <span class="hidden sm:inline">Connected</span>
+      </div>
+    </div>
+
+    <!-- Right: Settings Gear -->
+    <button
+      type="button"
+      onclick="openSettingsModal()"
+      class="frost-dock w-10 h-10 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:border-white/20 transition"
+      title="Display Settings"
+      aria-label="Display Settings"
+    >
+      <svg class="w-4.5 h-4.5 w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    </button>
+  </header>
+
+  <!-- =========================================================
+       MAIN AMBIENT HOME STAGE (3-COLUMN NEST HUB LAYOUT)
+  ========================================================== -->
+  <main class="relative z-10 w-full max-w-[1360px] mx-auto flex-1 grid grid-cols-1 lg:grid-cols-[minmax(280px,320px)_minmax(360px,1fr)_minmax(280px,320px)] gap-6 items-center my-6 lg:my-8">
+
+    <!-- LEFT GLANCE PANEL: Live Clock, Date & Peoria Weather -->
+    <section class="frost-panel p-5 sm:p-6 lg:min-h-[336px] flex flex-col justify-between gap-5 order-2 lg:order-1">
+      <!-- Clock & Date -->
+      <div>
+        <div id="clockTime" class="text-5xl xl:text-[56px] font-semibold tracking-tight text-white leading-none tabular-nums">
+          1:39
+        </div>
+        <div id="clockDate" class="mt-2 text-sm font-medium text-slate-400">
+          Monday, Dec 21
+        </div>
+      </div>
+
+      <div class="h-px bg-white/[0.07]"></div>
+
+      <!-- Compact Weather Glance Widget (Clickable -> Full Weather Card) -->
+      <button
+        type="button"
+        onclick="openSmartCard('weather')"
+        class="frost-subcard frost-subcard-interactive p-4 text-left w-full flex flex-col gap-3 focus:outline-none"
+      >
+        <div class="flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Peoria, AZ</span>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <span class="text-3xl font-semibold text-white">54°</span>
+              <span class="text-xs text-indigo-300 font-medium">Clear Night</span>
+            </div>
+          </div>
+          <div class="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-white/[0.06]">
+          <span>H: 71°  L: 46°</span>
+          <span class="text-indigo-300/90">Tap for forecast →</span>
+        </div>
+      </button>
+    </section>
+
+    <!-- CENTER STAGE: GLOWING BLUE-PURPLE AI ORB -->
+    <section id="orbStage" class="flex flex-col items-center justify-center py-4 lg:py-0 order-1 lg:order-2">
+      <div class="relative flex items-center justify-center">
+        <!-- Ambient Outer Aura (Soft Periwinkle, Cyan & Violet Glow) -->
+        <div class="absolute w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] lg:w-[360px] lg:h-[360px] rounded-full bg-gradient-to-br from-sky-400/20 via-indigo-500/20 to-violet-500/20 blur-3xl pointer-events-none"></div>
+
+        <!-- Interactive Glowing Star & Orbital Rings AI Orb -->
+        <button
+          type="button"
+          id="orbButton"
+          onclick="handleOrbClick()"
+          class="relative w-[250px] h-[250px] sm:w-[310px] sm:h-[310px] lg:w-[330px] lg:h-[330px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none group"
+          aria-label="Activate AI Assistant"
+        >
+          <canvas id="mainOrbCanvas" width="660" height="660" class="w-full h-full block"></canvas>
+        </button>
+      </div>
+
+      <!-- Prompt Subtitle -->
+      <div class="mt-2 text-center px-4">
+        <p id="orbPromptLabel" class="text-sm sm:text-base font-medium text-slate-200/90 tracking-wide transition-all">
+          Tap to talk to Joshua or ask a question.
+        </p>
+        <p id="orbSubHint" class="text-xs text-slate-500 mt-1">
+          Try "Weather", "Play music", or "Set a 5 minute timer"
+        </p>
+      </div>
+    </section>
+
+    <!-- RIGHT GLANCE PANEL: Up Next Calendar & Quick Home/Media Status -->
+    <section class="frost-panel p-5 sm:p-6 lg:min-h-[336px] flex flex-col justify-between gap-4 order-3">
+      <!-- Up Next Calendar Preview -->
+      <button
+        type="button"
+        onclick="openSmartCard('calendar')"
+        class="frost-subcard frost-subcard-interactive p-4 text-left w-full flex flex-col gap-2 focus:outline-none"
+      >
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">Up Next</span>
+          <span class="text-[11px] text-slate-400">9:30 AM</span>
+        </div>
+        <h3 class="text-base font-semibold text-white leading-snug">Product Design Sync</h3>
+        <p class="text-xs text-slate-400">Studio B • 4 participants</p>
+      </button>
+
+      <!-- Compact Smart Home & Media Glance Row -->
+      <div class="grid grid-cols-2 gap-3">
+        <!-- Room Climate Glance -->
+        <button
+          type="button"
+          onclick="openSmartCard('home')"
+          class="frost-subcard frost-subcard-interactive p-3.5 text-left flex flex-col justify-between gap-2 focus:outline-none"
+        >
+          <div class="flex items-center justify-between text-slate-400">
+            <svg class="w-4 h-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+            </svg>
+            <span id="glanceTemp" class="text-xs font-semibold text-white">74°F</span>
+          </div>
+          <div>
+            <p class="text-xs font-medium text-slate-200">Room</p>
+            <p id="glanceLights" class="text-[11px] text-slate-400">2 lights on</p>
+          </div>
+        </button>
+
+        <!-- Media Glance -->
+        <button
+          type="button"
+          onclick="openSmartCard('music')"
+          class="frost-subcard frost-subcard-interactive p-3.5 text-left flex flex-col justify-between gap-2 focus:outline-none"
+        >
+          <div class="flex items-center justify-between text-slate-400">
+            <svg class="w-4 h-4 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+            </svg>
+            <span id="glanceMusicStatus" class="text-[10px] font-semibold uppercase text-purple-300">Paused</span>
+          </div>
+          <div class="min-w-0">
+            <p id="glanceTrackName" class="text-xs font-medium text-slate-200 truncate">Midnight City</p>
+            <p class="text-[11px] text-slate-400 truncate">M83</p>
+          </div>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       BOTTOM FLOATING COMMAND DOCK
+  ========================================================== -->
+  <footer class="relative w-full max-w-5xl mx-auto z-30 flex flex-col gap-2.5">
+    <!-- Quick-Ask Chips -->
+    <div class="flex flex-wrap items-center justify-start sm:justify-center gap-2 pb-1">
+      <button type="button" onclick="submitQuery('What is the weather in Peoria?')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Weather</button>
+      <button type="button" onclick="submitQuery('Play music')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Play Music</button>
+      <button type="button" onclick="submitQuery('Show my calendar')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Calendar</button>
+      <button type="button" onclick="submitQuery('Show me my email')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Email</button>
+      <button type="button" onclick="submitQuery('Set a 5 minute timer')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Set 5m Timer</button>
+      <button type="button" onclick="submitQuery('Show alarms')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Alarms</button>
+      <button type="button" onclick="submitQuery('Show my notes')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Notes</button>
+      <button type="button" onclick="submitQuery('Show my reminders')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Reminders</button>
+      <button type="button" onclick="submitQuery('Show my tasks')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Tasks</button>
+      <button type="button" onclick="submitQuery('Show my memories')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Memories</button>
+      <button type="button" onclick="submitQuery('Show people')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">People</button>
+      <button type="button" onclick="submitQuery('Show images')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Images</button>
+      <button type="button" onclick="submitQuery('Open code canvas')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Code</button>
+      <button type="button" onclick="submitQuery('Open room controls')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Room Controls</button>
+      <button type="button" onclick="submitQuery('Give me my daily briefing')" class="quick-chip shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300">Briefing</button>
+    </div>
+
+    <!-- Floating Input Bar -->
+    <form id="commandForm" class="frost-dock rounded-full p-2 pl-5 flex items-center gap-2">
+      <input
+        id="commandInput"
+        type="text"
+        autocomplete="off"
+        placeholder="Ask your AI..."
+        class="flex-1 bg-transparent text-sm sm:text-base text-white placeholder-slate-400 focus:outline-none"
+      />
+      <!-- Microphone Button -->
+      <button
+        type="button"
+        id="micBtn"
+        onclick="startVoiceRecognition()"
+        class="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-indigo-500/25 border border-white/10 flex items-center justify-center text-slate-200 hover:text-white transition shrink-0"
+        title="Voice Input"
+        aria-label="Voice Input"
+      >
+        <svg class="w-4.5 h-4.5 w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+        </svg>
+      </button>
+      <!-- Send Button -->
+      <button
+        type="submit"
+        class="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-500 to-purple-500 hover:brightness-110 active:scale-95 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30 transition shrink-0"
+        aria-label="Send query"
+      >
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+        </svg>
+      </button>
+    </form>
+  </footer>
+
+  <!-- =========================================================
+       NEST HUB POP-UP CARD OVERLAY
+  ========================================================== -->
+  <div id="cardOverlay" class="fixed inset-0 z-50 hidden-overlay flex items-center justify-center p-3 sm:p-5">
+    <div id="popupCardContainer" class="frost-panel w-full h-full max-w-none max-h-none overflow-y-auto p-6 sm:p-9 lg:p-12 relative">
+      <!-- Close Button -->
+      <button
+        type="button"
+        onclick="closeSmartCard()"
+        class="absolute top-5 right-5 w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-slate-300 hover:text-white transition z-10"
+        aria-label="Close card"
+      >
+        <svg class="w-4.5 h-4.5 w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+
+      <!-- Dynamic Card Content -->
+      <div id="popupCardContent"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       SETTINGS MODAL
+  ========================================================== -->
+  <div id="settingsModal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+    <div class="frost-panel w-full max-w-md p-6 flex flex-col gap-5">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-white">Display Settings</h2>
+        <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+
+      <!-- AI Display Name -->
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">AI Display Name</label>
+        <input id="settingsNameInput" type="text" value="Joshua" maxlength="18" class="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-indigo-400" />
+      </div>
+
+      <!-- Clock Format Toggle -->
+      <div class="frost-subcard px-4 py-3 flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium text-white">24-Hour Clock</p>
+          <p class="text-xs text-slate-400">Switch between 12h and 24h format</p>
+        </div>
+        <button type="button" id="clockToggleBtn" onclick="toggleClockFormat()" class="w-12 h-6 rounded-full bg-white/15 relative transition-colors">
+          <span id="clockToggleKnob" class="block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 transition-transform"></span>
+        </button>
+      </div>
+
+      <!-- Frost Darkness Opacity Slider -->
+      <div class="frost-subcard px-4 py-3.5 flex flex-col gap-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-white">Frost Darkness</span>
+          <span id="frostOpacityLabel" class="text-indigo-300 font-mono">87%</span>
+        </div>
+        <input id="frostSlider" type="range" min="65" max="96" value="87" oninput="updateFrostDarkness(this.value)" class="w-full" />
+      </div>
+
+      <!-- Orb State Previewer -->
+      <div class="frost-subcard px-4 py-3.5 flex flex-col gap-2.5">
+        <span class="text-xs font-medium text-white">Preview AI Orb State</span>
+        <div class="grid grid-cols-4 gap-2">
+          <button type="button" onclick="setOrbState('idle')" class="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-indigo-500/30 text-xs font-medium text-slate-200 transition">Idle</button>
+          <button type="button" onclick="setOrbState('listening')" class="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-indigo-500/30 text-xs font-medium text-slate-200 transition">Listening</button>
+          <button type="button" onclick="setOrbState('thinking')" class="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-indigo-500/30 text-xs font-medium text-slate-200 transition">Thinking</button>
+          <button type="button" onclick="setOrbState('speaking')" class="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-indigo-500/30 text-xs font-medium text-slate-200 transition">Speaking</button>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-medium text-slate-200 transition">Close</button>
+        <button type="button" onclick="saveSettings()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-sm font-semibold text-white transition">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       TOAST NOTIFICATION
+  ========================================================== -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 -translate-y-2 transition-all duration-200">
+    <div class="frost-dock px-4 py-2 rounded-full text-xs font-medium text-white flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+      <span id="toastMsg">Notification</span>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       APPLICATION LOGIC & AI ORB ENGINE
+  ========================================================== -->
+  <script>
+    // ---------------------------------------------------------
+    // 1. GLOBAL APPLICATION STATE
+    // ---------------------------------------------------------
+    let use24Hour = false;
+    let orbState = 'idle'; // 'idle' | 'listening' | 'thinking' | 'speaking'
+    let activeCardType = null;
+    let cardReturnTimeout = null;
+    const CARD_DISPLAY_MS = 14000;
+    let speechTimeout = null;
+    let toastTimer = null;
+
+    // Music Player State
+    const playlist = [
+      {
+        title: 'Midnight City',
+        artist: 'M83',
+        album: "Hurry Up, We're Dreaming",
+        duration: 243,
+        gradient: 'from-indigo-600 via-purple-600 to-sky-500'
+      },
+      {
+        title: 'Nightcall',
+        artist: 'Kavinsky',
+        album: 'OutRun',
+        duration: 258,
+        gradient: 'from-fuchsia-600 via-indigo-700 to-blue-600'
+      },
+      {
+        title: 'Resonance',
+        artist: 'HOME',
+        album: 'Odyssey',
+        duration: 212,
+        gradient: 'from-cyan-500 via-blue-600 to-violet-600'
+      }
+    ];
+    let currentTrackIdx = 0;
+    let trackProgress = 78;
+    let isPlaying = false;
+    let musicVolume = 68;
+
+    // Calendar Events State
+    const calendarEvents = [
+      { title: 'Product Design Sync', time: '9:30 AM – 10:15 AM', location: 'Studio B', status: 'next' },
+      { title: 'AI Prototype Review', time: '11:30 AM – 12:30 PM', location: 'Main Room', status: 'upcoming' },
+      { title: 'Lunch with Alex', time: '1:00 PM – 2:00 PM', location: 'Peoria Cafe', status: 'upcoming' },
+      { title: 'Sprint Planning', time: '3:30 PM – 4:30 PM', location: 'Google Meet', status: 'upcoming' }
+    ];
+
+    // Timer & Alarms State
+    let timerTotalSeconds = 300;
+    let timerRemainingSeconds = 300;
+    let timerRunning = false;
+    const alarms = [
+      { id: 1, time: '6:30 AM', label: 'Weekday Wake Up', enabled: true },
+      { id: 2, time: '7:45 AM', label: 'Standup Reminder', enabled: false }
+    ];
+    let notes = [
+      { title: 'Today', body: 'Pick up groceries after the design sync.' },
+      { title: 'Ideas', body: 'Try a softer sunrise animation for Joshua.' }
+    ];
+    let activeNoteIndex = 0;
+    let integrationPayload = null;
+    const reminders = [
+      { id: 1, title: 'Pick up groceries', detail: 'Today · 5:30 PM', done: false },
+      { id: 2, title: 'Water the plants', detail: 'Today · 7:00 PM', done: false },
+      { id: 3, title: 'Send the project update', detail: 'Tomorrow · 9:00 AM', done: true }
+    ];
+    const tasks = [
+      { id: 1, title: 'Review the dashboard layout', detail: 'Work · Today', done: false },
+      { id: 2, title: 'Plan the weekend trip', detail: 'Personal · This week', done: false },
+      { id: 3, title: 'Reply to Maya', detail: 'Personal · Today', done: true }
+    ];
+    const memories = [
+      { icon: '✦', title: 'The first AURA sketch', detail: 'You started imagining a calm, voice-first home display.', date: 'Design · Oct 12' },
+      { icon: '⌂', title: 'A place to recharge', detail: 'You like a quiet room, warm lighting, and ambient music while you work.', date: 'Preferences · Sep 28' },
+      { icon: '♡', title: 'People who matter', detail: 'Maya and Alex are close friends you often make plans with.', date: 'People · Sep 03' }
+    ];
+    const people = [
+      { initials: 'M', name: 'Maya Chen', relation: 'Friend', detail: 'Last talked Tuesday', color: 'from-violet-500 to-fuchsia-500' },
+      { initials: 'A', name: 'Alex Rivera', relation: 'Friend', detail: 'Coffee plans · Friday', color: 'from-sky-500 to-indigo-500' },
+      { initials: 'J', name: 'Jordan Lee', relation: 'Work', detail: 'Product design team', color: 'from-emerald-500 to-teal-500' }
+    ];
+    let codeDraft = 'const greeting = "Hello, Joshua";\n\nfunction respond(message) {\n  return `${greeting}: ${message}`;\n}\n\nrespond("show me the weather");';
+
+    // Smart Home State
+    let thermostatTemp = 74;
+    const smartLights = [
+      { id: 'desk', name: 'Desk Lamp', on: true, brightness: 80 },
+      { id: 'ceiling', name: 'Ambient Strip', on: true, brightness: 65 },
+      { id: 'accent', name: 'Studio Accent', on: false, brightness: 45 }
+    ];
+
+    // ---------------------------------------------------------
+    // 2. PURE 2D HTML5 CANVAS RADIANT STAR & ORBITAL RINGS ORB
+    // ---------------------------------------------------------
+    const mainCanvas = document.getElementById('mainOrbCanvas');
+    const mainCtx = mainCanvas.getContext('2d');
+
+    // Cursor parallax state (-1 to 1)
+    let pointerTargetX = 0;
+    let pointerTargetY = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    window.addEventListener('pointermove', (e) => {
+      const rect = mainCanvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        pointerTargetX = Math.max(-1, Math.min(1, (e.clientX - cx) / (window.innerWidth * 0.45)));
+        pointerTargetY = Math.max(-1, Math.min(1, (e.clientY - cy) / (window.innerHeight * 0.45)));
+      }
+    }, { passive: true });
+
+    // Smoothly interpolated AI state parameters
+    let orbTime = 0;
+    let smoothSpeed = 1.0;
+    let smoothWaveAmp = 1.0;
+    let smoothGlow = 1.0;
+
+    // Draws a closed, organically undulating wireframe orbital loop
+    function drawOrganicRing(ctx, cx, cy, baseR, cfg, t, waveScale) {
+      const steps = 120;
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const w1 = Math.sin(a * cfg.f1 + t * cfg.s1 + cfg.p1) * cfg.a1 * waveScale;
+        const w2 = Math.cos(a * cfg.f2 - t * cfg.s2 + cfg.p2) * cfg.a2 * waveScale;
+        const w3 = Math.sin(a * cfg.f3 + t * cfg.s3 + cfg.p3) * cfg.a3 * waveScale;
+        const r = baseR * (cfg.radiusMul + w1 + w2 + w3);
+        const x = cx + Math.cos(a + cfg.rotOffset) * r * cfg.stretchX;
+        const y = cy + Math.sin(a + cfg.rotOffset) * r * cfg.stretchY;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(cx - baseR, cy - baseR, cx + baseR, cy + baseR);
+      grad.addColorStop(0, cfg.c1);
+      grad.addColorStop(0.5, cfg.c2);
+      grad.addColorStop(1, cfg.c3);
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = cfg.lineWidth;
+      ctx.shadowColor = cfg.shadowColor;
+      ctx.shadowBlur = cfg.shadowBlur;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draws an outer partial trailing arc (like the outer blue/violet accents)
+    function drawOrganicArc(ctx, cx, cy, baseR, cfg, t, waveScale) {
+      const steps = 64;
+      const startA = cfg.start + t * cfg.orbitSpeed;
+      const endA = startA + cfg.span;
+
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = startA + (i / steps) * (endA - startA);
+        const wobble = Math.sin(a * 3 + t * cfg.s1 + cfg.p1) * 0.035 * waveScale;
+        const r = baseR * (cfg.radiusMul + wobble);
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+
+      const x0 = cx + Math.cos(startA) * baseR * cfg.radiusMul;
+      const y0 = cy + Math.sin(startA) * baseR * cfg.radiusMul;
+      const x1 = cx + Math.cos(endA) * baseR * cfg.radiusMul;
+      const y1 = cy + Math.sin(endA) * baseR * cfg.radiusMul;
+
+      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+      grad.addColorStop(0, 'rgba(99, 102, 241, 0)');
+      grad.addColorStop(0.25, cfg.color);
+      grad.addColorStop(0.75, cfg.color);
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = cfg.lineWidth;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draws the radiant 4-pointed white star / sparkle core
+    function drawSparkleCore(ctx, cx, cy, r, rotation) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation);
+
+      // Soft outer diamond bloom
+      ctx.shadowColor = 'rgba(186, 250, 255, 0.95)';
+      ctx.shadowBlur = r * 0.85;
+      ctx.fillStyle = '#ffffff';
+
+      // Smooth 4-pointed star with gently curved diamond flanks and crisp tips
+      const tip = r * 1.18;
+      const mid = r * 0.62;
+      const ctrl = r * 0.34;
+
+      ctx.beginPath();
+      ctx.moveTo(0, -tip);
+      ctx.quadraticCurveTo(ctrl, -mid, mid, -mid * 0.52);
+      ctx.quadraticCurveTo(mid, -ctrl, tip, 0);
+      ctx.quadraticCurveTo(mid, ctrl, mid, mid * 0.52);
+      ctx.quadraticCurveTo(ctrl, mid, 0, tip);
+      ctx.quadraticCurveTo(-ctrl, mid, -mid, mid * 0.52);
+      ctx.quadraticCurveTo(-mid, ctrl, -tip, 0);
+      ctx.quadraticCurveTo(-mid, -ctrl, -mid, -mid * 0.52);
+      ctx.quadraticCurveTo(-ctrl, -mid, 0, -tip);
+      ctx.closePath();
+      ctx.fill();
+
+      // Extra sharp pinpoint spikes along the cardinal axes
+      ctx.beginPath();
+      const spikeLen = r * 1.38;
+      const spikeW = r * 0.13;
+      ctx.moveTo(0, -spikeLen);
+      ctx.quadraticCurveTo(spikeW, -spikeW, spikeLen, 0);
+      ctx.quadraticCurveTo(spikeW, spikeW, 0, spikeLen);
+      ctx.quadraticCurveTo(-spikeW, spikeW, -spikeLen, 0);
+      ctx.quadraticCurveTo(-spikeW, -spikeW, 0, -spikeLen);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawOrb(ctx, size, time, state, isMini = false) {
+      const cx = size / 2;
+      const cy = size / 2;
+      const baseR = isMini ? size * 0.30 : size * 0.285;
+
+      ctx.clearRect(0, 0, size, size);
+
+      // Target state dynamics
+      let targetSpeed = 1.0;
+      let targetWaveAmp = 1.0;
+      let targetGlow = 1.0;
+
+      if (state === 'listening') {
+        targetSpeed = 1.75;
+        targetWaveAmp = 1.45;
+        targetGlow = 1.2;
+      } else if (state === 'thinking') {
+        targetSpeed = 2.8;
+        targetWaveAmp = 1.25;
+        targetGlow = 1.12;
+      } else if (state === 'speaking') {
+        targetSpeed = 2.1;
+        targetWaveAmp = 1.6;
+        targetGlow = 1.24;
+      }
+
+      if (!isMini) {
+        smoothSpeed += (targetSpeed - smoothSpeed) * 0.06;
+        smoothWaveAmp += (targetWaveAmp - smoothWaveAmp) * 0.06;
+        smoothGlow += (targetGlow - smoothGlow) * 0.06;
+        pointerX += (pointerTargetX - pointerX) * 0.07;
+        pointerY += (pointerTargetY - pointerY) * 0.07;
+      }
+
+      const t = time * smoothSpeed;
+      const px = isMini ? 0 : pointerX * baseR * 0.08;
+      const py = isMini ? 0 : pointerY * baseR * 0.08;
+
+      const speakPulse = state === 'speaking'
+        ? Math.sin(time * 9.5) * 0.06 + Math.sin(time * 15.0) * 0.035
+        : 0;
+      const breathe = 1 + Math.sin(t * 1.4) * 0.03 + speakPulse;
+      const glowR = baseR * breathe;
+
+      // 1. Deep Ambient Indigo / Violet Outer Diffusion
+      const ambientAura = ctx.createRadialGradient(cx + px * 0.5, cy + py * 0.5, glowR * 0.15, cx, cy, glowR * 1.65);
+      ambientAura.addColorStop(0, `rgba(116, 152, 255, ${0.52 * smoothGlow})`);
+      ambientAura.addColorStop(0.38, `rgba(108, 128, 255, ${0.36 * smoothGlow})`);
+      ambientAura.addColorStop(0.65, `rgba(124, 92, 246, ${0.18 * smoothGlow})`);
+      ambientAura.addColorStop(0.88, 'rgba(67, 56, 202, 0.05)');
+      ambientAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ambientAura;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowR * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Luminous Periwinkle-Blue Mid Core Glow
+      const midGlow = ctx.createRadialGradient(cx + px, cy + py, glowR * 0.05, cx + px * 0.5, cy + py * 0.5, glowR * 1.05);
+      midGlow.addColorStop(0, 'rgba(215, 252, 255, 0.98)');
+      midGlow.addColorStop(0.34, 'rgba(138, 240, 255, 0.92)');
+      midGlow.addColorStop(0.62, 'rgba(110, 154, 255, 0.78)');
+      midGlow.addColorStop(0.86, 'rgba(129, 114, 255, 0.34)');
+      midGlow.addColorStop(1, 'rgba(99, 102, 241, 0)');
+      ctx.fillStyle = midGlow;
+      ctx.beginPath();
+      ctx.arc(cx + px * 0.5, cy + py * 0.5, glowR * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Intense Icy Cyan-White Inner Halo
+      const innerHalo = ctx.createRadialGradient(cx + px, cy + py, 0, cx + px, cy + py, glowR * 0.52);
+      innerHalo.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      innerHalo.addColorStop(0.55, 'rgba(175, 248, 255, 0.92)');
+      innerHalo.addColorStop(1, 'rgba(125, 211, 252, 0)');
+      ctx.fillStyle = innerHalo;
+      ctx.beginPath();
+      ctx.arc(cx + px, cy + py, glowR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Undulating Cyan & Lavender Orbital Wireframe Rings
+      const lw = isMini ? 1.3 : 2.3;
+      const rings = [
+        {
+          radiusMul: 1.04, stretchX: 1.03, stretchY: 0.98, rotOffset: 0.2,
+          f1: 3, s1: 0.9, p1: 0.4, a1: 0.055,
+          f2: 2, s2: 0.7, p2: 1.8, a2: 0.045,
+          f3: 5, s3: 0.5, p3: 0.1, a3: 0.015,
+          c1: 'rgba(192, 132, 252, 0.85)', c2: 'rgba(139, 92, 246, 0.75)', c3: 'rgba(167, 139, 250, 0.85)',
+          shadowColor: 'rgba(168, 85, 247, 0.5)', shadowBlur: isMini ? 3 : 8, lineWidth: lw * 1.05
+        },
+        {
+          radiusMul: 1.13, stretchX: 0.98, stretchY: 1.04, rotOffset: -0.4,
+          f1: 2, s1: 0.8, p1: 2.1, a1: 0.06,
+          f2: 3, s2: 1.05, p2: 0.6, a2: 0.045,
+          f3: 4, s3: 0.6, p3: 2.4, a3: 0.018,
+          c1: 'rgba(56, 189, 248, 0.78)', c2: 'rgba(129, 140, 248, 0.72)', c3: 'rgba(96, 165, 250, 0.78)',
+          shadowColor: 'rgba(56, 189, 248, 0.45)', shadowBlur: isMini ? 3 : 8, lineWidth: lw
+        },
+        {
+          radiusMul: 1.21, stretchX: 1.02, stretchY: 0.97, rotOffset: 0.9,
+          f1: 3, s1: 0.65, p1: 4.2, a1: 0.05,
+          f2: 2, s2: 0.85, p2: 3.1, a2: 0.05,
+          f3: 4, s3: 0.45, p3: 1.1, a3: 0.014,
+          c1: 'rgba(103, 232, 249, 0.62)', c2: 'rgba(168, 85, 247, 0.58)', c3: 'rgba(56, 189, 248, 0.62)',
+          shadowColor: 'rgba(99, 102, 241, 0.35)', shadowBlur: isMini ? 2 : 6, lineWidth: lw * 0.85
+        }
+      ];
+
+      rings.forEach((cfg) => drawOrganicRing(ctx, cx, cy, glowR, cfg, t, smoothWaveAmp));
+
+      // 5. Outer Floating Partial Arcs (Full Orb Only)
+      if (!isMini) {
+        const arcs = [
+          {
+            radiusMul: 1.33, start: 2.35, span: 1.65, orbitSpeed: 0.16,
+            s1: 0.7, p1: 0.5, color: 'rgba(56, 189, 248, 0.58)', lineWidth: 2.2
+          },
+          {
+            radiusMul: 1.44, start: 0.95, span: 1.45, orbitSpeed: -0.14,
+            s1: 0.6, p1: 2.2, color: 'rgba(129, 140, 248, 0.52)', lineWidth: 2.0
+          },
+          {
+            radiusMul: 1.37, start: -0.85, span: 1.2, orbitSpeed: 0.12,
+            s1: 0.8, p1: 4.0, color: 'rgba(167, 139, 250, 0.45)', lineWidth: 1.8
+          }
+        ];
+        arcs.forEach((cfg) => drawOrganicArc(ctx, cx, cy, glowR, cfg, t, smoothWaveAmp));
+      }
+
+      // 6. Listening Concentric Pulse Ring
+      if (state === 'listening' && !isMini) {
+        const prog = (time * 0.75) % 1;
+        const ringR = glowR * (1.1 + prog * 0.55);
+        ctx.save();
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(1 - prog) * 0.5})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. Central Pure-White 4-Pointed Star Sparkle
+      const starScale = baseR * (0.28 + Math.sin(t * 2.1) * 0.018 + speakPulse * 0.55);
+      const starRot = state === 'thinking' ? t * 0.45 : Math.sin(t * 0.45) * 0.04;
+      drawSparkleCore(ctx, cx + px, cy + py, starScale, starRot);
+    }
+
+    function animateOrbs() {
+      orbTime += 0.016;
+      drawOrb(mainCtx, mainCanvas.width, orbTime, orbState, false);
+      requestAnimationFrame(animateOrbs);
+    }
+
+    // ---------------------------------------------------------
+    // 3. ORB STATE & VOICE CONTROL
+    // ---------------------------------------------------------
+    function setOrbState(newState, customLabel) {
+      orbState = newState;
+      const promptLabel = document.getElementById('orbPromptLabel');
+
+      const map = {
+        idle: { prompt: 'Tap to talk to Joshua or ask a question.' },
+        listening: { prompt: 'Listening... speak now' },
+        thinking: { prompt: 'Processing your request...' },
+        speaking: { prompt: 'Here is what I found' }
+      };
+
+      const cfg = map[newState] || map.idle;
+      promptLabel.textContent = customLabel || cfg.prompt;
+    }
+
+    function handleOrbClick() {
+      if (orbState === 'listening') {
+        setOrbState('idle');
+      } else {
+        startVoiceRecognition();
+      }
+    }
+
+    function startVoiceRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        try {
+          const recognition = new SpeechRecognition();
+          recognition.lang = 'en-US';
+          recognition.interimResults = false;
+          setOrbState('listening');
+
+          recognition.onresult = (event) => {
+            const transcript = event.results[0][0].transcript;
+            document.getElementById('commandInput').value = transcript;
+            submitQuery(transcript);
+          };
+          recognition.onerror = () => {
+            simulateVoiceFallback();
+          };
+          recognition.onend = () => {
+            if (orbState === 'listening') setOrbState('idle');
+          };
+          recognition.start();
+          return;
+        } catch (e) {
+          simulateVoiceFallback();
+        }
+      } else {
+        simulateVoiceFallback();
+      }
+    }
+
+    function simulateVoiceFallback() {
+      setOrbState('listening', 'Listening... (Demo)');
+      showToast('Mic unavailable — simulating voice query');
+      clearTimeout(speechTimeout);
+      speechTimeout = setTimeout(() => {
+        if (orbState === 'listening') {
+          submitQuery('Give me my daily briefing');
+        }
+      }, 1500);
+    }
+
+    // ---------------------------------------------------------
+    // 4. INTENT ROUTER & NEST HUB POP-UP CARDS
+    // ---------------------------------------------------------
+    document.getElementById('commandForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('commandInput');
+      const query = input.value.trim();
+      if (!query) return;
+      input.value = '';
+      submitQuery(query);
+    });
+
+    function submitQuery(rawQuery) {
+      integrationPayload = null;
+      const q = rawQuery.toLowerCase();
+      setOrbState('thinking');
+
+      clearTimeout(speechTimeout);
+      speechTimeout = setTimeout(() => {
+        if (/(weather|forecast|temp|rain|hot|cold)/.test(q)) {
+          openSmartCard('weather', rawQuery);
+        } else if (/(alarm|wake me|wake up)/.test(q)) {
+          openSmartCard('alarms', rawQuery);
+        } else if (/(music|play|song|spotify|pause|track)/.test(q)) {
+          if (q.includes('pause')) isPlaying = false;
+          else isPlaying = true;
+          updateGlanceWidgets();
+          openSmartCard('music', rawQuery);
+        } else if (/(calendar|schedule|meetings|events|today)/.test(q)) {
+          openSmartCard('calendar', rawQuery);
+        } else if (/(note|notes|write down)/.test(q)) {
+          openSmartCard('notes', rawQuery);
+        } else if (/\b(reminder|reminders|remind me)\b/.test(q)) {
+          openSmartCard('reminders', rawQuery);
+        } else if (/\b(task|tasks|to-do|todo|things to do)\b/.test(q)) {
+          openSmartCard('tasks', rawQuery);
+        } else if (/\b(memory|memories|remember when|core memory)\b/.test(q)) {
+          openSmartCard('memories', rawQuery);
+        } else if (/\b(people|contacts|person|friend|family)\b/.test(q)) {
+          openSmartCard('people', rawQuery);
+        } else if (/\b(email|emails|inbox|message|messages|document|file|drive)\b/.test(q)) {
+          openSmartCard('integration', rawQuery);
+        } else if (/(image|photo|picture|gallery|show me.*(image|photo|picture))/i.test(q)) {
+          openSmartCard('images', rawQuery);
+        } else if (/(code|canvas|snippet|program|developer)/.test(q)) {
+          openSmartCard('code', rawQuery);
+        } else if (/(timer|countdown|minute|min|second)/.test(q)) {
+          const match = q.match(/(\d+)\s*(min|minute|minutes|sec|second|seconds)/);
+          if (match) {
+            const val = parseInt(match[1], 10);
+            const isSec = match[2].startsWith('sec');
+            timerTotalSeconds = isSec ? val : val * 60;
+            timerRemainingSeconds = timerTotalSeconds;
+            timerRunning = true;
+          }
+          openSmartCard('timer', rawQuery);
+        } else if (/(light|lights|thermostat|ac|temperature|room|smart home|control)/.test(q)) {
+          openSmartCard('home', rawQuery);
+        } else {
+          openSmartCard('briefing', rawQuery);
+        }
+
+        setOrbState('speaking');
+        speechTimeout = setTimeout(() => setOrbState('idle'), 3200);
+      }, 550);
+    }
+
+    function openSmartCard(type, queryText = '') {
+      activeCardType = type;
+      document.body.classList.add('card-open');
+      const overlay = document.getElementById('cardOverlay');
+      overlay.classList.remove('hidden-overlay');
+      renderActiveCard(queryText);
+      resetCardReturnTimer();
+    }
+
+    function resetCardReturnTimer() {
+      clearTimeout(cardReturnTimeout);
+      cardReturnTimeout = setTimeout(closeSmartCard, CARD_DISPLAY_MS);
+    }
+
+    function closeSmartCard() {
+      clearTimeout(cardReturnTimeout);
+      activeCardType = null;
+      document.body.classList.remove('card-open');
+      document.getElementById('cardOverlay').classList.add('hidden-overlay');
+      setOrbState('idle');
+    }
+
+    // Return to the home screen after a quiet viewing period; activity restarts the timer.
+    document.getElementById('cardOverlay').addEventListener('pointerdown', (e) => {
+      if (e.target.id === 'cardOverlay') closeSmartCard();
+      else resetCardReturnTimer();
+    });
+    document.getElementById('cardOverlay').addEventListener('input', resetCardReturnTimer);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeSmartCard();
+        closeSettingsModal();
+      }
+    });
+
+    function renderActiveCard(queryText = '') {
+      const container = document.getElementById('popupCardContent');
+      if (activeCardType === 'weather') container.innerHTML = buildWeatherCard();
+      else if (activeCardType === 'music') container.innerHTML = buildMusicCard();
+      else if (activeCardType === 'alarms') container.innerHTML = buildAlarmCard();
+      else if (activeCardType === 'notes') container.innerHTML = buildNotesCard();
+      else if (activeCardType === 'reminders') container.innerHTML = buildRemindersCard();
+      else if (activeCardType === 'tasks') container.innerHTML = buildTasksCard();
+      else if (activeCardType === 'memories') container.innerHTML = buildMemoriesCard();
+      else if (activeCardType === 'people') container.innerHTML = buildPeopleCard();
+      else if (activeCardType === 'integration') container.innerHTML = buildIntegrationCard(queryText);
+      else if (activeCardType === 'images') container.innerHTML = buildImageCard(queryText);
+      else if (activeCardType === 'code') container.innerHTML = buildCodeCard();
+      else if (activeCardType === 'calendar') container.innerHTML = buildCalendarCard();
+      else if (activeCardType === 'timer') container.innerHTML = buildTimerCard();
+      else if (activeCardType === 'home') container.innerHTML = buildHomeCard();
+      else container.innerHTML = buildBriefingCard(queryText);
+      if (activeCardType === 'code') updateCodeLines();
+    }
+
+    // --- CARD 1: WEATHER ---
+    function buildWeatherCard() {
+      const hourly = [
+        { t: 'Now', temp: '54°', icon: '🌙' },
+        { t: '3 AM', temp: '51°', icon: '🌙' },
+        { t: '6 AM', temp: '48°', icon: '🌅' },
+        { t: '9 AM', temp: '58°', icon: '☀️' },
+        { t: '12 PM', temp: '68°', icon: '☀️' },
+        { t: '3 PM', temp: '71°', icon: '☀️' }
+      ];
+      const fiveDay = [
+        { day: 'Today', cond: 'Sunny', hi: '71°', lo: '46°' },
+        { day: 'Tue', cond: 'Clear', hi: '73°', lo: '48°' },
+        { day: 'Wed', cond: 'Partly Cloudy', hi: '70°', lo: '47°' },
+        { day: 'Thu', cond: 'Sunny', hi: '72°', lo: '49°' },
+        { day: 'Fri', cond: 'Mostly Sunny', hi: '74°', lo: '50°' }
+      ];
+
+      return `
+        <div class="flex flex-col gap-5 pr-6">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Weather</span>
+            <h2 class="text-2xl font-bold text-white mt-0.5">Peoria, Arizona</h2>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-4 frost-subcard p-5">
+            <div class="flex items-center gap-4">
+              <span class="text-5xl sm:text-6xl font-light text-white tracking-tight">54°</span>
+              <div>
+                <p class="text-base font-semibold text-white">Clear Sky</p>
+                <p class="text-xs text-slate-400">Feels like 52° • H: 71° L: 46°</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-4 text-center">
+              <div><p class="text-[11px] text-slate-400">UV Index</p><p class="text-sm font-semibold text-white mt-0.5">0 Low</p></div>
+              <div><p class="text-[11px] text-slate-400">Humidity</p><p class="text-sm font-semibold text-white mt-0.5">34%</p></div>
+              <div><p class="text-[11px] text-slate-400">Wind</p><p class="text-sm font-semibold text-white mt-0.5">4 mph</p></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            ${hourly.map(h => `
+              <div class="frost-subcard p-3 flex flex-col items-center gap-1.5">
+                <span class="text-[11px] text-slate-400">${h.t}</span>
+                <span class="text-lg">${h.icon}</span>
+                <span class="text-sm font-semibold text-white">${h.temp}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="frost-subcard p-4 flex flex-col gap-2.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">5-Day Forecast</span>
+            ${fiveDay.map(d => `
+              <div class="flex items-center justify-between text-sm py-1 border-b border-white/[0.05] last:border-0">
+                <span class="w-16 font-medium text-white">${d.day}</span>
+                <span class="flex-1 text-xs text-slate-400">${d.cond}</span>
+                <span class="font-medium text-white">${d.hi} <span class="text-slate-500 ml-1">${d.lo}</span></span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // --- CARD 2: MUSIC / SPOTIFY ---
+    function formatSec(s) {
+      const m = Math.floor(s / 60);
+      const sec = String(Math.floor(s % 60)).padStart(2, '0');
+      return `${m}:${sec}`;
+    }
+
+    function buildMusicCard() {
+      const track = playlist[currentTrackIdx];
+      return `
+        <div class="flex flex-col gap-6 min-h-full">
+          <div class="flex items-center gap-3"><span class="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-black text-xl font-black">♫</span><div><span class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Spotify · Now playing</span><h2 class="text-2xl font-bold text-white mt-0.5">Your music</h2></div></div>
+
+          <div class="frost-subcard p-6 sm:p-10 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-14 flex-1">
+            <div class="w-48 h-48 sm:w-64 sm:h-64 rounded-3xl bg-gradient-to-br ${track.gradient} album-art-animated shadow-2xl border border-white/15 flex items-center justify-center shrink-0">
+              <svg class="w-14 h-14 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+              </svg>
+            </div>
+
+            <div class="flex-1 max-w-xl w-full flex flex-col gap-4 text-center lg:text-left">
+              <div>
+                <h3 class="text-3xl sm:text-5xl font-bold text-white">${track.title}</h3>
+                <p class="text-sm text-slate-300 mt-0.5">${track.artist} • <span class="text-slate-400">${track.album}</span></p>
+              </div>
+
+              <!-- Progress Bar -->
+              <div class="flex flex-col gap-1.5 mt-1">
+                <input type="range" min="0" max="${track.duration}" value="${trackProgress}" oninput="seekTrack(this.value)" class="w-full" />
+                <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                  <span id="musicElapsed">${formatSec(trackProgress)}</span>
+                  <span>${formatSec(track.duration)}</span>
+                </div>
+              </div>
+
+              <!-- Transport Controls -->
+              <div class="flex items-center justify-center lg:justify-start gap-5 pt-2">
+                <button type="button" onclick="prevTrack()" class="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/15 flex items-center justify-center text-white transition">
+                  <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                </button>
+                <button type="button" onclick="togglePlay()" class="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 flex items-center justify-center text-black shadow-lg transition">
+                  ${isPlaying
+                    ? '<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>'
+                    : '<svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'
+                  }
+                </button>
+                <button type="button" onclick="nextTrack()" class="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/15 flex items-center justify-center text-white transition">
+                  <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Volume -->
+          <div class="frost-subcard px-5 py-4 flex items-center gap-3 max-w-3xl mx-auto w-full">
+            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M12 6l-4 4H4v4h4l4 4V6z" />
+            </svg>
+            <input type="range" min="0" max="100" value="${musicVolume}" oninput="musicVolume = this.value" class="flex-1" />
+            <span class="text-xs text-slate-400 w-8 text-right font-mono">${musicVolume}%</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      updateGlanceWidgets();
+      renderActiveCard();
+    }
+    function nextTrack() {
+      currentTrackIdx = (currentTrackIdx + 1) % playlist.length;
+      trackProgress = 0;
+      isPlaying = true;
+      updateGlanceWidgets();
+      renderActiveCard();
+    }
+    function prevTrack() {
+      currentTrackIdx = (currentTrackIdx - 1 + playlist.length) % playlist.length;
+      trackProgress = 0;
+      isPlaying = true;
+      updateGlanceWidgets();
+      renderActiveCard();
+    }
+    function seekTrack(val) {
+      trackProgress = Number(val);
+      const el = document.getElementById('musicElapsed');
+      if (el) el.textContent = formatSec(trackProgress);
+    }
+
+    // --- CARD: ALARMS ---
+    function buildAlarmCard() {
+      const nextAlarm = alarms.find(a => a.enabled);
+      return `
+        <div class="grid lg:grid-cols-[0.9fr_1.1fr] gap-8 lg:gap-12 min-h-full items-center">
+          <section class="flex flex-col gap-6">
+            <div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">Clock</span><h2 class="text-4xl sm:text-5xl font-semibold tracking-tight text-white mt-2">Alarms</h2><p class="text-slate-400 mt-2">A quieter way to start your day.</p></div>
+            <div class="frost-subcard p-7 sm:p-9"><p class="text-xs uppercase tracking-widest text-slate-400">Next alarm</p><div class="text-6xl sm:text-7xl font-light tracking-tight text-white mt-3">${nextAlarm ? nextAlarm.time : '—'}</div><p class="text-sm text-indigo-200 mt-3">${nextAlarm ? nextAlarm.label : 'No alarms enabled'}</p></div>
+            <button type="button" onclick="addAlarm()" class="self-start px-5 py-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white transition">＋ Add alarm</button>
+          </section>
+          <section class="flex flex-col gap-3"><h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 mb-1">Your alarms</h3>${alarms.map(a => `<div class="frost-subcard px-5 py-4 flex items-center justify-between gap-4"><div><p class="text-2xl font-medium text-white tabular-nums">${a.time}</p><p class="text-sm text-slate-400 mt-1">${a.label}</p></div><button type="button" role="switch" aria-checked="${a.enabled}" aria-label="Toggle ${a.label}" onclick="toggleAlarm(${a.id})" class="w-14 h-8 rounded-full ${a.enabled ? 'bg-indigo-500' : 'bg-white/15'} relative transition-colors"><span class="absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${a.enabled ? 'left-7' : 'left-1'}"></span></button></div>`).join('')}</section>
+        </div>`;
+    }
+    function addAlarm() {
+      const time = prompt('What time should the alarm ring? (for example, 8:00 AM)');
+      if (!time || !time.trim()) return;
+      alarms.push({ id: Date.now(), time: time.trim(), label: 'New alarm', enabled: true });
+      renderActiveCard();
+    }
+
+    // --- CARD: NOTES ---
+    function buildNotesCard() {
+      const note = notes[activeNoteIndex] || { title: '', body: '' };
+      return `<div class="grid lg:grid-cols-[300px_1fr] gap-6 min-h-full"><aside class="flex flex-col gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">Keep in mind</span><h2 class="text-4xl font-semibold text-white mt-2">Notes</h2></div><button type="button" onclick="newNote()" class="px-4 py-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white text-left">＋ New note</button><div class="flex flex-col gap-2">${notes.map((n, i) => `<button type="button" onclick="selectNote(${i})" class="frost-subcard p-4 text-left ${i === activeNoteIndex ? 'border-indigo-400/40 bg-indigo-950/30' : ''}"><p class="text-sm font-semibold text-white truncate">${escapeHtml(n.title || 'Untitled')}</p><p class="text-xs text-slate-400 mt-1 line-clamp-2">${escapeHtml(n.body || 'Empty note')}</p></button>`).join('')}</div></aside><section class="frost-subcard p-5 sm:p-8 flex flex-col gap-4 min-h-[55vh]"><input id="noteTitle" value="${escapeAttr(note.title)}" oninput="saveCurrentNote()" placeholder="Note title" class="bg-transparent text-3xl sm:text-4xl font-semibold text-white placeholder-slate-600 focus:outline-none"/><textarea id="noteBody" oninput="saveCurrentNote()" placeholder="Type a note..." class="flex-1 min-h-[40vh] resize-none bg-transparent text-base sm:text-lg leading-relaxed text-slate-200 placeholder-slate-600 focus:outline-none">${escapeHtml(note.body)}</textarea><p class="text-xs text-slate-500">Saved on this display</p></section></div>`;
+    }
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function escapeAttr(value) { return escapeHtml(value); }
+    function saveCurrentNote() {
+      const title = document.getElementById('noteTitle');
+      const body = document.getElementById('noteBody');
+      if (!title || !body) return;
+      notes[activeNoteIndex] = { title: title.value, body: body.value };
+    }
+    function newNote() { notes.push({ title: '', body: '' }); activeNoteIndex = notes.length - 1; renderActiveCard(); document.getElementById('noteTitle').focus(); }
+    function selectNote(index) { saveCurrentNote(); activeNoteIndex = index; renderActiveCard(); }
+
+    // --- CARDS: REMINDERS, TASKS, MEMORIES & PEOPLE ---
+    function buildListCard(title, eyebrow, items, kind) {
+      const complete = items.filter(item => item.done).length;
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7"><header class="flex flex-wrap items-end justify-between gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">${eyebrow}</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">${title}</h2><p class="text-slate-400 mt-2">${complete} of ${items.length} complete</p></div><button type="button" onclick="addListItem('${kind}')" class="px-5 py-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white">＋ Add ${kind === 'tasks' ? 'task' : 'reminder'}</button></header><div class="grid lg:grid-cols-2 gap-3">${items.map(item => `<button type="button" onclick="toggleListItem('${kind}', ${item.id})" class="frost-subcard p-5 sm:p-6 flex items-center gap-4 text-left hover:border-indigo-400/30"><span class="w-7 h-7 rounded-full border ${item.done ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-white/25 text-transparent'} flex items-center justify-center shrink-0">✓</span><span class="min-w-0 flex-1"><span class="block text-lg font-medium ${item.done ? 'text-slate-500 line-through' : 'text-white'}">${escapeHtml(item.title)}</span><span class="block text-sm text-slate-400 mt-1">${escapeHtml(item.detail)}</span></span><span class="text-slate-500">›</span></button>`).join('')}</div></div>`;
+    }
+    function buildRemindersCard() { return buildListCard('Reminders', 'A little nudge, right on time', reminders, 'reminders'); }
+    function buildTasksCard() { return buildListCard('Tasks', 'Your day, in focus', tasks, 'tasks'); }
+    function toggleListItem(kind, id) {
+      const list = kind === 'tasks' ? tasks : reminders;
+      const item = list.find(entry => entry.id === id);
+      if (item) item.done = !item.done;
+      renderActiveCard();
+    }
+    function addListItem(kind) {
+      const title = prompt(kind === 'tasks' ? 'What task should I add?' : 'What should I remind you about?');
+      if (!title || !title.trim()) return;
+      const list = kind === 'tasks' ? tasks : reminders;
+      list.unshift({ id: Date.now(), title: title.trim(), detail: kind === 'tasks' ? 'Today · Added just now' : 'Today · Time not set', done: false });
+      renderActiveCard();
+    }
+    function buildMemoriesCard() {
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7"><header><span class="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">Things worth keeping</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">Core memories</h2><p class="text-slate-400 mt-2">The moments and preferences Joshua keeps close.</p></header><div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${memories.map(memory => `<article class="frost-subcard p-6 sm:p-7 min-h-60 flex flex-col"><span class="w-11 h-11 rounded-2xl bg-violet-400/10 border border-violet-300/15 flex items-center justify-center text-xl text-violet-200">${memory.icon}</span><h3 class="text-xl font-semibold text-white mt-6">${memory.title}</h3><p class="text-sm leading-relaxed text-slate-300 mt-2 flex-1">${memory.detail}</p><p class="text-xs uppercase tracking-wider text-slate-500 mt-5">${memory.date}</p></article>`).join('')}</div><div class="frost-subcard px-5 py-4 text-sm text-slate-400">Memories can be reviewed or removed from Joshua’s memory settings.</div></div>`;
+    }
+    function buildPeopleCard() {
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7"><header><span class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">Your circle</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">People</h2><p class="text-slate-400 mt-2">The people you mention most.</p></header><div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${people.map(person => `<article class="frost-subcard p-6 sm:p-7 flex flex-col"><div class="flex items-center gap-4"><div class="w-16 h-16 rounded-full bg-gradient-to-br ${person.color} flex items-center justify-center text-xl font-semibold text-white shadow-lg">${person.initials}</div><div><h3 class="text-xl font-semibold text-white">${person.name}</h3><p class="text-sm text-slate-400">${person.relation}</p></div></div><p class="text-sm text-slate-300 mt-6">${person.detail}</p><div class="mt-6 grid grid-cols-2 gap-2"><button type="button" onclick="showToast('Calling ${person.name}')" class="quick-chip py-2.5 rounded-xl text-sm font-medium text-white">Call</button><button type="button" onclick="showToast('Opening ${person.name} details')" class="quick-chip py-2.5 rounded-xl text-sm font-medium text-white">Details</button></div></article>`).join('')}</div></div>`;
+    }
+
+    // --- CARD: IMAGE PREVIEWS ---
+    function buildImageCard(queryText = '') {
+      const label = queryText ? escapeHtml(queryText.replace(/^(show me|show|open)\s+/i, '')) : 'Recent images';
+      const tiles = [
+        ['Mountain light', 'from-cyan-300/30 via-blue-700/50 to-slate-950', '◒'],
+        ['Coastal morning', 'from-sky-300/35 via-teal-700/45 to-blue-950', '〰'],
+        ['Desert dusk', 'from-orange-300/40 via-rose-700/45 to-indigo-950', '☼'],
+        ['Soft architecture', 'from-violet-300/35 via-indigo-700/50 to-slate-950', '▱']
+      ];
+      return `<div class="flex flex-col gap-6"><header><span class="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">Visual search</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">${label}</h2><p class="text-slate-400 mt-2">A few images to explore</p></header><div class="grid grid-cols-2 xl:grid-cols-4 gap-4">${tiles.map(([name, gradient, icon], i) => `<button type="button" onclick="showToast('${name} preview')" class="group text-left"><div class="aspect-[4/5] rounded-2xl bg-gradient-to-br ${gradient} border border-white/10 shadow-xl flex items-center justify-center overflow-hidden transition group-hover:scale-[1.02]"><span class="text-6xl text-white/50">${icon}</span><span class="absolute sr-only">Preview ${name}</span></div><p class="text-sm font-medium text-white mt-3">${name}</p><p class="text-xs text-slate-500">Preview ${String(i + 1).padStart(2, '0')}</p></button>`).join('')}</div></div>`;
+    }
+
+    // --- CARD: CODE CANVAS ---
+    function buildCodeCard() {
+      return `<div class="flex flex-col gap-5 min-h-full"><header class="flex flex-wrap items-end justify-between gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">Workspace</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">Code canvas</h2></div><span class="px-3 py-1.5 rounded-full bg-emerald-400/10 text-emerald-300 text-xs">JavaScript · Draft</span></header><div class="frost-subcard overflow-hidden flex-1 min-h-[55vh] border-white/10"><div class="px-4 py-3 border-b border-white/[0.07] flex items-center gap-2"><i class="w-2.5 h-2.5 rounded-full bg-rose-400"></i><i class="w-2.5 h-2.5 rounded-full bg-amber-300"></i><i class="w-2.5 h-2.5 rounded-full bg-emerald-400"></i><span class="text-xs text-slate-500 ml-3">joshua-demo.js</span></div><div class="grid grid-cols-[42px_1fr] h-full"><div id="codeLineNumbers" class="py-5 pr-3 text-right text-xs leading-7 font-mono text-slate-600 select-none"></div><textarea id="codeEditor" spellcheck="false" oninput="updateCodeLines()" class="w-full min-h-[52vh] resize-none bg-transparent py-5 pr-5 font-mono text-sm sm:text-base leading-7 text-emerald-100 focus:outline-none">${escapeHtml(codeDraft)}</textarea></div></div><div class="flex justify-between items-center"><p class="text-xs text-slate-500">Edits stay in this preview session.</p><button type="button" onclick="saveCodeDraft()" class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white">Save draft</button></div></div>`;
+    }
+    function updateCodeLines() {
+      const editor = document.getElementById('codeEditor');
+      const numbers = document.getElementById('codeLineNumbers');
+      if (!editor || !numbers) return;
+      codeDraft = editor.value;
+      numbers.innerHTML = Array.from({ length: editor.value.split('\n').length }, (_, i) => i + 1).join('<br>');
+    }
+    function saveCodeDraft() { updateCodeLines(); showToast('Code draft saved'); }
+
+    // --- CARD 3: CALENDAR ---
+    function buildCalendarCard() {
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Schedule</span>
+            <h2 class="text-2xl font-bold text-white mt-0.5">Today's Calendar</h2>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            ${calendarEvents.map((ev, idx) => `
+              <div class="frost-subcard p-4 flex items-center justify-between gap-3 ${idx === 0 ? 'border-indigo-400/35 bg-indigo-950/30' : ''}">
+                <div class="flex items-center gap-3.5">
+                  <div class="w-1 h-10 rounded-full ${idx === 0 ? 'bg-indigo-400' : 'bg-slate-600'}"></div>
+                  <div>
+                    <h4 class="text-sm font-semibold text-white">${ev.title}</h4>
+                    <p class="text-xs text-slate-400 mt-0.5">${ev.time} • ${ev.location}</p>
+                  </div>
+                </div>
+                ${idx === 0 ? '<span class="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase bg-indigo-500/25 text-indigo-200">Up Next</span>' : ''}
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Quick Add Event -->
+          <form onsubmit="addQuickEvent(event)" class="frost-subcard p-3 flex items-center gap-2">
+            <input id="quickEventTitle" type="text" required placeholder="Add quick event (e.g., 5:00 PM Gym)..." class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">Add</button>
+          </form>
+        </div>
+      `;
+    }
+
+    function addQuickEvent(e) {
+      e.preventDefault();
+      const input = document.getElementById('quickEventTitle');
+      const val = input.value.trim();
+      if (!val) return;
+      calendarEvents.push({ title: val, time: 'Later Today', location: 'Personal', status: 'upcoming' });
+      renderActiveCard();
+      showToast(`Added "${val}" to calendar`);
+    }
+
+    // --- CARD 4: TIMER & ALARM ---
+    function buildTimerCard() {
+      const pct = timerTotalSeconds > 0 ? (timerRemainingSeconds / timerTotalSeconds) : 0;
+      const circumference = 2 * Math.PI * 62;
+      const offset = circumference * (1 - pct);
+      const mins = String(Math.floor(timerRemainingSeconds / 60)).padStart(2, '0');
+      const secs = String(timerRemainingSeconds % 60).padStart(2, '0');
+
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-sky-300">Clock</span>
+            <h2 class="text-2xl font-bold text-white mt-0.5">Countdown timer</h2>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
+            <!-- Circular Countdown -->
+            <div class="frost-subcard p-5 flex flex-col items-center gap-4">
+              <div class="relative w-52 h-52 sm:w-60 sm:h-60 flex items-center justify-center">
+                <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
+                  <circle cx="70" cy="70" r="62" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+                  <circle id="timerCircle" cx="70" cy="70" r="62" fill="none" stroke="#818cf8" stroke-width="8" stroke-linecap="round"
+                    stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" style="transition: stroke-dashoffset 0.5s linear;" />
+                </svg>
+                <span id="timerDisplay" class="absolute text-5xl font-semibold text-white tabular-nums">${mins}:${secs}</span>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleTimer()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">
+                  ${timerRunning ? 'Pause' : 'Start'}
+                </button>
+                <button type="button" onclick="addOneMinTimer()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition">+1m</button>
+                <button type="button" onclick="resetTimer()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-slate-300 transition">Reset</button>
+              </div>
+            </div>
+
+            <div class="frost-subcard p-6 flex flex-col justify-center gap-3 text-center"><p class="text-xs uppercase tracking-[0.18em] text-slate-400">Timer status</p><p class="text-2xl font-semibold text-white">${timerRunning ? 'Running' : 'Paused'}</p><p class="text-sm text-slate-400">Joshua will let you know when time is up.</p><div class="flex justify-center gap-2 mt-2"><button type="button" onclick="setTimerPreset(5)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">5 min</button><button type="button" onclick="setTimerPreset(10)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">10 min</button><button type="button" onclick="setTimerPreset(25)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">25 min</button></div></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function setTimerPreset(minutes) {
+      timerTotalSeconds = minutes * 60;
+      timerRemainingSeconds = timerTotalSeconds;
+      timerRunning = true;
+      renderActiveCard();
+    }
+    function toggleTimer() {
+      timerRunning = !timerRunning;
+      renderActiveCard();
+    }
+    function addOneMinTimer() {
+      timerTotalSeconds += 60;
+      timerRemainingSeconds += 60;
+      renderActiveCard();
+    }
+    function resetTimer() {
+      timerRunning = false;
+      timerRemainingSeconds = timerTotalSeconds;
+      renderActiveCard();
+    }
+    function toggleAlarm(id) {
+      const a = alarms.find(x => x.id === id);
+      if (a) a.enabled = !a.enabled;
+      renderActiveCard();
+    }
+
+    // --- CARD 5: SMART HOME / ROOM CONTROLS ---
+    function buildHomeCard() {
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-blue-300">Smart Home</span>
+            <h2 class="text-2xl font-bold text-white mt-0.5">Room Controls</h2>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Thermostat -->
+            <div class="frost-subcard p-5 flex flex-col items-center justify-between gap-4">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Thermostat</span>
+              <div class="w-32 h-32 rounded-full border-4 border-indigo-500/40 bg-indigo-950/25 flex flex-col items-center justify-center shadow-[0_0_30px_rgba(99,102,241,0.2)]">
+                <span class="text-4xl font-bold text-white tabular-nums">${thermostatTemp}°</span>
+                <span class="text-[11px] text-indigo-300 mt-0.5">Cooling</span>
+              </div>
+              <div class="flex items-center gap-4">
+                <button type="button" onclick="adjustTemp(-1)" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-lg font-bold text-white transition">−</button>
+                <button type="button" onclick="adjustTemp(1)" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-lg font-bold text-white transition">+</button>
+              </div>
+            </div>
+
+            <!-- Lighting Controls -->
+            <div class="flex flex-col gap-3">
+              ${smartLights.map(l => `
+                <div class="frost-subcard p-3.5 flex flex-col gap-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-medium text-white">${l.name}</span>
+                    <button type="button" onclick="toggleLight('${l.id}')" class="w-11 h-6 rounded-full ${l.on ? 'bg-indigo-500' : 'bg-white/15'} relative transition-colors">
+                      <span class="block w-4.5 h-4.5 w-[18px] h-[18px] rounded-full bg-white shadow transform ${l.on ? 'translate-x-5' : 'translate-x-1'} transition-transform"></span>
+                    </button>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    <input type="range" min="10" max="100" value="${l.brightness}" ${l.on ? '' : 'disabled'} oninput="setLightBrightness('${l.id}', this.value)" class="flex-1 ${l.on ? '' : 'opacity-35'}" />
+                    <span class="text-[11px] text-slate-400 w-7 text-right font-mono">${l.brightness}%</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function adjustTemp(delta) {
+      thermostatTemp = Math.max(60, Math.min(85, thermostatTemp + delta));
+      updateGlanceWidgets();
+      renderActiveCard();
+    }
+    function toggleLight(id) {
+      const l = smartLights.find(x => x.id === id);
+      if (l) l.on = !l.on;
+      updateGlanceWidgets();
+      renderActiveCard();
+    }
+    function setLightBrightness(id, val) {
+      const l = smartLights.find(x => x.id === id);
+      if (l) l.brightness = Number(val);
+    }
+
+    // --- ADAPTIVE CARD: CONNECTED SERVICES ---
+    // The assistant can send any integration result through this UI contract.
+    window.displayIntegrationCard = function (payload) {
+      integrationPayload = payload && typeof payload === 'object' ? payload : { title: 'Result', body: String(payload || '') };
+      openSmartCard('integration');
+    };
+    function buildIntegrationCard(queryText = '') {
+      const data = integrationPayload || {
+        source: /email|inbox/i.test(queryText) ? 'Mail' : 'Connected service',
+        type: /email|inbox/i.test(queryText) ? 'email' : 'result',
+        title: /email|inbox/i.test(queryText) ? 'Email preview' : 'Joshua found a match',
+        subject: /email|inbox/i.test(queryText) ? 'Updated project timeline' : '',
+        sender: /email|inbox/i.test(queryText) ? 'Maya Chen' : '',
+        time: /email|inbox/i.test(queryText) ? 'Today · 9:42 AM' : '',
+        body: /email|inbox/i.test(queryText) ? 'Hi! I moved our review to 2:30 PM and added the latest prototype notes. Let me know if that still works for you.' : `Your request: “${queryText || 'Show me something'}”. Connected results from Joshua’s integrations will appear here.`
+      };
+      const title = escapeHtml(data.title || data.subject || 'Connected result');
+      const source = escapeHtml(data.source || data.service || 'Joshua');
+      const items = Array.isArray(data.items) ? data.items : [];
+      const actions = Array.isArray(data.actions) && data.actions.length ? data.actions : ['Open', 'Dismiss'];
+      const isEmail = data.type === 'email' || Boolean(data.subject || data.sender);
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-6 min-h-full"><header class="flex items-center gap-4"><span class="w-12 h-12 rounded-2xl bg-indigo-400/15 border border-indigo-300/15 flex items-center justify-center text-xl text-indigo-200">${isEmail ? '✉' : '✦'}</span><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">${source} · Connected</span><h2 class="text-3xl sm:text-4xl font-semibold text-white mt-1">${title}</h2></div></header><div class="grid lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)] gap-5 flex-1"><article class="frost-subcard p-6 sm:p-9 flex flex-col gap-5">${isEmail ? `<div class="border-b border-white/10 pb-5"><p class="text-2xl font-semibold text-white">${escapeHtml(data.subject || title)}</p><p class="text-sm text-slate-300 mt-3">From <strong class="text-white">${escapeHtml(data.sender || 'Unknown sender')}</strong>${data.recipient ? ` · To ${escapeHtml(data.recipient)}` : ''}</p><p class="text-xs text-slate-500 mt-1">${escapeHtml(data.time || '')}</p></div>` : ''}<div class="text-base sm:text-lg leading-relaxed text-slate-200 whitespace-pre-wrap">${escapeHtml(data.body || data.content || 'No preview text available.')}</div>${items.length ? `<ul class="flex flex-col gap-2 mt-2">${items.map(item => `<li class="frost-subcard p-4 text-sm text-slate-200">${escapeHtml(typeof item === 'string' ? item : (item.title || item.name || JSON.stringify(item)))}</li>`).join('')}</ul>` : ''}</article><aside class="frost-subcard p-5 sm:p-6 flex flex-col gap-4"><p class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Suggested actions</p>${actions.map(action => `<button type="button" onclick="runIntegrationAction('${escapeAttr(typeof action === 'string' ? action : action.label)}')" class="quick-chip w-full px-4 py-3 rounded-xl text-left text-sm font-medium text-white">${escapeHtml(typeof action === 'string' ? action : action.label)} <span class="float-right text-slate-500">›</span></button>`).join('')}<p class="text-xs leading-relaxed text-slate-500 mt-auto">Shown by Joshua from a connected service. The service can provide its own fields and actions.</p></aside></div></div>`;
+    }
+    function runIntegrationAction(action) { showToast(`${action} selected`); }
+
+    // --- CARD 6: AI ANSWER / DAILY BRIEFING ---
+    function buildBriefingCard(queryText) {
+      const q = queryText || 'Give me my daily briefing';
+      const isBriefing = /briefing|summary|day/i.test(q);
+      const responseText = isBriefing
+        ? "Good morning! It's currently 54°F and clear in Peoria, AZ with a high of 71°F today. You have 4 events on your schedule starting with Product Design Sync at 9:30 AM. Your room thermostat is set to 74°F with 2 lights on."
+        : `Here is a quick summary for "${q}": Joshua is ready to help with your smart display. You can ask me to check the Peoria forecast, control room lighting, start a countdown timer, or play ambient music.`;
+
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-purple-300">AI Assistant</span>
+            <h2 class="text-xl font-bold text-white mt-1">“${q}”</h2>
+          </div>
+
+          <div class="frost-subcard p-5 text-sm sm:text-base text-slate-200 leading-relaxed">
+            ${responseText}
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="submitQuery('Weather')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">Check Weather</button>
+            <button type="button" onclick="submitQuery('Show my calendar')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">View Calendar</button>
+            <button type="button" onclick="submitQuery('Open room controls')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">Room Controls</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------------------------------------------------------
+    // 5. LIVE CLOCK, TIMERS & GLANCE UPDATES
+    // ---------------------------------------------------------
+    function updateClock() {
+      const now = new Date();
+      let h = now.getHours();
+      const m = String(now.getMinutes()).padStart(2, '0');
+      if (use24Hour) {
+        document.getElementById('clockTime').textContent = `${String(h).padStart(2, '0')}:${m}`;
+      } else {
+        h = h % 12 || 12;
+        document.getElementById('clockTime').textContent = `${h}:${m}`;
+      }
+      document.getElementById('clockDate').textContent = now.toLocaleDateString('en-US', {
+        weekday: 'long', month: 'short', day: 'numeric'
+      });
+    }
+
+    function updateGlanceWidgets() {
+      document.getElementById('glanceTemp').textContent = `${thermostatTemp}°F`;
+      const onCount = smartLights.filter(l => l.on).length;
+      document.getElementById('glanceLights').textContent = `${onCount} light${onCount === 1 ? '' : 's'} on`;
+
+      const track = playlist[currentTrackIdx];
+      document.getElementById('glanceTrackName').textContent = track.title;
+      document.getElementById('glanceMusicStatus').textContent = isPlaying ? 'Playing' : 'Paused';
+    }
+
+    // 1-second heartbeat for Clock, Music progress, and Countdown Timer
+    setInterval(() => {
+      updateClock();
+
+      if (isPlaying) {
+        trackProgress++;
+        if (trackProgress >= playlist[currentTrackIdx].duration) {
+          currentTrackIdx = (currentTrackIdx + 1) % playlist.length;
+          trackProgress = 0;
+          updateGlanceWidgets();
+          if (activeCardType === 'music') renderActiveCard();
+        } else if (activeCardType === 'music') {
+          const el = document.getElementById('musicElapsed');
+          if (el) el.textContent = formatSec(trackProgress);
+        }
+      }
+
+      if (timerRunning && timerRemainingSeconds > 0) {
+        timerRemainingSeconds--;
+        if (timerRemainingSeconds === 0) {
+          timerRunning = false;
+          showToast('Timer finished!');
+        }
+        if (activeCardType === 'timer') {
+          const disp = document.getElementById('timerDisplay');
+          if (disp) {
+            const mins = String(Math.floor(timerRemainingSeconds / 60)).padStart(2, '0');
+            const secs = String(timerRemainingSeconds % 60).padStart(2, '0');
+            disp.textContent = `${mins}:${secs}`;
+          }
+          const circle = document.getElementById('timerCircle');
+          if (circle) {
+            const circ = 2 * Math.PI * 62;
+            const pct = timerTotalSeconds > 0 ? (timerRemainingSeconds / timerTotalSeconds) : 0;
+            circle.setAttribute('stroke-dashoffset', circ * (1 - pct));
+          }
+        }
+      }
+    }, 1000);
+
+    // ---------------------------------------------------------
+    // 6. SETTINGS MODAL & TOAST
+    // ---------------------------------------------------------
+    function openSettingsModal() {
+      const m = document.getElementById('settingsModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      const m = document.getElementById('settingsModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function toggleClockFormat() {
+      use24Hour = !use24Hour;
+      const btn = document.getElementById('clockToggleBtn');
+      const knob = document.getElementById('clockToggleKnob');
+      if (use24Hour) {
+        btn.classList.add('bg-indigo-500');
+        btn.classList.remove('bg-white/15');
+        knob.classList.add('translate-x-6');
+        knob.classList.remove('translate-x-0.5');
+      } else {
+        btn.classList.remove('bg-indigo-500');
+        btn.classList.add('bg-white/15');
+        knob.classList.remove('translate-x-6');
+        knob.classList.add('translate-x-0.5');
+      }
+      updateClock();
+    }
+
+    function updateFrostDarkness(val) {
+      document.documentElement.style.setProperty('--frost-alpha', (val / 100).toFixed(2));
+      document.getElementById('frostOpacityLabel').textContent = `${val}%`;
+    }
+
+    function saveSettings() {
+      const name = document.getElementById('settingsNameInput').value.trim();
+      if (name) document.getElementById('aiBrandName').textContent = name;
+      closeSettingsModal();
+      showToast('Display settings updated');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      t.classList.remove('opacity-0', '-translate-y-2');
+      t.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.classList.add('opacity-0', '-translate-y-2');
+        t.classList.remove('opacity-100', 'translate-y-0');
+      }, 2400);
+    }
+
+    // ---------------------------------------------------------
+    // 7. INITIALIZATION
+    // ---------------------------------------------------------
+    window.onload = function () {
+      updateClock();
+      updateGlanceWidgets();
+      animateOrbs();
+    };
+  </script>
+</body>
+</html>

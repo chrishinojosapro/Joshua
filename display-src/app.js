@@ -1,0 +1,862 @@
+    // =========================================================
+    // Joshua Smart Display: live data from Joshua's brain on the Portal Go
+    // =========================================================
+    const $ = (id) => document.getElementById(id);
+    const store = {
+      get(k, d) { try { const v = localStorage.getItem('jsd-' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+      set(k, v) { try { localStorage.setItem('jsd-' + k, JSON.stringify(v)); } catch {} },
+    };
+
+    // ---------------------------------------------------------
+    // 1. STATE
+    // ---------------------------------------------------------
+    let use24Hour = store.get('use24', false);
+    let orbState = 'idle'; // 'idle' | 'listening' | 'thinking' | 'speaking'
+    let activeCardType = null;
+    let cardReturnTimeout = null;
+    const CARD_DISPLAY_MS = 30000;
+    let toastTimer = null;
+    let D = { items: [], weather: null, memories: [], people: [], code: [], music: { linked: false }, owner: 'Chris', selfEdit: false };
+    let loaded = false;
+    let lastAnswer = { q: '', text: '', pending: false };
+    let activeNoteId = null;
+    let musicTick = 0;
+
+    // Timer (kept across reloads)
+    let timer = store.get('timer', { total: 300, endsAt: 0, remaining: 300, running: false });
+
+    const ENDPOINT = () => `${$('ownerPanel').dataset.project}/functions/v1/joshua-owner`;
+    function api(mode, body = {}, timeoutMs = 15000, signal = null) {
+      const limit = new AbortController();
+      const t = setTimeout(() => limit.abort(), timeoutMs);
+      const combined = signal && AbortSignal.any ? AbortSignal.any([limit.signal, signal]) : (signal || limit.signal);
+      return window.joshuaOwnerFetch(mode ? `${ENDPOINT()}?mode=${mode}` : ENDPOINT(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', signal: combined, body: JSON.stringify(body),
+      }).finally(() => clearTimeout(t));
+    }
+    async function apiJson(mode, body, timeoutMs) {
+      const r = await api(mode, body, timeoutMs);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Joshua is unavailable right now.');
+      return j;
+    }
+
+    const items = (kind) => D.items.filter((i) => i.kind === kind);
+    const byWhen = (a, b) => String(a.when_at || '9999').localeCompare(String(b.when_at || '9999'));
+
+    async function refreshAll() {
+      try {
+        const j = await apiJson('display', { action: 'load' }, 20000);
+        D = { ...D, ...j };
+        loaded = true;
+        updateGlanceWidgets();
+        if (activeCardType && activeCardType !== 'answer') renderActiveCard();
+      } catch (e) {
+        showToast(e.message || 'Could not load your display.');
+      }
+    }
+    async function refreshMusic() {
+      try {
+        D.music = await apiJson('now-playing', {}, 10000);
+        updateGlanceWidgets();
+        if (activeCardType === 'music') renderActiveCard();
+      } catch {}
+    }
+
+    async function addItem(kind, fields) {
+      const j = await apiJson('display', { action: 'add', kind, ...fields });
+      D.items.unshift(j.item);
+      updateGlanceWidgets();
+      return j.item;
+    }
+    async function updateItem(id, fields) {
+      const j = await apiJson('display', { action: 'update', id, fields });
+      D.items = D.items.map((i) => (i.id === id ? j.item : i));
+      updateGlanceWidgets();
+      return j.item;
+    }
+    async function deleteItem(id) {
+      await apiJson('display', { action: 'delete', id });
+      D.items = D.items.filter((i) => i.id !== id);
+      updateGlanceWidgets();
+    }
+
+    // ---------------------------------------------------------
+    // 2. TIME HELPERS ("tomorrow at 3pm", "5:30 PM", "in 20 minutes")
+    // ---------------------------------------------------------
+    function parseWhen(text) {
+      let s = ` ${text} `;
+      const now = new Date();
+      let date = null, hasTime = false;
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const inRel = /\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\b/i.exec(s);
+      if (inRel) {
+        const n = Number(inRel[1]);
+        date = new Date(now.getTime() + n * (/^h/i.test(inRel[2]) ? 3600e3 : 60e3));
+        return { date, rest: s.replace(inRel[0], ' ').replace(/\s+/g, ' ').trim(), hasTime: true };
+      }
+      const dayWords = /\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(s);
+      if (dayWords) {
+        const w = dayWords[1].toLowerCase();
+        if (w === 'tomorrow') day.setDate(day.getDate() + 1);
+        else if (w !== 'today' && w !== 'tonight') {
+          const idx = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(w);
+          let diff = (idx - day.getDay() + 7) % 7; if (diff === 0) diff = 7;
+          day.setDate(day.getDate() + diff);
+        }
+        s = s.replace(dayWords[0], ' ');
+        if (w === 'tonight') { day.setHours(20, 0, 0, 0); date = new Date(day); }
+      }
+      const tm = /\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?=\s|$|[,.])/i.exec(s.replace(/\b\d+\s*(minutes?|mins?|hours?|seconds?)\b/gi, ' '));
+      const looksLikeTime = tm && (tm[2] || tm[3] || /\bat\s+\d/i.test(tm[0]));
+      if (looksLikeTime) {
+        let h = Number(tm[1]); const m = Number(tm[2] || 0); const ap = (tm[3] || '').toLowerCase();
+        if (ap.startsWith('p') && h < 12) h += 12;
+        if (ap.startsWith('a') && h === 12) h = 0;
+        if (!ap && h <= 7) h += 12; // "at 5" means 5 PM
+        const d = new Date(day); d.setHours(h, m, 0, 0);
+        if (!dayWords && d < now) d.setDate(d.getDate() + 1);
+        date = d; hasTime = true;
+        s = s.replace(tm[0], ' ');
+      } else if (dayWords && !date) {
+        date = new Date(day); date.setHours(9, 0, 0, 0);
+      }
+      return { date, rest: s.replace(/\b(at|on|for)\s*$/i, '').replace(/\s+/g, ' ').trim(), hasTime };
+    }
+    const fmtTime = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: !use24Hour });
+    function fmtWhen(iso) {
+      if (!iso) return 'No time set';
+      const d = new Date(iso), now = new Date();
+      const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - t0) / 864e5);
+      const dayLabel = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff === -1 ? 'Yesterday' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      return `${dayLabel} · ${fmtTime(d)}`;
+    }
+    function alarmTimeOf(a) { return (a.data && a.data.time) || '7:00 AM'; }
+    function alarmMinutes(str) {
+      const m = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(str || '');
+      if (!m) return null;
+      let h = Number(m[1]); const min = Number(m[2] || 0); const ap = (m[3] || '').toLowerCase();
+      if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+      return h * 60 + min;
+    }
+    function normAlarm(str) {
+      const mins = alarmMinutes(str); if (mins === null) return null;
+      const d = new Date(); d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+      return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    }
+
+    // ---------------------------------------------------------
+    // 3. ORB STATE & VOICE
+    // ---------------------------------------------------------
+    function setOrbState(newState, customLabel) {
+      orbState = newState;
+      const map = {
+        idle: 'Tap to talk to Joshua or ask a question.',
+        listening: 'Listening... speak now',
+        thinking: 'Joshua is thinking...',
+        speaking: 'Joshua is talking',
+      };
+      $('orbPromptLabel').textContent = customLabel || map[newState] || map.idle;
+    }
+    function handleOrbClick() {
+      if (orbState === 'speaking') { stopSpeaking(); return; }
+      if (orbState === 'listening') { if (rec) finishListening(); else { stopListening(); setOrbState('idle'); } return; }
+      startVoiceRecognition();
+    }
+
+    let recognition = null;
+    let rec = null; // the Whisper recorder (Portal app)
+    function stopListening() {
+      try { recognition && recognition.abort(); } catch {}
+      recognition = null;
+      if (rec) rec.stop(true);
+    }
+    // Browsers with speech recognition (Chrome) use it; the Portal has none, so there the page records and Joshua transcribes on the Portal.
+    function startVoiceRecognition() {
+      stopSpeaking();
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR && !window.JoshuaNative) return startWebSpeech(SR);
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return startWhisper();
+      showToast("Voice input isn't available here. Type your question instead.");
+      $('commandInput').focus();
+    }
+    function startWebSpeech(SR) {
+      try {
+        recognition = new SR();
+        recognition.lang = 'en-US';
+        recognition.interimResults = true;
+        setOrbState('listening');
+        let finalText = '';
+        recognition.onresult = (ev) => {
+          let interim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript; else interim += ev.results[i][0].transcript;
+          }
+          $('commandInput').value = finalText || interim;
+        };
+        recognition.onerror = (ev) => {
+          if (ev.error === 'not-allowed') showToast('Allow the microphone to talk to Joshua.');
+          else if (ev.error !== 'aborted' && ev.error !== 'no-speech') showToast("The mic didn't work. Try again.");
+        };
+        recognition.onend = () => {
+          recognition = null;
+          const text = (finalText || $('commandInput').value).trim();
+          $('commandInput').value = '';
+          if (text) submitQuery(text); else if (orbState === 'listening') setOrbState('idle');
+        };
+        recognition.start();
+      } catch { setOrbState('idle'); showToast("The mic didn't start. Try again."); }
+    }
+    async function startWhisper() {
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
+      catch { showToast('Allow the microphone to talk to Joshua.'); return; }
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(stream);
+      const node = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks = []; let heard = false, quietSince = performance.now(), started = performance.now(), done = false;
+      const ratio = ctx.sampleRate / 16000;
+      node.onaudioprocess = (e) => {
+        if (done) return;
+        const x = e.inputBuffer.getChannelData(0);
+        let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+        const level = Math.sqrt(sum / x.length);
+        const now = performance.now();
+        if (level > 0.02) { heard = true; quietSince = now; }
+        const out = new Int16Array(Math.floor(x.length / ratio));
+        for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, x[Math.floor(i * ratio)])) * 32767;
+        chunks.push(out);
+        if ((heard && now - quietSince > 1300) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
+      };
+      src.connect(node); node.connect(ctx.destination);
+      setOrbState('listening', 'Listening... tap the orb when you\'re done');
+      const finish = async (cancel) => {
+        if (done) return; done = true; rec = null;
+        try { node.disconnect(); src.disconnect(); } catch {}
+        stream.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {});
+        if (cancel) { setOrbState('idle'); return; }
+        if (!heard) { setOrbState('idle'); showToast("Didn't hear anything. Tap the orb and try again."); return; }
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const pcm = new Int16Array(total); let o = 0; for (const c of chunks) { pcm.set(c, o); o += c.length; }
+        const bytes = new Uint8Array(pcm.buffer); let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        setOrbState('thinking', 'Joshua is listening back...');
+        try {
+          const j = await apiJson('hear', { pcm: btoa(bin) }, 60000);
+          if (j.text) { $('commandInput').value = ''; submitQuery(j.text); }
+          else { setOrbState('idle'); showToast("Didn't catch that. Try again."); }
+        } catch (e) { setOrbState('idle'); showToast(e.message || "Couldn't understand that. Try again."); }
+      };
+      rec = { stop: (cancel) => finish(cancel) };
+    }
+    // Tapping the orb while listening sends what was said so far
+    function finishListening() { if (rec) rec.stop(false); else stopListening(); }
+
+    // Joshua's voice (MP3 pieces from his brain, played in order)
+    const audioQueue = []; let audioEl = null; let playing = false; let streamDone = true;
+    function playNext() {
+      if (playing) return;
+      const next = audioQueue.shift();
+      if (!next) { if (streamDone) setOrbState('idle'); return; }
+      playing = true;
+      setOrbState('speaking');
+      audioEl = new Audio(`data:audio/mpeg;base64,${next}`);
+      const done = () => { playing = false; audioEl = null; playNext(); };
+      audioEl.onended = done; audioEl.onerror = done;
+      audioEl.play().catch(() => { showToast('Tap anywhere once so Joshua can talk out loud.'); done(); });
+    }
+    function stopSpeaking() {
+      audioQueue.length = 0;
+      if (audioEl) { try { audioEl.pause(); } catch {} audioEl = null; }
+      playing = false;
+      if (replyAbort) { replyAbort.abort(); replyAbort = null; }
+      if (orbState === 'speaking') setOrbState('idle');
+    }
+
+    // ---------------------------------------------------------
+    // 4. INTENT ROUTER: show cards and save things here; everything else goes to Joshua
+    // ---------------------------------------------------------
+    $('commandForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = $('commandInput').value.trim();
+      if (!q) return;
+      $('commandInput').value = '';
+      submitQuery(q);
+    });
+
+    async function submitQuery(rawQuery) {
+      // spoken times come back like "6.30am" or "5 p.m."
+      rawQuery = String(rawQuery).trim().replace(/\b(\d{1,2})\.(\d{2})(?!\d)/g, '$1:$2').replace(/\b([ap])\.\s?m\.?/gi, '$1m').replace(/[.!]+$/, '');
+      const q = rawQuery.toLowerCase().replace(/^(hey |ok |okay )?joshua[, ]+/, '').trim();
+      try {
+        // --- things the display does itself
+        let m;
+        if ((m = /^(?:add|create|new)\s+(?:a\s+)?task:?\s+(.+)/i.exec(rawQuery)) || (m = /^(?:add)\s+(.+?)\s+to\s+my\s+(?:tasks|to-?do(?: list)?)$/i.exec(rawQuery))) {
+          const it = await addItem('task', { title: m[1].trim() });
+          openSmartCard('tasks'); showToast(`Added task "${it.title}"`); return;
+        }
+        if ((m = /^remind me\s+(?:to\s+)?(.+)/i.exec(rawQuery)) || (m = /^(?:add|set|create)\s+(?:a\s+)?reminder:?\s+(?:to\s+)?(.+)/i.exec(rawQuery))) {
+          const w = parseWhen(m[1]);
+          const it = await addItem('reminder', { title: w.rest.replace(/^to\s+/i, ''), when_at: w.date ? w.date.toISOString() : null });
+          openSmartCard('reminders'); showToast(`I'll remind you ${it.when_at ? fmtWhen(it.when_at).toLowerCase() : ''}: ${it.title}`); return;
+        }
+        if ((m = /^(?:set|add|create)\s+(?:an?\s+)?alarm\s+(?:for\s+|at\s+)?(.+)/i.exec(rawQuery)) || (m = /^wake me(?: up)?\s+(?:at\s+)?(.+)/i.exec(rawQuery))) {
+          const time = normAlarm(m[1]);
+          if (!time) { showToast('Say a time, like "set an alarm for 6:30 AM".'); return; }
+          const label = m[1].replace(/\d{1,2}(:\d{2})?\s*(am|pm)?/i, '').replace(/^\s*(for|called|named)\s*/i, '').trim();
+          await addItem('alarm', { title: label || 'Alarm', data: { time } });
+          openSmartCard('alarms'); showToast(`Alarm set for ${time}`); return;
+        }
+        if ((m = /^(?:add|put|schedule)\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+)?calendar\b(.*)$/i.exec(rawQuery)) || (m = /^(?:add|create|new)\s+(?:an?\s+)?(?:event|appointment|meeting):?\s+(.+)$/i.exec(rawQuery))) {
+          const w = parseWhen(`${m[1]} ${m[2] || ''}`);
+          if (!w.date) { showToast('Say when, like "add dentist to my calendar tomorrow at 3pm".'); return; }
+          const it = await addItem('event', { title: w.rest, when_at: w.date.toISOString() });
+          openSmartCard('calendar'); showToast(`Added "${it.title}" ${fmtWhen(it.when_at).toLowerCase()}`); return;
+        }
+        if ((m = /^(?:take|make|add|write)\s+(?:a\s+)?note:?\s+(.+)/i.exec(rawQuery)) || (m = /^note:\s*(.+)/i.exec(rawQuery))) {
+          const text = m[1].trim();
+          const it = await addItem('note', { title: text.split(/[.!?\n]/)[0].slice(0, 60), body: text });
+          activeNoteId = it.id; openSmartCard('notes'); showToast('Note saved'); return;
+        }
+        if ((m = /(?:set\s+(?:a\s+)?)?(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours)\s+timer|timer\s+(?:for\s+)?(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours)/i.exec(q))) {
+          const n = Number(m[1] || m[3]); const u = (m[2] || m[4]).toLowerCase();
+          startTimer(u.startsWith('s') ? n : u.startsWith('h') ? n * 3600 : n * 60);
+          openSmartCard('timer'); return;
+        }
+        // --- "show me ..." opens a card
+        const show = /^(show|open|see|view|check|what(?:'s| is| are)|my|list)\b/i.test(q) || q.split(/\s+/).length <= 3;
+        if (show) {
+          const card =
+            /\b(weather|forecast|temperature)\b/.test(q) ? 'weather'
+            : /\balarms?\b/.test(q) ? 'alarms'
+            : /\b(calendar|schedule|events?|agenda)\b/.test(q) ? 'calendar'
+            : /\bnotes?\b/.test(q) ? 'notes'
+            : /\breminders?\b/.test(q) ? 'reminders'
+            : /\b(tasks?|to-?dos?)\b/.test(q) ? 'tasks'
+            : /\b(memories|memory)\b/.test(q) ? 'memories'
+            : /\b(people|contacts|friends|family)\b/.test(q) ? 'people'
+            : /\b(code|canvas|changes)\b/.test(q) ? 'code'
+            : /\btimers?\b/.test(q) ? 'timer'
+            : /^(music|now playing|spotify)$|\bwhat'?s playing\b/.test(q) ? 'music'
+            : null;
+          if (card) { openSmartCard(card); if (card === 'music') refreshMusic(); return; }
+        }
+        if (/^(pause|stop)( the)?( music)?$|^(resume|play)( the)? music$|^(next|skip)( song| track)?$|^previous( song| track)?$/.test(q)) {
+          const action = /pause|stop/.test(q) ? 'pause' : /next|skip/.test(q) ? 'next' : /previous/.test(q) ? 'previous' : 'play';
+          await musicControl(action); openSmartCard('music'); return;
+        }
+      } catch (e) {
+        showToast(e.message || 'That did not save. Try again.');
+        setOrbState('idle');
+        return;
+      }
+      // --- everything else: ask Joshua
+      askJoshua(rawQuery);
+    }
+
+    let replyAbort = null;
+    async function askJoshua(text, { card = true } = {}) {
+      stopSpeaking();
+      lastAnswer = { q: text, text: '', pending: true };
+      if (card) openSmartCard('answer');
+      setOrbState('thinking');
+      const controller = new AbortController();
+      replyAbort = controller;
+      streamDone = false;
+      let musicChanged = false;
+      try {
+        const r = await api('', { messages: [{ role: 'user', content: text }], systemPrompt: '', voice: true, stream: true }, 90000, controller.signal);
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}));
+          throw new Error(d.code === 'text_daily_limit' ? (d.error || "Joshua has used up today's free AI messages.")
+            : d.code === 'text_provider_limit' ? "Joshua's AI is busy. Try again in a moment."
+            : ['text_provider_error', 'empty_text_reply', 'text_upstream', 'text_response'].includes(d.code) ? 'Joshua could not answer just now. Try again.'
+            : (d.error || 'Joshua is temporarily unavailable.'));
+        }
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+            if (!line) continue;
+            let ev; try { ev = JSON.parse(line); } catch { continue; }
+            if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
+            else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
+            else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
+            else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; }
+            else if (ev.t === 'error') throw new Error(ev.error || 'Joshua could not reply.');
+          }
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          lastAnswer.text = lastAnswer.text || (e.name === 'AbortError' ? 'Joshua took too long to answer. Try again.' : e.message);
+          showToast(e.message && e.name !== 'AbortError' ? e.message : 'Joshua took too long to answer.');
+        }
+      } finally {
+        lastAnswer.pending = false;
+        streamDone = true;
+        if (replyAbort === controller) replyAbort = null;
+        paintAnswer();
+        if (!playing && !audioQueue.length) setOrbState('idle');
+        if (musicChanged) setTimeout(refreshMusic, 800);
+        setTimeout(refreshAll, 1500); // he may have changed something
+      }
+    }
+    function paintAnswer() {
+      if (activeCardType !== 'answer') return;
+      const el = $('answerText');
+      if (el) el.innerHTML = lastAnswer.text ? escapeHtml(lastAnswer.text) : '<span class="text-slate-500">Joshua is thinking…</span>';
+      resetCardReturnTimer();
+    }
+
+    // ---------------------------------------------------------
+    // 5. CARDS
+    // ---------------------------------------------------------
+    function openSmartCard(type) {
+      activeCardType = type;
+      document.body.classList.add('card-open');
+      $('cardOverlay').classList.remove('hidden-overlay');
+      renderActiveCard();
+      resetCardReturnTimer();
+    }
+    function resetCardReturnTimer() {
+      clearTimeout(cardReturnTimeout);
+      cardReturnTimeout = setTimeout(() => { if (orbState !== 'speaking' && orbState !== 'thinking' && !lastAnswer.pending) closeSmartCard(); else resetCardReturnTimer(); }, CARD_DISPLAY_MS);
+    }
+    function closeSmartCard() {
+      clearTimeout(cardReturnTimeout);
+      activeCardType = null;
+      document.body.classList.remove('card-open');
+      $('cardOverlay').classList.add('hidden-overlay');
+      if (orbState !== 'speaking' && orbState !== 'thinking') setOrbState('idle');
+    }
+    $('cardOverlay').addEventListener('pointerdown', (e) => { if (e.target.id === 'cardOverlay') closeSmartCard(); else resetCardReturnTimer(); });
+    $('cardOverlay').addEventListener('input', resetCardReturnTimer);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSmartCard(); closeSettingsModal(); } });
+
+    function renderActiveCard() {
+      const c = $('popupCardContent');
+      const build = {
+        weather: buildWeatherCard, music: buildMusicCard, alarms: buildAlarmCard, notes: buildNotesCard,
+        reminders: buildRemindersCard, tasks: buildTasksCard, memories: buildMemoriesCard, people: buildPeopleCard,
+        code: buildCodeCard, calendar: buildCalendarCard, timer: buildTimerCard, answer: buildAnswerCard,
+      }[activeCardType] || buildAnswerCard;
+      c.innerHTML = loaded || activeCardType === 'answer' || activeCardType === 'timer' ? build() : '<p class="text-slate-400">Loading…</p>';
+    }
+    function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    const escapeAttr = escapeHtml;
+    const header = (eyebrow, color, title, sub = '') => `<header><span class="text-xs font-semibold uppercase tracking-[0.2em] ${color}">${eyebrow}</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">${title}</h2>${sub ? `<p class="text-slate-400 mt-2">${sub}</p>` : ''}</header>`;
+
+    // --- WEATHER (Open-Meteo, through Joshua's brain)
+    const wxIcon = (code, day = true) => code === 0 || code === 1 ? (day ? '☀️' : '🌙') : code === 2 ? (day ? '⛅' : '☁️') : code === 3 ? '☁️' : code >= 45 && code <= 48 ? '🌫️' : code >= 95 ? '⛈️' : code >= 71 && code <= 77 ? '🌨️' : code >= 51 ? '🌧️' : '🌤️';
+    function buildWeatherCard() {
+      const w = D.weather;
+      if (!w || !w.now) return `<div class="flex flex-col gap-5">${header('Weather', 'text-indigo-300', 'Weather')}<div class="frost-subcard p-5 text-slate-300">The forecast isn't available right now.</div></div>`;
+      const hourly = w.hourly.filter((_, i) => i % 3 === 0).slice(0, 6);
+      return `
+        <div class="flex flex-col gap-5 pr-6">
+          <div><span class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Weather</span><h2 class="text-2xl font-bold text-white mt-0.5">${escapeHtml(w.place)}</h2></div>
+          <div class="flex flex-wrap items-center justify-between gap-4 frost-subcard p-5">
+            <div class="flex items-center gap-4">
+              <span class="text-5xl sm:text-6xl font-light text-white tracking-tight">${w.now.temp}°</span>
+              <div><p class="text-base font-semibold text-white">${escapeHtml(w.now.text)}</p><p class="text-xs text-slate-400">Feels like ${w.now.feels}° • H: ${w.daily[0]?.hi}° L: ${w.daily[0]?.lo}°</p></div>
+            </div>
+            <div class="grid grid-cols-3 gap-4 text-center">
+              <div><p class="text-[11px] text-slate-400">UV Index</p><p class="text-sm font-semibold text-white mt-0.5">${Math.round(w.now.uv ?? 0)}</p></div>
+              <div><p class="text-[11px] text-slate-400">Humidity</p><p class="text-sm font-semibold text-white mt-0.5">${w.now.humidity}%</p></div>
+              <div><p class="text-[11px] text-slate-400">Wind</p><p class="text-sm font-semibold text-white mt-0.5">${w.now.wind} mph</p></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            ${hourly.map((h, i) => `<div class="frost-subcard p-3 flex flex-col items-center gap-1.5"><span class="text-[11px] text-slate-400">${i === 0 ? 'Now' : new Date(h.time).toLocaleTimeString('en-US', { hour: 'numeric', hour12: !use24Hour })}</span><span class="text-lg">${wxIcon(h.code, h.day)}</span><span class="text-sm font-semibold text-white">${h.temp}°</span></div>`).join('')}
+          </div>
+          <div class="frost-subcard p-4 flex flex-col gap-2.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">5-Day Forecast</span>
+            ${w.daily.slice(0, 5).map((d, i) => `<div class="flex items-center justify-between text-sm py-1 border-b border-white/[0.05] last:border-0"><span class="w-16 font-medium text-white">${i === 0 ? 'Today' : new Date(d.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' })}</span><span class="flex-1 text-xs text-slate-400">${wxIcon(d.code)} ${escapeHtml(d.text)}</span><span class="font-medium text-white">${d.hi}° <span class="text-slate-500 ml-1">${d.lo}°</span></span></div>`).join('')}
+          </div>
+        </div>`;
+    }
+
+    // --- MUSIC (Spotify through Joshua)
+    const formatSec = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    function buildMusicCard() {
+      const m = D.music || {};
+      const head = `<div class="flex items-center gap-3"><span class="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-black text-xl font-black">♫</span><div><span class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Spotify · ${m.playing ? (m.playing.isPlaying ? 'Now playing' : 'Paused') : 'Music'}</span><h2 class="text-2xl font-bold text-white mt-0.5">Your music</h2></div></div>`;
+      if (!m.linked) return `<div class="flex flex-col gap-6">${head}<div class="frost-subcard p-8 text-slate-300">Spotify isn't linked to Joshua right now. Ask him: "link my Spotify".</div></div>`;
+      if (!m.playing) return `<div class="flex flex-col gap-6">${head}<div class="frost-subcard p-8 flex flex-col gap-4 text-slate-300"><p>${escapeHtml(m.error || 'Nothing is playing on Spotify right now.')}</p><div class="flex flex-wrap gap-2"><button type="button" onclick="askJoshua('Play some music I like')" class="quick-chip px-4 py-2 rounded-xl text-sm text-white">Play something I like</button><button type="button" onclick="musicControl('play')" class="quick-chip px-4 py-2 rounded-xl text-sm text-white">Resume</button></div></div></div>`;
+      const p = m.playing;
+      const dur = Math.max(1, Math.round(p.durationMs / 1000)), pos = Math.min(dur, Math.round(p.progressMs / 1000) + musicTick);
+      return `
+        <div class="flex flex-col gap-6 min-h-full">${head}
+          <div class="frost-subcard p-6 sm:p-10 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-14 flex-1">
+            ${p.art ? `<img src="${escapeAttr(p.art)}" alt="" referrerpolicy="no-referrer" class="w-48 h-48 sm:w-64 sm:h-64 rounded-3xl object-cover shadow-2xl border border-white/15 shrink-0" />` : '<div class="w-48 h-48 sm:w-64 sm:h-64 rounded-3xl bg-gradient-to-br from-indigo-600 via-purple-600 to-sky-500 album-art-animated shadow-2xl border border-white/15 shrink-0"></div>'}
+            <div class="flex-1 max-w-xl w-full flex flex-col gap-4 text-center lg:text-left">
+              <div><h3 class="text-3xl sm:text-5xl font-bold text-white">${escapeHtml(p.title)}</h3><p class="text-sm text-slate-300 mt-0.5">${escapeHtml(p.artist)}${p.album ? ` • <span class="text-slate-400">${escapeHtml(p.album)}</span>` : ''}</p>${p.device ? `<p class="text-xs text-slate-500 mt-1">On ${escapeHtml(p.device)}</p>` : ''}</div>
+              <div class="flex flex-col gap-1.5 mt-1">
+                <div class="h-1.5 rounded-full bg-white/10 overflow-hidden"><div id="musicBar" class="h-full bg-emerald-400" style="width:${(pos / dur) * 100}%"></div></div>
+                <div class="flex justify-between text-[11px] text-slate-400 font-mono"><span id="musicElapsed">${formatSec(pos)}</span><span>${formatSec(dur)}</span></div>
+              </div>
+              <div class="flex items-center justify-center lg:justify-start gap-5 pt-2">
+                <button type="button" onclick="musicControl('previous')" class="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/15 flex items-center justify-center text-white transition" aria-label="Previous"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+                <button type="button" onclick="musicControl('${p.isPlaying ? 'pause' : 'play'}')" class="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 flex items-center justify-center text-black shadow-lg transition" aria-label="${p.isPlaying ? 'Pause' : 'Play'}">${p.isPlaying ? '<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>' : '<svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'}</button>
+                <button type="button" onclick="musicControl('next')" class="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/15 flex items-center justify-center text-white transition" aria-label="Next"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap justify-center gap-2"><button type="button" onclick="askJoshua('Turn the music up')" class="quick-chip px-4 py-2 rounded-xl text-sm text-white">Louder</button><button type="button" onclick="askJoshua('Turn the music down')" class="quick-chip px-4 py-2 rounded-xl text-sm text-white">Quieter</button><button type="button" onclick="askJoshua('Shuffle my music')" class="quick-chip px-4 py-2 rounded-xl text-sm text-white">Shuffle</button></div>
+        </div>`;
+    }
+    async function musicControl(action) {
+      try {
+        const j = await apiJson('spotify-control', { action });
+        D.music = { linked: j.linked, playing: j.playing, error: j.error };
+        musicTick = 0;
+        if (!j.ok && j.error) showToast(j.error);
+      } catch (e) { showToast(e.message); }
+      updateGlanceWidgets();
+      if (activeCardType === 'music') renderActiveCard();
+    }
+
+    // --- ALARMS
+    function buildAlarmCard() {
+      const list = items('alarm').sort((a, b) => (alarmMinutes(alarmTimeOf(a)) ?? 0) - (alarmMinutes(alarmTimeOf(b)) ?? 0));
+      const next = nextAlarm();
+      return `
+        <div class="grid lg:grid-cols-[0.9fr_1.1fr] gap-8 lg:gap-12 min-h-full items-center">
+          <section class="flex flex-col gap-6">
+            <div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">Clock</span><h2 class="text-4xl sm:text-5xl font-semibold tracking-tight text-white mt-2">Alarms</h2><p class="text-slate-400 mt-2">They ring on this display, every day, while it's on.</p></div>
+            <div class="frost-subcard p-7 sm:p-9"><p class="text-xs uppercase tracking-widest text-slate-400">Next alarm</p><div class="text-6xl sm:text-7xl font-light tracking-tight text-white mt-3">${next ? escapeHtml(alarmTimeOf(next)) : '—'}</div><p class="text-sm text-indigo-200 mt-3">${next ? escapeHtml(next.title || 'Alarm') : 'No alarms on'}</p></div>
+            <form onsubmit="addAlarm(event)" class="frost-subcard p-3 flex items-center gap-2"><input id="newAlarmTime" required placeholder="Time, e.g. 6:30 AM" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><input id="newAlarmLabel" placeholder="Label (optional)" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white">＋ Add</button></form>
+          </section>
+          <section class="flex flex-col gap-3"><h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 mb-1">Your alarms</h3>${list.length ? list.map((a) => `<div class="frost-subcard px-5 py-4 flex items-center justify-between gap-4"><div><p class="text-2xl font-medium text-white tabular-nums">${escapeHtml(alarmTimeOf(a))}</p><p class="text-sm text-slate-400 mt-1">${escapeHtml(a.title || 'Alarm')}</p></div><div class="flex items-center gap-3"><button type="button" onclick="removeItem('${a.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete</button><button type="button" role="switch" aria-checked="${!a.done}" aria-label="Turn ${escapeAttr(a.title || 'alarm')} on or off" onclick="toggleDone('${a.id}')" class="w-14 h-8 rounded-full ${!a.done ? 'bg-indigo-500' : 'bg-white/15'} relative transition-colors"><span class="absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${!a.done ? 'left-7' : 'left-1'}"></span></button></div></div>`).join('') : '<div class="frost-subcard p-5 text-sm text-slate-400">No alarms yet.</div>'}</section>
+        </div>`;
+    }
+    function nextAlarm() {
+      const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+      const on = items('alarm').filter((a) => !a.done && alarmMinutes(alarmTimeOf(a)) !== null);
+      return on.sort((a, b) => ((alarmMinutes(alarmTimeOf(a)) - nowMin + 1440) % 1440) - ((alarmMinutes(alarmTimeOf(b)) - nowMin + 1440) % 1440))[0] || null;
+    }
+    async function addAlarm(e) {
+      e.preventDefault();
+      const time = normAlarm($('newAlarmTime').value);
+      if (!time) { showToast('Use a time like 6:30 AM'); return; }
+      try { await addItem('alarm', { title: $('newAlarmLabel').value.trim() || 'Alarm', data: { time } }); renderActiveCard(); showToast(`Alarm set for ${time}`); } catch (err) { showToast(err.message); }
+    }
+
+    // --- NOTES (saved in Joshua's database)
+    let noteSaveTimer = null;
+    function buildNotesCard() {
+      const notes = items('note');
+      if (!notes.find((n) => n.id === activeNoteId)) activeNoteId = notes[0]?.id || null;
+      const note = notes.find((n) => n.id === activeNoteId);
+      return `<div class="grid lg:grid-cols-[300px_1fr] gap-6 min-h-full"><aside class="flex flex-col gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">Keep in mind</span><h2 class="text-4xl font-semibold text-white mt-2">Notes</h2></div><button type="button" onclick="newNote()" class="px-4 py-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white text-left">＋ New note</button><div class="flex flex-col gap-2">${notes.map((n) => `<button type="button" onclick="selectNote('${n.id}')" class="frost-subcard p-4 text-left ${n.id === activeNoteId ? 'border-indigo-400/40 bg-indigo-950/30' : ''}"><p class="text-sm font-semibold text-white truncate">${escapeHtml(n.title || 'Untitled')}</p><p class="text-xs text-slate-400 mt-1 line-clamp-2">${escapeHtml(n.body || 'Empty note')}</p></button>`).join('') || '<p class="text-sm text-slate-500">No notes yet.</p>'}</div></aside>${note ? `<section class="frost-subcard p-5 sm:p-8 flex flex-col gap-4 min-h-[55vh]"><input id="noteTitle" value="${escapeAttr(note.title)}" oninput="saveCurrentNote()" placeholder="Note title" class="bg-transparent text-3xl sm:text-4xl font-semibold text-white placeholder-slate-600 focus:outline-none"/><textarea id="noteBody" oninput="saveCurrentNote()" placeholder="Type a note..." class="flex-1 min-h-[40vh] resize-none bg-transparent text-base sm:text-lg leading-relaxed text-slate-200 placeholder-slate-600 focus:outline-none">${escapeHtml(note.body)}</textarea><div class="flex items-center justify-between"><p id="noteStatus" class="text-xs text-slate-500">Saved to Joshua</p><button type="button" onclick="removeItem('${note.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete note</button></div></section>` : '<section class="frost-subcard p-8 text-slate-400 flex items-center justify-center">Make a note, or say "take a note…"</section>'}</div>`;
+    }
+    function saveCurrentNote() {
+      const t = $('noteTitle'), b = $('noteBody'); if (!t || !b || !activeNoteId) return;
+      const id = activeNoteId, fields = { title: t.value, body: b.value };
+      D.items = D.items.map((i) => (i.id === id ? { ...i, ...fields } : i));
+      const st = $('noteStatus'); if (st) st.textContent = 'Saving…';
+      clearTimeout(noteSaveTimer);
+      noteSaveTimer = setTimeout(async () => {
+        try { await updateItem(id, fields); const s2 = $('noteStatus'); if (s2) s2.textContent = 'Saved to Joshua'; }
+        catch { const s2 = $('noteStatus'); if (s2) s2.textContent = "Couldn't save. Will retry when you type again."; }
+      }, 700);
+    }
+    async function newNote() {
+      try { const it = await addItem('note', { title: '', body: '' }); activeNoteId = it.id; renderActiveCard(); $('noteTitle')?.focus(); } catch (e) { showToast(e.message); }
+    }
+    function selectNote(id) { activeNoteId = id; renderActiveCard(); }
+
+    // --- REMINDERS & TASKS
+    function buildListCard(title, eyebrow, list, kind) {
+      const complete = list.filter((i) => i.done).length;
+      const sorted = [...list].sort((a, b) => (a.done - b.done) || byWhen(a, b));
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7"><header class="flex flex-wrap items-end justify-between gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">${eyebrow}</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">${title}</h2><p class="text-slate-400 mt-2">${complete} of ${list.length} complete</p></div></header>
+        <form onsubmit="addListItem(event, '${kind}')" class="frost-subcard p-3 flex items-center gap-2"><input id="newListItem" required placeholder="${kind === 'task' ? 'Add a task…' : 'Remind me to… (e.g. call mom tomorrow at 5pm)'}" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none"/><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white">＋ Add</button></form>
+        <div class="grid lg:grid-cols-2 gap-3">${sorted.map((it) => `<div class="frost-subcard p-5 sm:p-6 flex items-center gap-4 hover:border-indigo-400/30"><button type="button" onclick="toggleDone('${it.id}')" aria-label="Mark done" class="w-7 h-7 rounded-full border ${it.done ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-white/25 text-transparent'} flex items-center justify-center shrink-0">✓</button><span class="min-w-0 flex-1"><span class="block text-lg font-medium ${it.done ? 'text-slate-500 line-through' : 'text-white'}">${escapeHtml(it.title)}</span><span class="block text-sm text-slate-400 mt-1">${kind === 'task' ? (it.when_at ? fmtWhen(it.when_at) : 'Added ' + fmtWhen(it.created_at).toLowerCase()) : fmtWhen(it.when_at)}</span></span><button type="button" onclick="removeItem('${it.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete</button></div>`).join('') || `<div class="frost-subcard p-5 text-sm text-slate-400">Nothing here yet.</div>`}</div></div>`;
+    }
+    const buildRemindersCard = () => buildListCard('Reminders', 'A little nudge, right on time', items('reminder'), 'reminder');
+    const buildTasksCard = () => buildListCard('Tasks', 'Your day, in focus', items('task'), 'task');
+    async function toggleDone(id) {
+      const it = D.items.find((i) => i.id === id); if (!it) return;
+      try { await updateItem(id, { done: !it.done }); renderActiveCard(); } catch (e) { showToast(e.message); }
+    }
+    async function removeItem(id) {
+      try { await deleteItem(id); if (activeNoteId === id) activeNoteId = null; renderActiveCard(); } catch (e) { showToast(e.message); }
+    }
+    async function addListItem(e, kind) {
+      e.preventDefault();
+      const raw = $('newListItem').value.trim(); if (!raw) return;
+      try {
+        if (kind === 'reminder') { const w = parseWhen(raw); await addItem('reminder', { title: w.rest.replace(/^(remind me\s+)?to\s+/i, ''), when_at: w.date ? w.date.toISOString() : null }); }
+        else await addItem('task', { title: raw });
+        renderActiveCard();
+      } catch (err) { showToast(err.message); }
+    }
+
+    // --- MEMORIES & PEOPLE (Joshua's own)
+    const memIcon = (k) => ({ core: '✦', fact: '◆', long_term: '⌂', episodic: '◷', open_thread: '…', daily: '☼', emotion: '♡', life_context: '❖' }[k] || '✦');
+    function buildMemoriesCard() {
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7">${header('Things worth keeping', 'text-violet-300', 'Core memories', `The moments and facts Joshua keeps closest. Ask him to remember or forget anything.`)}<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${D.memories.map((m) => `<article class="frost-subcard p-6 sm:p-7 min-h-48 flex flex-col"><span class="w-11 h-11 rounded-2xl bg-violet-400/10 border border-violet-300/15 flex items-center justify-center text-xl text-violet-200">${memIcon(m.kind)}</span><p class="text-base leading-relaxed text-slate-200 mt-5 flex-1">${escapeHtml(m.text)}</p><p class="text-xs uppercase tracking-wider text-slate-500 mt-5">${escapeHtml(String(m.kind).replace('_', ' '))}${m.pinned ? ' · pinned' : ''} · ${new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p></article>`).join('') || '<p class="text-slate-400">No core memories yet.</p>'}</div></div>`;
+    }
+    const PEOPLE_COLORS = ['from-violet-500 to-fuchsia-500', 'from-sky-500 to-indigo-500', 'from-emerald-500 to-teal-500', 'from-amber-500 to-rose-500', 'from-cyan-500 to-blue-600'];
+    function buildPeopleCard() {
+      return `<div class="max-w-5xl mx-auto flex flex-col gap-7">${header('Your circle', 'text-sky-300', 'People', 'The people Joshua knows about.')}<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${D.people.map((p, i) => `<article class="frost-subcard p-6 sm:p-7 flex flex-col"><div class="flex items-center gap-4"><div class="w-16 h-16 rounded-full bg-gradient-to-br ${PEOPLE_COLORS[i % PEOPLE_COLORS.length]} flex items-center justify-center text-xl font-semibold text-white shadow-lg">${escapeHtml((p.name || '?').trim()[0] || '?')}</div><div class="min-w-0"><h3 class="text-xl font-semibold text-white truncate">${escapeHtml(p.name)}</h3><p class="text-sm text-slate-400">${escapeHtml(p.relationship || '')}</p></div></div><p class="text-sm text-slate-300 mt-6 line-clamp-4">${escapeHtml(p.summary || '')}</p><button type="button" onclick="askJoshua(${escapeAttr(JSON.stringify('What do you know about ' + p.name + '?'))})" class="quick-chip mt-6 py-2.5 rounded-xl text-sm font-medium text-white">Ask Joshua about ${escapeHtml(p.name.split(' ')[0])}</button></article>`).join('') || '<p class="text-slate-400">Joshua hasn\'t saved anyone yet.</p>'}</div></div>`;
+    }
+
+    // --- CODE: Joshua's changes to his own code
+    const codeBadge = (s) => ({ live: 'bg-emerald-400/10 text-emerald-300', failed: 'bg-rose-400/10 text-rose-300', reverted: 'bg-amber-400/10 text-amber-300' }[s] || 'bg-sky-400/10 text-sky-300');
+    function buildCodeCard() {
+      return `<div class="flex flex-col gap-5 min-h-full"><header class="flex flex-wrap items-end justify-between gap-4"><div><span class="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">Workspace</span><h2 class="text-4xl sm:text-5xl font-semibold text-white mt-2">Joshua's code</h2><p class="text-slate-400 mt-2">Ask Joshua to change himself. The Portal builds and tests each change before it goes live.</p></div></header>
+        ${D.selfEdit ? `<form onsubmit="requestCodeChange(event)" class="frost-subcard p-3 flex flex-col sm:flex-row gap-2"><textarea id="codeRequest" required rows="2" placeholder="Describe the change, e.g. “add a goodnight button that dims the screen”" class="flex-1 resize-none bg-transparent font-mono text-sm text-emerald-100 placeholder-slate-500 px-2 py-1 focus:outline-none"></textarea><button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white self-end">Ask Joshua</button></form>` : '<div class="frost-subcard p-4 text-sm text-slate-400">Self-editing is off: Joshua needs a GitHub token on the Portal.</div>'}
+        <div class="flex flex-col gap-3">${D.code.map((c) => `<article class="frost-subcard p-5 flex flex-col gap-2"><div class="flex items-center justify-between gap-3"><p class="text-white font-medium">${escapeHtml(c.request)}</p><span class="shrink-0 px-3 py-1 rounded-full text-xs ${codeBadge(c.status)}">${escapeHtml(c.status)}</span></div>${c.summary ? `<p class="text-sm text-slate-300">${escapeHtml(c.summary)}</p>` : ''}${c.error && c.status !== 'live' ? `<p class="text-xs text-rose-300/80 font-mono">${escapeHtml(String(c.error).slice(0, 240))}</p>` : ''}<p class="text-xs text-slate-500">${escapeHtml(c.target)} · ${fmtWhen(c.created_at)}</p></article>`).join('') || '<p class="text-slate-400">No code changes yet.</p>'}</div></div>`;
+    }
+    function requestCodeChange(e) {
+      e.preventDefault();
+      const t = $('codeRequest').value.trim(); if (!t) return;
+      askJoshua(`Change your code: ${t}`);
+    }
+
+    // --- CALENDAR
+    function buildCalendarCard() {
+      const now = Date.now();
+      const evs = items('event').filter((e) => e.when_at && new Date(e.when_at).getTime() > now - 3 * 3600e3).sort(byWhen);
+      return `
+        <div class="flex flex-col gap-5">
+          <div><span class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Schedule</span><h2 class="text-2xl font-bold text-white mt-0.5">Your calendar</h2></div>
+          <div class="flex flex-col gap-3">
+            ${evs.map((ev, idx) => `<div class="frost-subcard p-4 flex items-center justify-between gap-3 ${idx === 0 ? 'border-indigo-400/35 bg-indigo-950/30' : ''}"><div class="flex items-center gap-3.5"><div class="w-1 h-10 rounded-full ${idx === 0 ? 'bg-indigo-400' : 'bg-slate-600'}"></div><div><h4 class="text-sm font-semibold text-white">${escapeHtml(ev.title)}</h4><p class="text-xs text-slate-400 mt-0.5">${fmtWhen(ev.when_at)}${ev.body ? ' • ' + escapeHtml(ev.body) : ''}</p></div></div><div class="flex items-center gap-3">${idx === 0 ? '<span class="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase bg-indigo-500/25 text-indigo-200">Up Next</span>' : ''}<button type="button" onclick="removeItem('${ev.id}')" class="text-xs text-slate-500 hover:text-rose-300">Delete</button></div></div>`).join('') || '<div class="frost-subcard p-5 text-sm text-slate-400">Nothing coming up.</div>'}
+          </div>
+          <form onsubmit="addQuickEvent(event)" class="frost-subcard p-3 flex items-center gap-2">
+            <input id="quickEventTitle" type="text" required placeholder="Add an event, e.g. “Dentist tomorrow at 3pm”" class="flex-1 bg-transparent text-sm text-white placeholder-slate-500 px-2 focus:outline-none" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">Add</button>
+          </form>
+        </div>`;
+    }
+    async function addQuickEvent(e) {
+      e.preventDefault();
+      const w = parseWhen($('quickEventTitle').value.trim());
+      if (!w.date) { showToast('Add a day or time, like "tomorrow at 3pm"'); return; }
+      try { const it = await addItem('event', { title: w.rest || 'Event', when_at: w.date.toISOString() }); renderActiveCard(); showToast(`Added "${it.title}"`); } catch (err) { showToast(err.message); }
+    }
+
+    // --- TIMER
+    function timerLeft() { return timer.running ? Math.max(0, Math.round((timer.endsAt - Date.now()) / 1000)) : timer.remaining; }
+    function saveTimer() { store.set('timer', timer); }
+    function startTimer(seconds) { timer = { total: seconds, remaining: seconds, endsAt: Date.now() + seconds * 1000, running: true }; saveTimer(); showToast(`Timer set for ${formatSec(seconds)}`); }
+    function buildTimerCard() {
+      const left = timerLeft();
+      const pct = timer.total > 0 ? left / timer.total : 0;
+      const circumference = 2 * Math.PI * 62;
+      const mins = String(Math.floor(left / 60)).padStart(2, '0'), secs = String(left % 60).padStart(2, '0');
+      return `
+        <div class="flex flex-col gap-5">
+          <div><span class="text-xs font-semibold uppercase tracking-wider text-sky-300">Clock</span><h2 class="text-2xl font-bold text-white mt-0.5">Countdown timer</h2></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
+            <div class="frost-subcard p-5 flex flex-col items-center gap-4">
+              <div class="relative w-52 h-52 sm:w-60 sm:h-60 flex items-center justify-center">
+                <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140"><circle cx="70" cy="70" r="62" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" /><circle id="timerCircle" cx="70" cy="70" r="62" fill="none" stroke="#818cf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - pct)}" style="transition: stroke-dashoffset 0.5s linear;" /></svg>
+                <span id="timerDisplay" class="absolute text-5xl font-semibold text-white tabular-nums">${mins}:${secs}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleTimer()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">${timer.running ? 'Pause' : 'Start'}</button>
+                <button type="button" onclick="addOneMinTimer()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition">+1m</button>
+                <button type="button" onclick="resetTimer()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-slate-300 transition">Reset</button>
+              </div>
+            </div>
+            <div class="frost-subcard p-6 flex flex-col justify-center gap-3 text-center"><p class="text-xs uppercase tracking-[0.18em] text-slate-400">Timer status</p><p class="text-2xl font-semibold text-white">${timer.running ? 'Running' : left === 0 ? 'Done' : 'Paused'}</p><p class="text-sm text-slate-400">A chime plays on this display when time is up.</p><div class="flex justify-center gap-2 mt-2"><button type="button" onclick="setTimerPreset(5)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">5 min</button><button type="button" onclick="setTimerPreset(10)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">10 min</button><button type="button" onclick="setTimerPreset(25)" class="quick-chip px-4 py-2 rounded-xl text-xs text-white">25 min</button></div></div>
+          </div>
+        </div>`;
+    }
+    function setTimerPreset(minutes) { startTimer(minutes * 60); renderActiveCard(); }
+    function toggleTimer() {
+      if (timer.running) { timer.remaining = timerLeft(); timer.running = false; }
+      else { if (timer.remaining <= 0) timer.remaining = timer.total; timer.endsAt = Date.now() + timer.remaining * 1000; timer.running = true; }
+      saveTimer(); renderActiveCard();
+    }
+    function addOneMinTimer() {
+      timer.total += 60;
+      if (timer.running) timer.endsAt += 60000; else timer.remaining += 60;
+      saveTimer(); renderActiveCard();
+    }
+    function resetTimer() { timer.running = false; timer.remaining = timer.total; saveTimer(); renderActiveCard(); }
+
+    // --- ANSWER / BRIEFING: Joshua's own reply
+    function buildAnswerCard() {
+      return `
+        <div class="max-w-4xl mx-auto flex flex-col gap-5">
+          <div><span class="text-xs font-semibold uppercase tracking-wider text-purple-300">Joshua</span><h2 class="text-xl font-bold text-white mt-1">“${escapeHtml(lastAnswer.q)}”</h2></div>
+          <div id="answerText" class="frost-subcard p-6 text-lg sm:text-xl text-slate-100 leading-relaxed whitespace-pre-wrap">${lastAnswer.text ? escapeHtml(lastAnswer.text) : '<span class="text-slate-500">Joshua is thinking…</span>'}</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="openSmartCard('weather')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">Weather</button>
+            <button type="button" onclick="openSmartCard('calendar')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">Calendar</button>
+            <button type="button" onclick="openSmartCard('tasks')" class="quick-chip px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-200">Tasks</button>
+          </div>
+        </div>`;
+    }
+
+    // ---------------------------------------------------------
+    // 6. CLOCK, GLANCES, ALERTS
+    // ---------------------------------------------------------
+    function updateClock() {
+      const now = new Date();
+      let h = now.getHours();
+      const m = String(now.getMinutes()).padStart(2, '0');
+      $('clockTime').textContent = use24Hour ? `${String(h).padStart(2, '0')}:${m}` : `${h % 12 || 12}:${m}`;
+      $('clockDate').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    }
+    function updateGlanceWidgets() {
+      const w = D.weather;
+      if (w && w.now) {
+        $('glanceWxPlace').textContent = w.place;
+        $('glanceWxTemp').textContent = `${w.now.temp}°`;
+        $('glanceWxText').textContent = w.now.text;
+        $('glanceWxIcon').textContent = wxIcon(w.now.code, w.now.day);
+        $('glanceWxHiLo').textContent = `H: ${w.daily[0]?.hi}°  L: ${w.daily[0]?.lo}°`;
+      }
+      const now = Date.now();
+      const next = items('event').filter((e) => e.when_at && new Date(e.when_at).getTime() > now - 30 * 60e3).sort(byWhen)[0];
+      $('glanceNextWhen').textContent = next ? fmtWhen(next.when_at) : '';
+      $('glanceNextTitle').textContent = next ? next.title : (loaded ? 'Nothing scheduled' : 'Loading…');
+      $('glanceNextSub').textContent = next ? (next.body || 'Tap to see your calendar') : 'Tap to add an event';
+      const open = items('task').filter((t) => !t.done).length;
+      const dueRem = items('reminder').filter((r) => !r.done).length;
+      $('glanceTasksCount').textContent = String(open);
+      $('glanceTasksSub').textContent = `${open === 1 ? 'task' : 'tasks'} · ${dueRem} reminder${dueRem === 1 ? '' : 's'}`;
+      const p = D.music && D.music.playing;
+      $('glanceTrackName').textContent = p ? p.title : (D.music && D.music.linked ? 'Nothing playing' : 'Spotify');
+      $('glanceTrackArtist').textContent = p ? p.artist : (D.music && D.music.linked ? 'Tap for music' : 'Not linked');
+      $('glanceMusicStatus').textContent = p ? (p.isPlaying ? 'Playing' : 'Paused') : '—';
+    }
+
+    // Chime (no files needed)
+    let audioCtx = null;
+    function chime(times = 3) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        for (let i = 0; i < times; i++) {
+          [880, 1320].forEach((f, j) => {
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.frequency.value = f; o.type = 'sine';
+            const t = audioCtx.currentTime + i * 0.9 + j * 0.18;
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+            o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.65);
+          });
+        }
+      } catch {}
+    }
+    document.addEventListener('pointerdown', () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {} }, { once: true });
+
+    let ringing = null, ringTimer = null;
+    function ring(title, sub) {
+      ringing = { title, sub };
+      $('ringTitle').textContent = title; $('ringSub').textContent = sub || '';
+      $('ringOverlay').classList.remove('hidden'); $('ringOverlay').classList.add('flex');
+      chime(3); clearInterval(ringTimer); ringTimer = setInterval(() => chime(3), 4000);
+      setTimeout(() => { if (ringing) stopRing(); }, 5 * 60e3);
+    }
+    function stopRing() {
+      ringing = null; clearInterval(ringTimer);
+      $('ringOverlay').classList.add('hidden'); $('ringOverlay').classList.remove('flex');
+    }
+    const fired = new Set(store.get('fired', []));
+    function checkAlerts() {
+      const now = new Date();
+      const minuteKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()} ${now.getHours()}:${now.getMinutes()}`;
+      for (const a of items('alarm')) {
+        if (a.done) continue;
+        const mins = alarmMinutes(alarmTimeOf(a));
+        const key = `alarm:${a.id}:${minuteKey}`;
+        if (mins === now.getHours() * 60 + now.getMinutes() && !fired.has(key)) { fired.add(key); ring(alarmTimeOf(a), a.title || 'Alarm'); }
+      }
+      for (const r of items('reminder')) {
+        if (r.done || !r.when_at) continue;
+        const key = `rem:${r.id}:${r.when_at}`;
+        const due = new Date(r.when_at).getTime();
+        if (due <= now.getTime() && now.getTime() - due < 6 * 3600e3 && !fired.has(key)) { fired.add(key); ring('Reminder', r.title); }
+      }
+      store.set('fired', [...fired].slice(-200));
+    }
+
+    // 1-second heartbeat
+    let lastMinute = -1;
+    setInterval(() => {
+      updateClock();
+      if (D.music && D.music.playing && D.music.playing.isPlaying) {
+        musicTick++;
+        if (activeCardType === 'music') {
+          const p = D.music.playing, dur = Math.max(1, Math.round(p.durationMs / 1000)), pos = Math.min(dur, Math.round(p.progressMs / 1000) + musicTick);
+          if ($('musicElapsed')) $('musicElapsed').textContent = formatSec(pos);
+          if ($('musicBar')) $('musicBar').style.width = `${(pos / dur) * 100}%`;
+          if (pos >= dur) refreshMusic();
+        }
+      }
+      if (timer.running) {
+        const left = timerLeft();
+        if (left <= 0) { timer.running = false; timer.remaining = 0; saveTimer(); ring("Time's up", `Your ${formatSec(timer.total)} timer is done`); if (activeCardType === 'timer') renderActiveCard(); }
+        else if (activeCardType === 'timer') {
+          if ($('timerDisplay')) $('timerDisplay').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+          const circ = 2 * Math.PI * 62;
+          if ($('timerCircle')) $('timerCircle').setAttribute('stroke-dashoffset', circ * (1 - left / timer.total));
+        }
+      }
+      const m = new Date().getMinutes();
+      if (m !== lastMinute) { lastMinute = m; if (loaded) checkAlerts(); }
+    }, 1000);
+
+    // ---------------------------------------------------------
+    // 7. SETTINGS & TOAST
+    // ---------------------------------------------------------
+    function openSettingsModal() { $('settingsModal').classList.remove('hidden'); $('settingsModal').classList.add('flex'); }
+    function closeSettingsModal() { $('settingsModal').classList.add('hidden'); $('settingsModal').classList.remove('flex'); }
+    function paintClockToggle() {
+      $('clockToggleBtn').classList.toggle('bg-indigo-500', use24Hour); $('clockToggleBtn').classList.toggle('bg-white/15', !use24Hour);
+      $('clockToggleKnob').classList.toggle('translate-x-6', use24Hour); $('clockToggleKnob').classList.toggle('translate-x-0.5', !use24Hour);
+    }
+    function toggleClockFormat() { use24Hour = !use24Hour; store.set('use24', use24Hour); paintClockToggle(); updateClock(); updateGlanceWidgets(); }
+    function updateFrostDarkness(val) {
+      document.documentElement.style.setProperty('--frost-alpha', (val / 100).toFixed(2));
+      $('frostOpacityLabel').textContent = `${val}%`;
+      store.set('frost', Number(val));
+    }
+    function saveSettings() {
+      const name = $('settingsNameInput').value.trim();
+      if (name) { $('aiBrandName').textContent = name; store.set('name', name); }
+      closeSettingsModal(); showToast('Display settings updated');
+    }
+    function showToast(msg) {
+      const t = $('toast');
+      $('toastMsg').textContent = msg;
+      t.classList.remove('opacity-0', '-translate-y-2'); t.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.classList.add('opacity-0', '-translate-y-2'); t.classList.remove('opacity-100', 'translate-y-0'); }, 3200);
+    }
+    function setConnected(ok) {
+      $('connDot').className = `w-3.5 h-3.5 ${ok ? 'text-emerald-400' : 'text-amber-400'}`;
+      $('connLabel').textContent = ok ? 'Connected' : 'Reconnecting';
+    }
+
+    // ---------------------------------------------------------
+    // 8. START (after sign-in)
+    // ---------------------------------------------------------
+    (function restoreSettings() {
+      const name = store.get('name', ''); if (name) { $('aiBrandName').textContent = name; $('settingsNameInput').value = name; }
+      const frost = store.get('frost', 87); $('frostSlider').value = frost; updateFrostDarkness(frost);
+      paintClockToggle(); updateClock();
+    })();
+    animateOrbs();
+    window.joshuaClearLocalCopy = () => { try { Object.keys(localStorage).filter((k) => k.startsWith('jsd-')).forEach((k) => localStorage.removeItem(k)); } catch {} };
+    window.startJoshua = async () => {
+      setOrbState('idle');
+      await refreshAll();
+      setConnected(loaded);
+      setInterval(async () => { await refreshAll(); setConnected(loaded); }, 5 * 60e3);
+      setInterval(refreshMusic, 20000);
+      api('warm', {}, 20000).catch(() => {});
+    };

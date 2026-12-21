@@ -1710,6 +1710,7 @@ function capabilitiesSection(): string {
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
+    `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. The Portal has no speech recognition of its own, so there you transcribe ${OWNER_NAME}'s voice yourself, offline, with a small Whisper model on the Portal (it can mishear a word now and then; if something sounds off, ask). The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
     "- Your database is yours to shape: through a code change you can create new tables and add, rename or remove columns (db.schema in your brain), as well as read and write every row.",
     "- Memory: everything you save lasts across days, weeks and devices; you never start over. After each exchange your memory system saves facts, people (with their names, nicknames and dates), plans, open threads and ongoing situations, and updates or removes what changed. Small moods fade in days; big life events last weeks or months. You write a recap of every day and every week.",
     `- ${OWNER_NAME} controls your memory by voice: \"remember this forever\" pins it (never fades, never overwritten); \"forget that\" really erases it from your memories and your searchable history.`,
@@ -1817,14 +1818,15 @@ function cronSection(r: { jobs: CronJob[]; error: string }): string {
 
 async function selfContext(userText: string): Promise<string> {
   const cron = CRON_CUE.test(userText) ? `\n\n${cronSection(await cronJobs())}` : "";
-  if (!SELF_CUE.test(userText)) return capabilitiesSection() + cron;
+  const display = `\n\n${await displaySection().catch(() => "")}`;
+  if (!SELF_CUE.test(userText)) return capabilitiesSection() + display + cron;
   let d: Record<string, unknown> | null = null;
   try {
     d = await Promise.race([selfInspect(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
   } catch (e) {
     console.error("self inspect failed", e);
   }
-  return `${capabilitiesSection()}\n\n${supabaseSection(d ?? self.data)}${cron}`;
+  return `${capabilitiesSection()}${display}\n\n${supabaseSection(d ?? self.data)}${cron}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2906,6 +2908,175 @@ async function spotifyNow() {
   } catch (e) {
     return { linked: true, playing: null, error: e instanceof SpotifyError ? e.message : "Spotify didn't answer" };
   }
+}
+
+// ---------------------------------------------------------------------------
+// The Smart Display: notes, tasks, reminders, alarms and calendar events Chris keeps on Joshua's screen
+// (stored in the joshua_display table), plus live weather, read by the display page and by Joshua himself.
+// ---------------------------------------------------------------------------
+const DISPLAY_KINDS = ["note", "task", "reminder", "alarm", "event"] as const;
+type DisplayKind = (typeof DISPLAY_KINDS)[number];
+type DisplayItem = { id: string; kind: DisplayKind; title: string; body: string; when_at: string | null; done: boolean; data: unknown; created_at: string; updated_at: string };
+const WEATHER_LAT = Number(env("JOSHUA_WEATHER_LAT", "33.5806"));
+const WEATHER_LON = Number(env("JOSHUA_WEATHER_LON", "-112.2374"));
+const WEATHER_PLACE = env("JOSHUA_WEATHER_PLACE", "Peoria, AZ");
+let displayReady: Promise<void> | null = null;
+const displayCache = { items: [] as DisplayItem[], at: 0 };
+const weatherCache = { data: null as Record<string, unknown> | null, at: 0 };
+
+function ensureDisplayTable(): Promise<void> {
+  displayReady ??= (async () => {
+    const schema = (db as unknown as { schema?: { ensureTable: (n: string, c: Record<string, unknown>) => Promise<unknown> } }).schema;
+    if (!schema) throw new HttpError(503, "display_unavailable", "The display store isn't available on this server.");
+    await schema.ensureTable("joshua_display", {
+      kind: "text", title: "text", body: "text", when_at: "date", done: "bool", data: "json",
+      created_at: { type: "date", default: "now" }, updated_at: { type: "date", default: "now" },
+    });
+  })().catch((e) => { displayReady = null; throw e; });
+  return displayReady;
+}
+
+async function displayItems(force = false): Promise<DisplayItem[]> {
+  if (!force && Date.now() - displayCache.at < 60_000) return displayCache.items;
+  await ensureDisplayTable();
+  const { data, error } = await db.from("joshua_display").select("*").order("updated_at", { ascending: false }).limit(500);
+  if (error) throw new HttpError(502, "display_read", "Couldn't read the display items.");
+  displayCache.items = ((data ?? []) as DisplayItem[]).map((r) => ({ ...r, done: !!r.done, when_at: r.when_at || null }));
+  displayCache.at = Date.now();
+  return displayCache.items;
+}
+
+const WMO_TEXT: Record<number, string> = {
+  0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+  61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 80: "Showers", 81: "Showers", 82: "Heavy showers",
+  95: "Thunderstorm", 96: "Thunderstorm", 99: "Thunderstorm",
+};
+async function weatherNow(): Promise<Record<string, unknown> | null> {
+  if (weatherCache.data && Date.now() - weatherCache.at < 15 * 60_000) return weatherCache.data;
+  try {
+    const q = new URLSearchParams({
+      latitude: String(WEATHER_LAT), longitude: String(WEATHER_LON), timezone: TZ === "UTC" ? "auto" : TZ,
+      temperature_unit: "fahrenheit", wind_speed_unit: "mph", forecast_days: "6",
+      current: "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,uv_index",
+      hourly: "temperature_2m,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min",
+    });
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return weatherCache.data;
+    const w = await r.json();
+    const c = w.current ?? {};
+    const nowIdx = Math.max(0, (w.hourly?.time ?? []).findIndex((t: string) => t >= String(c.time ?? "")));
+    weatherCache.data = {
+      place: WEATHER_PLACE,
+      now: { temp: Math.round(c.temperature_2m), feels: Math.round(c.apparent_temperature), humidity: c.relative_humidity_2m, wind: Math.round(c.wind_speed_10m), uv: c.uv_index, code: c.weather_code, day: !!c.is_day, text: WMO_TEXT[c.weather_code] ?? "" },
+      hourly: (w.hourly?.time ?? []).slice(nowIdx, nowIdx + 18).map((t: string, i: number) => ({ time: t, temp: Math.round(w.hourly.temperature_2m[nowIdx + i]), code: w.hourly.weather_code[nowIdx + i], day: !!w.hourly.is_day[nowIdx + i] })),
+      daily: (w.daily?.time ?? []).map((d: string, i: number) => ({ date: d, hi: Math.round(w.daily.temperature_2m_max[i]), lo: Math.round(w.daily.temperature_2m_min[i]), code: w.daily.weather_code[i], text: WMO_TEXT[w.daily.weather_code[i]] ?? "" })),
+    };
+    weatherCache.at = Date.now();
+  } catch (e) {
+    console.error("weather failed", e);
+  }
+  return weatherCache.data;
+}
+
+/** What's on Chris's display, for Joshua's own context (short). */
+async function displaySection(): Promise<string> {
+  let items: DisplayItem[] = [];
+  try { items = await Promise.race([displayItems(), new Promise<DisplayItem[]>((r) => setTimeout(() => r(displayCache.items), 1500))]); } catch { /* table not there yet */ }
+  const w = await Promise.race([weatherNow(), new Promise<null>((r) => setTimeout(() => r(weatherCache.data as null), 1500))]) as Record<string, any> | null;
+  const now = Date.now();
+  const when = (v: string | null) => (v ? localTime(new Date(v)) : "no time set");
+  const open = (k: DisplayKind) => items.filter((i) => i.kind === k && !i.done);
+  const events = items.filter((i) => i.kind === "event" && i.when_at && new Date(i.when_at).getTime() > now - 3 * 3600e3)
+    .sort((a, b) => String(a.when_at).localeCompare(String(b.when_at))).slice(0, 8);
+  const lines = [`${OWNER_NAME.toUpperCase()}'S SMART DISPLAY (what's on his Joshua display right now; he adds these on the display or by asking you, and you can mention them when it helps):`];
+  if (w?.now) lines.push(`- Weather in ${w.place}: ${w.now.temp}°F, ${String(w.now.text).toLowerCase()}, feels like ${w.now.feels}°F; today high ${w.daily?.[0]?.hi}°F, low ${w.daily?.[0]?.lo}°F.`);
+  if (events.length) lines.push(`- Calendar: ${events.map((e) => `${e.title} (${when(e.when_at)})`).join("; ")}.`);
+  const tasks = open("task").slice(0, 10), rem = open("reminder").slice(0, 10);
+  const alarms = items.filter((i) => i.kind === "alarm" && !i.done).slice(0, 6);
+  if (tasks.length) lines.push(`- Open tasks: ${tasks.map((t) => t.title).join("; ")}.`);
+  if (rem.length) lines.push(`- Reminders: ${rem.map((t) => `${t.title} (${when(t.when_at)})`).join("; ")}.`);
+  if (alarms.length) lines.push(`- Alarms on: ${alarms.map((a) => `${(a.data as { time?: string })?.time ?? a.title}${a.title ? ` "${a.title}"` : ""}`).join("; ")}.`);
+  const notes = items.filter((i) => i.kind === "note").slice(0, 5);
+  if (notes.length) lines.push(`- Notes: ${notes.map((n) => n.title || n.body.slice(0, 40)).join("; ")}.`);
+  if (lines.length === 1) lines.push("- Nothing saved on it yet.");
+  lines.push(`- He can say things like "add a task…", "remind me to… at 5pm", "add … to my calendar tomorrow at 3", "set an alarm for 6:30", "take a note…"; the display saves those itself, so when he does, just confirm in a few words.`);
+  return lines.join("\n");
+}
+
+// Speech to text for the Portal app: 16 kHz mono 16-bit PCM (base64) in, text out (Whisper tiny on the Portal, offline).
+async function handleHear(body: Body) {
+  const b64 = typeof (body as Record<string, unknown>).pcm === "string" ? String((body as Record<string, unknown>).pcm) : "";
+  if (!b64) throw new HttpError(400, "bad_request", "No audio.");
+  const speech = (globalThis as unknown as { JoshuaSpeech?: { transcribe: (pcm: Float32Array) => Promise<string> } }).JoshuaSpeech;
+  if (!speech) throw new HttpError(503, "speech_unavailable", "Speech recognition isn't available on this server.");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm16 = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  if (pcm16.length < 16000 * 0.3) return { text: "" };
+  const pcm = new Float32Array(pcm16.length);
+  for (let i = 0; i < pcm16.length; i++) pcm[i] = pcm16[i] / 32768;
+  const t = Date.now();
+  const raw = await speech.transcribe(pcm);
+  // Whisper says these when it hears nothing useful
+  const text = /^\s*[\[(](blank_audio|silence|music|inaudible|no speech)[\])]\s*$/i.test(raw) || /^(you|thank you\.?|thanks for watching!?)$/i.test(raw.trim()) ? "" : raw;
+  console.log(`heard ${(pcm.length / 16000).toFixed(1)} s in ${Date.now() - t} ms`);
+  return { text };
+}
+
+async function handleDisplay(body: Body) {
+  const b = body as Record<string, unknown>;
+  const action = String(b.action ?? "load");
+  if (action === "load") {
+    const [items, weather, memories, people, code, music] = await Promise.all([
+      displayItems(true),
+      weatherNow(),
+      db.from("joshua_brain_memory").select("id,kind,content,short_note,importance,about,created_at,pinned")
+        .or("pinned.eq.true,kind.eq.core,importance.gte.9").order("importance", { ascending: false }).order("created_at", { ascending: false }).limit(30),
+      db.from("joshua_people").select("id,name,relationship,summary,important_dates,updated_at").order("updated_at", { ascending: false }).limit(60),
+      db.from("joshua_code_changes").select("id,request,target,status,summary,error,created_at,updated_at").order("created_at", { ascending: false }).limit(12),
+      spotifyNow(),
+    ]);
+    return {
+      items, weather, music,
+      memories: (memories.data ?? []).map((m: Record<string, unknown>) => ({ id: m.id, kind: m.kind, text: String(m.short_note || m.content || ""), importance: m.importance, about: m.about, at: m.created_at, pinned: !!m.pinned })),
+      people: people.data ?? [],
+      code: code.data ?? [],
+      owner: OWNER_NAME,
+      selfEdit: SELF_OK,
+    };
+  }
+  await ensureDisplayTable();
+  const clean = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
+  const whenOf = (v: unknown) => (typeof v === "string" && v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+  let out: unknown;
+  if (action === "add") {
+    const kind = String(b.kind) as DisplayKind;
+    if (!DISPLAY_KINDS.includes(kind)) throw new HttpError(400, "bad_kind", "Unknown display item.");
+    const row = { kind, title: clean(b.title, 300), body: clean(b.body, 20000), when_at: whenOf(b.when_at), done: false, data: b.data ?? null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    const { data, error } = await db.from("joshua_display").insert(row).select("*").single();
+    if (error) throw new HttpError(502, "display_write", "Couldn't save that.");
+    out = { item: data };
+  } else if (action === "update") {
+    const f = (b.fields ?? {}) as Record<string, unknown>;
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if ("title" in f) patch.title = clean(f.title, 300);
+    if ("body" in f) patch.body = clean(f.body, 20000);
+    if ("when_at" in f) patch.when_at = whenOf(f.when_at);
+    if ("done" in f) patch.done = !!f.done;
+    if ("data" in f) patch.data = f.data ?? null;
+    const { data, error } = await db.from("joshua_display").update(patch).eq("id", String(b.id ?? "")).select("*").single();
+    if (error) throw new HttpError(502, "display_write", "Couldn't save that.");
+    out = { item: data };
+  } else if (action === "delete") {
+    const { error } = await db.from("joshua_display").delete().eq("id", String(b.id ?? ""));
+    if (error) throw new HttpError(502, "display_write", "Couldn't delete that.");
+    out = { ok: true };
+  } else {
+    throw new HttpError(400, "bad_action", "Unknown display request.");
+  }
+  displayCache.at = 0;
+  return out;
 }
 
 async function handleSpotifyControl(body: Body) {
@@ -5525,6 +5696,12 @@ Deno.serve(async (req) => {
         break;
       case "spotify-control":
         out = await handleSpotifyControl(body);
+        break;
+      case "display":
+        out = await handleDisplay(body);
+        break;
+      case "hear":
+        out = await handleHear(body);
         break;
       case "warm":
         background(refreshCode());

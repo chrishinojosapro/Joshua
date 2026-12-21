@@ -1,0 +1,138 @@
+import re, sys
+src = open('display-src/design.html').read()
+app = open('display-src/app.js').read()
+signin = open('display-src/signin.html').read()
+lines = src.split('\n')
+def one(s, old, new):
+    assert s.count(old) == 1, (s.count(old), old[:80])
+    return s.replace(old, new)
+
+# orb engine from the design (section 2) up to the end of animateOrbs()
+start = src.index('    // ---------------------------------------------------------\n    // 2. PURE 2D HTML5 CANVAS')
+end = src.index('    // ---------------------------------------------------------\n    // 3. ORB STATE & VOICE CONTROL')
+orb = src[start:end]
+
+s = src
+s = one(s, '<title>Joshua — Smart Display</title>', '<title>Joshua</title>\n  <meta name="theme-color" content="#030408" />')
+s = one(s, '  </style>\n</head>', '''    #joshuaApp { display: contents; }
+    #joshuaApp[hidden] { display: none; }
+    #ownerLock[hidden] { display: none; }
+  </style>
+</head>''')
+s = one(s, '  <div class="bg-vignette"></div>\n', '''  <div class="bg-vignette"></div>
+
+  <!-- SIGN-IN (Joshua's brain and data live on Chris's Portal Go) -->
+  <div id="ownerLock" class="fixed inset-0 z-[60] flex items-center justify-center p-6">
+    <section id="ownerPanel" data-project="" class="frost-panel w-full max-w-sm p-7 flex flex-col gap-4" aria-labelledby="ownerTitle">
+      <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#818cf8]"></span><h1 id="ownerTitle" class="text-sm font-semibold tracking-wider text-white uppercase">Joshua</h1></div>
+      <p id="ownerStatus" role="status" class="text-sm text-slate-300">Finding Joshua…</p>
+      <form id="ownerForm" hidden class="hidden flex flex-col gap-3" method="post">
+        <label for="ownerEmail" class="text-xs text-slate-400">Email</label>
+        <input id="ownerEmail" type="email" maxlength="254" required autocomplete="username" autocapitalize="none" class="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-indigo-400" />
+        <label for="ownerPassword" class="text-xs text-slate-400">Password</label>
+        <input id="ownerPassword" type="password" maxlength="256" required autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-indigo-400" />
+        <button id="ownerSignIn" type="submit" class="mt-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-sm font-semibold text-white disabled:opacity-50">Sign in</button>
+      </form>
+    </section>
+  </div>
+  <script>
+  // Where Joshua's brain is: his Portal Go publishes its current address to the portal-address branch.
+  (()=>{
+    const panel=document.getElementById("ownerPanel");
+    const local=/\\.trycloudflare\\.com$|^localhost$|^127\\.0\\.0\\.1$/.test(location.hostname);
+    let url=local?location.origin:"";
+    if(!url){
+      const tries=[
+        ["https://api.github.com/repos/chrishinojosapro/Joshua/contents/portal.json?ref=portal-address",{Accept:"application/vnd.github.raw+json"}],
+        ["https://raw.githubusercontent.com/chrishinojosapro/Joshua/portal-address/portal.json?t="+Date.now(),{}],
+      ];
+      for(const [u,h] of tries){
+        try{
+          const x=new XMLHttpRequest();x.open("GET",u,false);
+          for(const k in h)x.setRequestHeader(k,h[k]);
+          x.send();
+          if(x.status===200){const j=JSON.parse(x.responseText);if(/^https:\\/\\/[a-z0-9-]+\\.trycloudflare\\.com$|^https:\\/\\/[a-z0-9.-]+$/.test(j.url||"")){url=j.url;break;}}
+        }catch{}
+      }
+    }
+    panel.dataset.project=url||"https://portal-offline.invalid";
+    document.getElementById("ownerStatus").textContent=url?"Sign in to talk with Joshua.":"Joshua's Portal isn't online right now. Try again in a minute.";
+  })();
+  </script>
+
+  <div id="joshuaApp" hidden inert>
+''')
+# status bar
+s = one(s, '''        <svg class="w-3.5 h-3.5 text-emerald-400" fill="none"''', '''        <svg id="connDot" class="w-3.5 h-3.5 text-emerald-400" fill="none"''')
+s = one(s, '<span class="hidden sm:inline">Connected</span>', '<span id="connLabel" class="hidden sm:inline">Connected</span>')
+# weather glance
+s = one(s, '<span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Peoria, AZ</span>', '<span id="glanceWxPlace" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Weather</span>')
+s = one(s, '<span class="text-3xl font-semibold text-white">54°</span>', '<span id="glanceWxTemp" class="text-3xl font-semibold text-white">--°</span>')
+s = one(s, '<span class="text-xs text-indigo-300 font-medium">Clear Night</span>', '<span id="glanceWxText" class="text-xs text-indigo-300 font-medium"></span>')
+i = s.index('<div class="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300">')
+j = s.index('</div>', s.index('</svg>', i)) + len('</div>')
+s = s[:i] + '<div id="glanceWxIcon" class="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-2xl">·</div>' + s[j:]
+s = one(s, '<span>H: 71°  L: 46°</span>', '<span id="glanceWxHiLo"></span>')
+# up next
+s = one(s, '<span class="text-[11px] text-slate-400">9:30 AM</span>', '<span id="glanceNextWhen" class="text-[11px] text-slate-400"></span>')
+s = one(s, '<h3 class="text-base font-semibold text-white leading-snug">Product Design Sync</h3>', '<h3 id="glanceNextTitle" class="text-base font-semibold text-white leading-snug">Loading…</h3>')
+s = one(s, '<p class="text-xs text-slate-400">Studio B • 4 participants</p>', '<p id="glanceNextSub" class="text-xs text-slate-400"></p>')
+# room glance -> tasks glance
+i = s.index("""          onclick="openSmartCard('home')\"""")
+i = s.rfind('<button', 0, i)
+j = s.index('</button>', i) + len('</button>')
+s = s[:i] + '''<button
+          type="button"
+          onclick="openSmartCard('tasks')"
+          class="frost-subcard frost-subcard-interactive p-3.5 text-left flex flex-col justify-between gap-2 focus:outline-none"
+        >
+          <div class="flex items-center justify-between text-slate-400">
+            <svg class="w-4 h-4 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4M7.8 4.2h8.4A2.8 2.8 0 0119 7v10a2.8 2.8 0 01-2.8 2.8H7.8A2.8 2.8 0 015 17V7a2.8 2.8 0 012.8-2.8z" /></svg>
+            <span id="glanceTasksCount" class="text-xs font-semibold text-white">0</span>
+          </div>
+          <div>
+            <p class="text-xs font-medium text-slate-200">To do</p>
+            <p id="glanceTasksSub" class="text-[11px] text-slate-400">tasks</p>
+          </div>
+        </button>''' + s[j:]
+s = one(s, '<span id="glanceMusicStatus" class="text-[10px] font-semibold uppercase text-purple-300">Paused</span>', '<span id="glanceMusicStatus" class="text-[10px] font-semibold uppercase text-purple-300">—</span>')
+s = one(s, '<p id="glanceTrackName" class="text-xs font-medium text-slate-200 truncate">Midnight City</p>', '<p id="glanceTrackName" class="text-xs font-medium text-slate-200 truncate">Spotify</p>')
+s = one(s, '<p class="text-[11px] text-slate-400 truncate">M83</p>', '<p id="glanceTrackArtist" class="text-[11px] text-slate-400 truncate"></p>')
+s = one(s, """onclick="openSmartCard('music')\"""", """onclick="openSmartCard('music'); refreshMusic()\"""")
+# orb hint, input
+s = one(s, 'Try "Weather", "Play music", or "Set a 5 minute timer"', "Try “What’s the weather?”, “Remind me to…”, or “Set a 5 minute timer”")
+s = one(s, 'placeholder="Ask your AI..."', 'placeholder="Ask Joshua..."')
+# chips: drop email, images, room controls
+for label in ['Email', 'Images', 'Room Controls']:
+    s = re.sub(r'\n\s*<button type="button" onclick="submitQuery\(\'[^\']*\'\)" class="quick-chip[^"]*">' + re.escape(label) + r'</button>', '', s, count=1)
+s = one(s, """submitQuery('What is the weather in Peoria?')""", """submitQuery('Show the weather')""")
+# settings: sign out
+s = one(s, '''      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeSettingsModal()"''', '''      <div class="flex justify-between gap-2 pt-1">
+        <button id="ownerSignOut" type="button" hidden class="hidden px-4 py-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-sm font-medium text-rose-200 transition">Sign out</button>
+        <span class="flex gap-2">
+        <button type="button" onclick="closeSettingsModal()"''')
+s = one(s, '''text-sm font-semibold text-white transition">Save</button>
+      </div>''', '''text-sm font-semibold text-white transition">Save</button>
+        </span>
+      </div>''')
+# ringing overlay + close the app wrapper, then the scripts
+i = s.index('  <!-- =========================================================\n       APPLICATION LOGIC & AI ORB ENGINE')
+j = s.index('</body>')
+s = s[:i] + '''  <!-- ALARM / REMINDER / TIMER RINGING -->
+  <div id="ringOverlay" class="fixed inset-0 z-[70] hidden items-center justify-center p-6 bg-black/80 backdrop-blur-md">
+    <div class="frost-panel w-full max-w-lg p-10 flex flex-col items-center gap-5 text-center">
+      <span class="text-5xl">⏰</span>
+      <h2 id="ringTitle" class="text-5xl font-semibold text-white tabular-nums"></h2>
+      <p id="ringSub" class="text-lg text-slate-300"></p>
+      <button type="button" onclick="stopRing()" class="mt-4 px-10 py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-lg font-semibold text-white">Stop</button>
+    </div>
+  </div>
+  </div><!-- /joshuaApp -->
+
+  <script>
+''' + orb + app + '''  </script>
+''' + signin + '\n' + s[j:]
+assert 'Room Controls</button>' not in s and '>Email</button>' not in s and '>Images</button>' not in s
+open('index.html', 'w').write(s)
+print(len(s))

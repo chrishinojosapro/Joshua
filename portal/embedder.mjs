@@ -11,3 +11,12 @@ export async function embedText(text, { cacheDir, pooling = "mean", normalize = 
   const out = await p(text, { pooling, normalize });
   return out.data;
 }
+
+// Speech to text for the Portal app (the Portal has no speech recognizer of its own): Whisper tiny (English), offline.
+let asr = null;
+export async function transcribe(pcm, { cacheDir } = {}) {
+  if (cacheDir) env.cacheDir = cacheDir;
+  asr ??= await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { dtype: "q8", device: "cpu" });
+  const out = await asr(pcm, { chunk_length_s: 30 });
+  return String(out?.text ?? "").trim();
+}

@@ -17,3 +17,11 @@ globalThis.Supabase ??= {
     },
   },
 };
+
+// Speech to text (Whisper tiny, offline) for the Portal app, from the same ./embed.mjs bundle.
+globalThis.JoshuaSpeech ??= {
+  async transcribe(pcm) {
+    embedMod ??= await import(new URL("./embed.mjs", import.meta.url).href);
+    return embedMod.transcribe(pcm, { cacheDir: process.env.JOSHUA_MODEL_DIR });
+  },
+};
