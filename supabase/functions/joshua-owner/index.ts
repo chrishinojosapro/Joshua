@@ -2234,7 +2234,7 @@ async function setMainAI(which: "claude" | "local", save = true): Promise<boolea
     if (error) { console.error("couldn't save which brain is in charge", error); return false; }
   }
   mainAI = which;
-  localTalk = null;
+  localTalk = null; warmed = "";
   if (which === "local") { engine!.start(); setTimeout(() => { warmLocal().catch(() => {}); }, 15_000); } else engine?.stop();
   console.log(`main brain: ${which}`);
   return true;
@@ -2316,19 +2316,26 @@ What you know about your friend:
 His name is ${OWNER_NAME}.
 ${about.join("\n")}`;
 }
+const LOCAL_OPENING: ChatMsg[] = [{ role: "user", content: "hey" }, { role: "assistant", content: "Hey, what's going on?" }];
+let lastTalkAt = 0;
+/** On the local brain the Portal's processor is shared, so memory work waits for a quiet moment (45 s without him talking). */
+async function whenQuiet() {
+  while (mainAI === "local" && Date.now() - lastTalkAt < 45_000) await new Promise((ok) => setTimeout(ok, 5000));
+}
 function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
   const clip = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
   const quiet = !localTalk || Date.now() - localTalk.at > LOCAL_QUIET;
   const full = !!localTalk && localTalk.msgs.reduce((n, m) => n + m.content.length, 0) > 4500;
   if (quiet || full) {
     const carry = full && !quiet ? localTalk!.msgs.slice(-4) : [];
-    localTalk = { system: localSystem(prepared.rows), msgs: carry, at: quiet ? Date.now() : localTalk!.at };
+    localTalk = { system: quiet && warmed ? warmed : localSystem(prepared.rows), msgs: quiet ? [...LOCAL_OPENING] : carry, at: quiet ? Date.now() : localTalk!.at };
+    warmed = ""; // used up: he warms up again after the next quiet spell
   } else {
     // anything said through the bigger models since then, so he isn't lost
     // (only questions that got an answer: he'd answer a leftover one in place of what was just said)
     const since = prepared.turns.filter((x) => Date.parse(x.created_at) > localTalk!.at);
     for (const [i, t] of since.entries()) {
-      if (t.role === "user" && since[i + 1]?.role === "assistant") localTalk!.msgs.push({ role: "user", content: clip(t.content, 200) }, { role: "assistant", content: clip(since[i + 1].content, 200) });
+      if (t.role === "user" && since[i + 1]?.role === "assistant") localTalk!.msgs.push({ role: "user", content: clip(t.content, 120) }, { role: "assistant", content: clip(since[i + 1].content, 120) });
     }
   }
   // just his words: with notes in front (the time, a memory) a model this small copies its examples or changes the subject
@@ -2351,12 +2358,13 @@ async function warmLocal() {
   if (localTalk && Date.now() - localTalk.at < LOCAL_QUIET) return;
   localTalk = null;
   const system = localSystem(await getMemoryRows());
-  if (system === warmedWith) return;
-  const r = await askLocal([{ role: "system", content: system }, { role: "user", content: "Hi" }], 1);
+  if (system === warmed) return;
+  // this model can only pick up exactly where it left off, so he warms up on the same opening every conversation starts with
+  const r = await askLocal([{ role: "system", content: system }, ...LOCAL_OPENING], 1);
   await r.text();
-  warmedWith = system;
+  if (!localTalk) warmed = system;
 }
-let warmedWith = "";
+let warmed = "";
 setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 60_000);
 /** Small-model cleanup before anything is spoken: no emojis or pet names, no trailing half sentence, no rambling. */
 function tidyLocal(sentence: string, already: number): string {
@@ -4721,6 +4729,7 @@ function afterReply(userText: string, reply: string, raw: string, mem: Ranked, t
   const usedIds = shownMemories(mem).map((m) => m.id);
   background(
     (async () => {
+      await whenQuiet();
       if (usedIds.length) await db.rpc("joshua_touch_memories", { ids: usedIds });
       await applyMemoryOps(remember, forget);
       await extractMemories(userText, reply, turns.slice(-6), [...mem.core, ...mem.pinned, ...mem.life, ...mem.threads, ...mem.relevant], ctx.people);
@@ -5418,6 +5427,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   // how long each step takes before he starts answering (one log line per reply)
   const t0 = Date.now(); const took: Record<string, number> = {};
   const timed = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { took[name] = Date.now() - t0; });
+  if (!announce) lastTalkAt = Date.now();
   let userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
   const wantVoice = body.voice === true;
   const frames = announce ? [] : readFrames(body);
@@ -6504,7 +6514,7 @@ Deno.serve(async (req) => {
         background(refreshCode());
         background(checkAgentInbox());
         background(checkDeploys());
-        background(backfillEmbeddings(8));
+        background(whenQuiet().then(() => backfillEmbeddings(8)));
         if (glitchTable && Math.random() < 0.05) background(Promise.resolve(db.from("joshua_events").delete().lt("at", new Date(Date.now() - 30 * 864e5).toISOString())));
         await ctx;
         out = { ok: true };

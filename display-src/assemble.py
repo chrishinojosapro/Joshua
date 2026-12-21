@@ -13,7 +13,7 @@ end = src.index('    // --------------------------------------------------------
 orb = src[start:end]
 
 s = src
-s = one(s, '<title>Joshua — Smart Display</title>', '<title>Joshua</title>\n  <meta name="theme-color" content="#030408" />')
+s = one(s, '<title>Joshua — Smart Display</title>', '<title>Joshua</title>\n  <meta name="theme-color" content="#030408" />\n  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2715%27 fill=%27%236366f1%27/%3E%3Cpath d=%27M16 6l2.6 7.4L26 16l-7.4 2.6L16 26l-2.6-7.4L6 16l7.4-2.6z%27 fill=%27white%27/%3E%3C/svg%3E" />')
 s = one(s, '  </style>\n</head>', '''    #joshuaApp { display: contents; }
     #joshuaApp[hidden] { display: none; }
     #ownerLock[hidden] { display: none; }
