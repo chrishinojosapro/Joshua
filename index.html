@@ -1190,11 +1190,15 @@
         let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
         const level = Math.sqrt(sum / x.length);
         const now = performance.now();
-        if (level > 0.02) { heard = true; quietSince = now; }
+        if (level > 0.012) { heard = true; quietSince = now; }
         const out = new Int16Array(Math.floor(x.length / ratio));
-        for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, x[Math.floor(i * ratio)])) * 32767;
+        for (let i = 0; i < out.length; i++) {
+          const start = Math.floor(i * ratio), end = Math.max(start + 1, Math.min(x.length, Math.floor((i + 1) * ratio)));
+          let sum = 0; for (let j = start; j < end; j++) sum += x[j];
+          out[i] = Math.max(-1, Math.min(1, sum / (end - start))) * 32767;
+        }
         chunks.push(out);
-        if ((heard && now - quietSince > 1300) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
+        if ((heard && now - quietSince > 1000) || now - started > 15000 || (!heard && now - started > 7000)) finish(false);
       };
       src.connect(node); node.connect(ctx.destination);
       setOrbState('listening', 'Listening... tap the orb when you\'re done');
@@ -1212,7 +1216,12 @@
         setOrbState('thinking', 'Joshua is listening back...');
         try {
           const j = await apiJson('hear', { pcm: btoa(bin) }, 60000);
-          if (j.text) { $('commandInput').value = ''; submitQuery(j.text); }
+          if (j.text) {
+            $('commandInput').value = '';
+            const heardText = j.text.trim();
+            showToast(`I heard: ${heardText.slice(0, 115)}${heardText.length > 115 ? '…' : ''}`);
+            submitQuery(heardText);
+          }
           else { endConvo(); setOrbState('idle'); showToast("Didn't catch that. Tap the orb to try again."); }
         } catch (e) { endConvo(); setOrbState('idle'); showToast(e.message || "Couldn't understand that. Try again."); }
       };
@@ -1321,7 +1330,9 @@
         return;
       }
       // --- everything else: ask Joshua
-      askJoshua(rawQuery);
+      // Ordinary conversation stays with the orb; recognized requests and explicit card taps open cards above.
+      closeSmartCard();
+      askJoshua(rawQuery, { card: false });
     }
 
     let replyAbort = null;
@@ -1393,7 +1404,7 @@
       showToast('Live video off.');
     }
 
-    async function askJoshua(text, { card = true, look = false } = {}) {
+    async function askJoshua(text, { card = false, look = false } = {}) {
       stopSpeaking();
       if (!look) cam.lastTalk = Date.now();
       const frames = videoFrames();
@@ -1428,7 +1439,7 @@
             const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
             if (!line) continue;
             let ev; try { ev = JSON.parse(line); } catch { continue; }
-            if (ev.t === 'text') { if (look && activeCardType !== 'answer') openSmartCard('answer'); lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
+            if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
             else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
             else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
             else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; }
