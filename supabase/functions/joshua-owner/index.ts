@@ -4730,11 +4730,40 @@ type Phrasebook = {
   replies: Record<string, string[]>; // his own instant-reply lines, by kind
 };
 let phrasebookCache: Phrasebook | null | undefined;
+// His lines are spoken and shown on screen: proper capitals, punctuation and his owner's name.
+function tidyLine(line: unknown, kind = ""): string | null {
+  if (typeof line !== "string") return null;
+  let t = line.replace(/\s+/g, " ").trim().replace(/^["'“‘]+|["'”’]+$/g, "").trim();
+  if (!t || t.length > 140 || /[*#:{}<>]|\bas an ai\b/i.test(t)) return null;
+  if (kind && kind !== "ack" && t.split(" ").length < 2) return null;
+  // a long line with no punctuation at all can't be fixed reliably: skip it
+  if (!/[.,!?]/.test(t) && t.split(" ").length > 3) return null;
+  t = t.replace(/\bim\b/gi, "I'm").replace(/\bdont\b/gi, "don't").replace(/\bcant\b/gi, "can't");
+  t = t.replace(new RegExp(`\\b${OWNER_NAME}\\b`, "gi"), OWNER_NAME).replace(/\bi\b/g, "I").replace(/\bi'(m|ll|ve|d)\b/gi, "I'$1");
+  // "hey you awake" -> "Hey, you awake?"
+  t = t.replace(/^(hey|hi|hello|morning|good morning|good night|night|okay|ok|sure|yeah|yep|alright|anytime|of course|no problem)\s+(?!there\b|problem\b|course\b|night\b|morning\b)(?=\S)/i, "$1, ");
+  t = t[0].toUpperCase() + t.slice(1);
+  if (!/[.!?]$/.test(t)) {
+    const rest = t.replace(/^[^,]+,\s*/, "");
+    t += /(how about you|and you|what about you|you good|you okay)$/i.test(t) ? "?" : /^(you|how|what|who|where|when|why|are|is|do|did|does|ready|need|want|can|could|would|sleep|feeling|got|anything|all)\b/i.test(rest) && rest !== t || /^(how|what|who|where|when|why|are|is|do|did|does|can|could|would)\b/i.test(t) ? "?" : ".";
+  }
+  return t;
+}
+function tidyReplies(replies: Record<string, unknown> | undefined): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(replies ?? {})) {
+    if (!Array.isArray(v)) continue;
+    const seen = new Set<string>();
+    out[k] = v.map((l) => tidyLine(l, k)).filter((l): l is string => !!l && !seen.has(l.toLowerCase()) && !!seen.add(l.toLowerCase()));
+  }
+  return out;
+}
 async function myPhrasebook(): Promise<Phrasebook | null> {
   if (phrasebookCache !== undefined) return phrasebookCache;
   const { data, error } = await db.from("joshua_brain_config").select("value").eq("key", "phrasebook").maybeSingle();
   if (error) return null;
   try { phrasebookCache = data?.value ? JSON.parse(data.value as string) as Phrasebook : null; } catch { phrasebookCache = null; }
+  if (phrasebookCache) phrasebookCache.replies = tidyReplies(phrasebookCache.replies); // older notebooks were written untidy
   return phrasebookCache;
 }
 async function phrasebookNote(): Promise<string> {
@@ -4796,7 +4825,7 @@ async function instantReply(userText: string): Promise<string | null> {
   const pb = await myPhrasebook().catch(() => null);
   for (const r of INSTANT) {
     if (!r.re.test(q)) continue;
-    const own = (pb?.replies?.[r.kind] ?? []).filter((l) => typeof l === "string" && l.length > 1 && l.length < 140);
+    const own = (pb?.replies?.[r.kind] ?? []).map((l) => tidyLine(l, r.kind)).filter((l): l is string => !!l);
     return pickLine([...r.lines, ...own], recent);
   }
   return null;
@@ -4841,7 +4870,7 @@ Answer with ONLY a JSON object, no other text:
  "fresh": [up to 10 natural, conversational expressions you could use instead or add to your range; plain spoken English, nothing fancy or stiff],
  "words": [up to 6 {"word": "...", "meaning": "a few words"} you learned from the reading or want in your vocabulary],
  "replies": {"greet": [3 short spoken greetings], "morning": [2], "how_are_you": [3 short answers that ask back], "thanks": [3 short replies to thanks], "goodnight": [2], "ack": [2 one- or two-word acknowledgements]}}
-Every reply line must sound like you talking to ${OWNER_NAME} out loud: short, warm, casual, no emoji, under 15 words.`;
+Every reply line must sound like you talking to ${OWNER_NAME} out loud: short, warm, casual, no emoji, under 15 words, written as a full sentence with capitals and punctuation, e.g. "Hey, ${OWNER_NAME}. What's going on?" or "Morning! Did you sleep okay?".`;
 async function studyTonight(force = false): Promise<Phrasebook | null> {
   if (studying) return null;
   const last = await myPhrasebook().catch(() => null);
@@ -4868,10 +4897,10 @@ async function studyTonight(force = false): Promise<Phrasebook | null> {
     const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).map((x) => String(x).trim().slice(0, 140)).slice(0, n) : []);
     const words = Array.isArray(got.words) ? got.words.filter((w) => w && typeof w.word === "string" && typeof w.meaning === "string").map((w) => ({ word: w.word.slice(0, 40), meaning: w.meaning.slice(0, 100) })) : [];
     const known = new Set((last?.words ?? []).map((w) => w.word.toLowerCase()));
-    const replies: Record<string, string[]> = { ...(last?.replies ?? {}) };
+    const replies: Record<string, string[]> = tidyReplies(last?.replies);
     for (const [k, v] of Object.entries((got.replies ?? {}) as Record<string, unknown>)) {
       if (!INSTANT.some((r) => r.kind === k)) continue;
-      replies[k] = [...new Set([...strs(v, 4), ...(replies[k] ?? [])])].slice(0, 12); // newest first, a dozen each
+      replies[k] = tidyReplies({ [k]: [...strs(v, 4), ...(replies[k] ?? [])] })[k].slice(0, 12); // newest first, a dozen each
     }
     const pb: Phrasebook = {
       at: new Date().toISOString(),
