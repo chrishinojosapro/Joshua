@@ -116,6 +116,11 @@ async function testBuild() {
   return { ok, output: out.join("").split("\n").filter(Boolean).slice(-20).join("\n") };
 }
 
+// server.mjs watches this file and lets the local brain go while it's there
+function pauseLocalAI() {
+  try { fs.writeFileSync(path.join(LIVE, ".local-ai-pause"), String(Date.now())); run("sleep", ["7"]); } catch (e) { log("couldn't pause the local brain:", e.message); }
+}
+
 function restartLive() {
   // run.sh restarts the brain a few seconds after it stops
   try { run("pkill", ["-f", "^node server.mjs$"]); } catch { /* wasn't running */ }
@@ -146,6 +151,7 @@ async function deploy(state, head) {
     saveState(state);
   };
 
+  pauseLocalAI(); // it takes 580 MB, and building needs the room
   await report(head, { status: "building", step: "installing build tools", steps: "" });
   try { run("npm", ["install", "--no-audit", "--no-fund", "--omit=dev"], { cwd: path.join(REPO, "portal") }); steps.push("install: passed"); }
   catch (e) { return fail("install", e.stderr || e.message); }
@@ -213,7 +219,8 @@ async function tick() {
   const head = git("rev-parse", `origin/${BRANCH}`);
   if (head === state.deployed || (state.failed ?? []).includes(head)) return;
   git("checkout", "--quiet", "--detach", head);
-  await deploy(state, head);
+  try { await deploy(state, head); }
+  finally { try { fs.rmSync(path.join(LIVE, ".local-ai-pause"), { force: true }); } catch { /* it lapses by itself after 10 minutes */ } }
 }
 
 if (process.argv.includes("--once")) {

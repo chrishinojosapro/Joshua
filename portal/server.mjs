@@ -28,7 +28,9 @@ const whisperHome = path.join(process.env.HOME || "", "whisper.cpp");
 const whisperBin = path.join(whisperHome, "build/bin/whisper-server");
 const whisperModel = path.join(whisperHome, "models/ggml-tiny.en.bin");
 let whisperProcess = null;
-if (process.env.JOSHUA_SKIP_NATIVE_WHISPER !== "1" && fs.existsSync(whisperBin) && fs.existsSync(whisperModel)) {
+const testRun = process.env.JOSHUA_SKIP_NATIVE_WHISPER === "1"; // the updater trying out a new build on a spare port
+function startWhisper() {
+  if (testRun || whisperProcess || !fs.existsSync(whisperBin) || !fs.existsSync(whisperModel)) return;
   const whisperPort = process.env.JOSHUA_NATIVE_WHISPER_PORT || "8181";
   process.env.JOSHUA_NATIVE_WHISPER_URL ||= `http://127.0.0.1:${whisperPort}`;
   // a Whisper left over from an earlier start would hold the port and share the CPU: clear it first
@@ -40,10 +42,52 @@ if (process.env.JOSHUA_SKIP_NATIVE_WHISPER !== "1" && fs.existsSync(whisperBin) 
   whisperProcess.on("error", (e) => console.error("native Whisper could not start:", e.message));
   whisperProcess.on("exit", (code) => { if (code && code !== 0) console.error(`native Whisper exited with code ${code}`); });
 }
-const stopWhisper = () => { if (whisperProcess && !whisperProcess.killed) whisperProcess.kill("SIGTERM"); };
-process.on("exit", stopWhisper);
-process.on("SIGTERM", () => { stopWhisper(); process.exit(0); });
-process.on("SIGINT", () => { stopWhisper(); process.exit(0); });
+const stopWhisper = () => { if (whisperProcess && !whisperProcess.killed) whisperProcess.kill("SIGTERM"); whisperProcess = null; };
+startWhisper();
+
+// His local brain: a small AI run by llama.cpp (Termux package llama-cpp), started only when Chris puts it in charge.
+// It needs about 580 MB, so Whisper steps aside while it runs, and it pauses while the updater builds a new version.
+const localModel = process.env.JOSHUA_LOCAL_MODEL || path.join(process.env.HOME || "", "models/Qwen3.5-0.8B-Q4_0.gguf");
+const pauseFile = path.join(here, ".local-ai-pause");
+const paused = () => { try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
+const localAI = {
+  url: "http://127.0.0.1:8182", wanted: false, up: false, child: null, timer: null,
+  installed: () => !testRun && fs.existsSync(localModel),
+  ready: () => localAI.up,
+  start() {
+    if (!localAI.installed()) return;
+    localAI.wanted = true;
+    stopWhisper();
+    localAI.tick();
+    localAI.timer ??= setInterval(localAI.tick, 5000);
+  },
+  stop() {
+    localAI.wanted = false; localAI.up = false;
+    clearInterval(localAI.timer); localAI.timer = null;
+    if (localAI.child) localAI.child.kill("SIGTERM");
+    localAI.child = null;
+    startWhisper();
+  },
+  async tick() {
+    if (!localAI.wanted) return;
+    if (paused()) { if (localAI.child) { console.log("local brain: paused for an update"); localAI.child.kill("SIGTERM"); localAI.child = null; } localAI.up = false; return; }
+    if (!localAI.child) {
+      try { spawnSync("pkill", ["-x", "llama-server"]); } catch { /* none running */ }
+      // the two fast cores only, one conversation at a time, no thinking out loud
+      const child = spawn("taskset", ["c0", "llama-server", "-m", localModel, "--host", "127.0.0.1", "--port", "8182", "-t", "2", "-tb", "2", "-c", "3072", "-np", "1", "--cache-ram", "0", "--no-webui", "--reasoning-budget", "0"], { stdio: "ignore" });
+      localAI.child = child;
+      const gone = (why) => { if (localAI.child === child) { localAI.child = null; localAI.up = false; if (localAI.wanted) console.error(`local brain stopped (${why}); starting it again`); } };
+      child.on("error", (e) => gone(e.message)); child.on("exit", (code, sig) => gone(sig || `code ${code}`));
+    }
+    try { localAI.up = (await fetch(`${localAI.url}/health`, { signal: AbortSignal.timeout(3000) })).ok; }
+    catch (e) { if (e?.name !== "TimeoutError") localAI.up = false; }
+  },
+};
+globalThis.__joshuaLocalAI = localAI;
+const stopAll = () => { stopWhisper(); localAI.wanted = false; if (localAI.child) localAI.child.kill("SIGTERM"); };
+process.on("exit", stopAll);
+process.on("SIGTERM", () => { stopAll(); process.exit(0); });
+process.on("SIGINT", () => { stopAll(); process.exit(0); });
 globalThis.__joshuaJobs = [];
 
 await import("./brain.mjs");

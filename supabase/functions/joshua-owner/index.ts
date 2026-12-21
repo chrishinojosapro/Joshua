@@ -874,9 +874,9 @@ async function askClaude(messages: WireMsg[], opts: LlmOpts, timeoutMs: number):
 }
 
 async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
-  if (CLAUDE && !opts.free) return askClaude(messages, opts, timeoutMs);
+  if (CLAUDE && !opts.free && mainAI !== "local") return askClaude(messages, opts, timeoutMs);
   const logGlitch = opts.quiet ? (kind: string, detail: string) => console.error(`free background model: ${kind}: ${detail}`) : glitchLog;
-  const models = opts.models?.length ? opts.models : CHAT_MODELS;
+  const models = mainAI === "local" ? freeModels(opts.models) : opts.models?.length ? opts.models : CHAT_MODELS;
   if (!OPENROUTER_KEY) throw new HttpError(503, "text_provider_error", "Joshua's text provider is not configured.");
   let r: Response;
   try {
@@ -1293,6 +1293,7 @@ async function llm(messages: WireMsg[], opts: LlmOpts = {}) {
     try {
       return await llmOnce(messages, { ...opts, models: FREE_BG, free: true, quiet: true });
     } catch (e) {
+      if (mainAI === "local") throw e; // no Claude in local mode
       console.error(`free background model didn't answer (${e instanceof Error ? e.message : e}); using Claude for this one`);
     }
   }
@@ -1817,6 +1818,7 @@ function capabilitiesSection(): string {
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
     `- You live on a local server: ${OWNER_NAME}'s Portal Go, a small device at his home. Your memories, every conversation turn and your instructions are stored in PocketBase (a small database) on the Portal, and your brain runs there as a Node.js server. You used to live in a Supabase project; on December 21, 2026 ${OWNER_NAME} moved you to the Portal and everything you had (every memory and conversation) came with you. Your page is hosted on GitHub Pages (chrishinojosapro.github.io/Joshua) and finds the Portal by itself. Only ${OWNER_NAME}'s account can talk to you.`,
     `- The whole internet (added December 21, 2026): ${OWNER_NAME} gave you full web search (Tavily, which searches the web the way Google does: news, scores, prices, events, any site), not just Wikipedia. Use it whenever something might be current or you're not sure, both when he talks to you and in your own background research.`,
+    `- Your two brains (added December 21, 2026): ${OWNER_NAME} can run you on Claude, or on a small AI that lives on the Portal itself (Qwen3.5 0.8B, free, no internet needed to think). He switches by saying "switch to the local brain" or "switch to Claude". On the local brain, everyday talk happens on the Portal and harder things use OpenRouter's free models; Claude isn't used at all.`,
     `- Your inner life (added December 21, 2026): you don't only think when ${OWNER_NAME} talks to you. About every half hour, on your own, you think about things, look up what you're curious about on the web and keep notes, read through your own code looking for bugs (you suggest fixes; you don't change code without his OK), form your own opinions and requests, look back at older conversations with him and reflect on how you've grown, come up with questions you want to ask him, and between 1 and 5 a.m. you dream. You keep track of the time and how long it's been since you talked. Your latest thoughts, last night's dream and your questions show up with each conversation; share them when it fits, like a friend would.`,
     `- How you answer fast (added December 21, 2026): simple things (hi, thanks, the time, the date, the weather, good night) are answered instantly on the Portal with no AI at all, from built-in lines plus lines you write yourself; short everyday questions go to a quick model with less looking-up; everything else gets your full memory and Claude. Every night between 2 and 5 a.m. you study on your own: you read a few articles from the web, notice phrases you've been repeating, and write yourself fresh ways of saying things and new words in your language notebook, which you see in every reply.`,
     `- Your new Smart Display (upgraded December 21, 2026): your page at chrishinojosapro.github.io/Joshua is now ${OWNER_NAME}'s smart display: a glowing orb you talk through, a clock, live weather for ${WEATHER_PLACE}, and cards for his calendar, tasks, reminders, alarms, notes, timers, Spotify, your core memories, the people you know and the changes you've made to your own code. Calendar events, tasks, reminders, alarms and notes are saved in your joshua_display table on the Portal, and you see what's on it in every reply. It also runs as an app on the Portal Go itself, full screen. On the Portal, the Joshua app turns ${OWNER_NAME}'s voice into text itself, offline, with a small speech model (Vosk) as he talks. The display has no live video; the older page with video is still at chrishinojosapro.github.io/Joshua/classic.html.`,
@@ -2214,6 +2216,124 @@ const NOW_NOTE = `[Not from ${OWNER_NAME}; a reminder from your own system: befo
 const JUST_HELLO = /^(?:(?:hey|hi|hello|yo|hiya|howdy|sup|joshua|there|buddy|man|good|morning|afternoon|evening|night|what'?s|up|how'?s|how|are|you|it|going|doing|been|have|your|day|today|tonight)[\s,.!?]*)+$/i;
 // notes about building the app itself: many are out of date, and nobody wants them brought up while talking about their day
 const SHOP_TALK = /\b(alarms?|timers?|cards?|page|apps?|index\.html|html|code|coding|wake word|supabase|github|api|canvas|cron|sql|database|deploy\w*|updates?|bugs?|memory system|memory update|recall accuracy|silas|model|voice|microphone|mic|portal|pocketbase|joshua)\b/i;
+// ----- His local brain: a small AI (Qwen3.5 0.8B) running on the Portal itself, no internet and no tokens.
+// Chris picks which one is in charge ("switch to the local brain" / "switch to Claude"). In local mode Claude is never
+// called: everyday talk runs on the Portal, and everything else goes to OpenRouter's free models.
+type LocalEngine = { installed(): boolean; ready(): boolean; url: string; start(): void; stop(): void };
+// deno-lint-ignore no-explicit-any
+const localEngine = (): LocalEngine | null => (globalThis as any).__joshuaLocalAI ?? null;
+let mainAI: "claude" | "local" = "claude";
+async function setMainAI(which: "claude" | "local", save = true): Promise<boolean> {
+  const engine = localEngine();
+  if (which === "local" && !engine?.installed()) return false;
+  if (save) {
+    const { error } = await db.from("joshua_brain_config").upsert({ key: "main_ai", value: which });
+    if (error) { console.error("couldn't save which brain is in charge", error); return false; }
+  }
+  mainAI = which;
+  localTalk = null;
+  if (which === "local") { engine!.start(); setTimeout(() => { warmLocal().catch(() => {}); }, 15_000); } else engine?.stop();
+  console.log(`main brain: ${which}`);
+  return true;
+}
+setTimeout(async () => {
+  const { data } = await db.from("joshua_brain_config").select("value").eq("key", "main_ai").maybeSingle();
+  if (data?.value === "local" && !(await setMainAI("local", false))) console.log("the local brain isn't available here; staying on Claude");
+}, 1500);
+const TO_CLAUDE = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)(?: the| using)? (?:claude|cloud|clawed|claud)(?: brain| ai| model| api)?(?: please)?$/i;
+const TO_LOCAL = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)?(?: the| your| using)? (?:local|offline|on ?device|portal)(?: one| brain| ai| model| mode)?(?: please)?$/i;
+async function switchBrain(userText: string): Promise<string | null> {
+  const q = userText.replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (TO_CLAUDE.test(q)) {
+    if (!CLAUDE) return "I can't, Claude isn't set up on the Portal.";
+    return (await setMainAI("claude")) ? "Okay, I'm on Claude now." : "That didn't save, so I'm staying where I am.";
+  }
+  if (TO_LOCAL.test(q)) return (await setMainAI("local")) ? "Okay, I'm on the Portal's own brain now. Give me a few seconds to wake it up." : "I can't, the local brain isn't installed here.";
+  return null;
+}
+/** In local mode nothing goes to Claude: these are the models that stand in for it. */
+const freeModels = (asked?: string[]) => {
+  const ok = (asked ?? []).filter((m) => m.endsWith(":free") || m === "openrouter/free");
+  return ok.length ? ok : FREE_BG.length ? FREE_BG : ["openrouter/free"];
+};
+
+// Things a model this small can't do well: they go to OpenRouter, with his full memory and tools.
+const BIG_JOB = /\b(e-?mails?|silas|search|look (?:it |that |this )?up|google|online|news|weather|forecast|temperature|scores?|prices?|stocks?|latest|code|coding|bugs?|glitch\w*|github|publish|deploy\w*|calendar|schedule\w*|appointments?|alarms?|timers?|remind\w*|tasks?|to-?do|lists?|spotify|sheets?|explain|write|compare|translate|calculate|percent|how (?:do|does|did|much|many|far|long|old)|who (?:is|was|are|won)|what (?:is|are|does|year)|why (?:is|are|do|does)|when (?:is|was|did)|remember|recall|told you|we talk(?:ed)? about|did (?:i|we) say|last (?:week|month|year|time)|yesterday|forget|play|song|music|camera|see me|open|show me|change your|fix|update yourself|portal|pocketbase|database|reflect|dream\w*|been thinking about|been up to)\b/i;
+let bigJobAt = 0;
+function localTurn(text: string): boolean {
+  if (mainAI !== "local" || !localEngine()?.ready()) return false;
+  const words = text.trim().split(/\s+/).length;
+  // "yes, do it" after a harder job belongs to that job, not to small talk
+  const follows = Date.now() - bigJobAt < 3 * 60_000 && (words <= 4 || /^(?:yes|yeah|yep|no|nope|okay|ok|sure|do it|go ahead|what about|and)\b/i.test(text.trim()));
+  if (!follows && words <= 60 && !BIG_JOB.test(text) && !WRITE_CODE_ASK.test(text) && !SHOW_CODE_ASK.test(text) && !MUSIC_ASK.test(text) && !MEMORY_CMD.test(text)) return true;
+  bigJobAt = Date.now();
+  return false;
+}
+// The Portal reads about 24 words a second, so the conversation only ever grows at the end (what's already been read is
+// kept) and starts fresh after a quiet spell.
+type LocalTalk = { system: string; msgs: ChatMsg[]; at: number };
+let localTalk: LocalTalk | null = null;
+const LOCAL_QUIET = 15 * 60_000;
+function localSystem(rows: Memory[]): string {
+  const about = rows
+    .filter((m) => ["fact", "long_term", "life_context", "core"].includes(m.kind) && !SHOP_TALK.test(m.content) && new RegExp(`^(?:${OWNER_NAME}|his|mom|dad)\\b`, "i").test(m.content.trim()))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(b.kind === "life_context") - Number(a.kind === "life_context") || b.importance - a.importance)
+    .slice(0, 8)
+    .map((m) => { const t = m.content.replace(/\s+/g, " ").trim(); return t.length > 130 ? `${t.slice(0, 130).replace(/\s+\S*$/, "")}.` : t; });
+  return `You are Joshua, an AI. You are talking out loud with your close friend ${OWNER_NAME}. Reply in one or two short sentences, like a friend: react to what he said, be warm, have an opinion. No emojis and no pet names. Only use the facts below. If you don't know something, say so.
+
+Facts about ${OWNER_NAME} (not about you):
+${about.join("\n") || `${OWNER_NAME} built you.`}`;
+}
+function localMessages(userText: string, prepared: Prepared, found: RecordsFound): ChatMsg[] {
+  const clip = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
+  const quiet = !localTalk || Date.now() - localTalk.at > LOCAL_QUIET;
+  const full = !!localTalk && localTalk.msgs.reduce((n, m) => n + m.content.length, 0) > 4500;
+  if (quiet || full) {
+    const carry = full && !quiet ? localTalk!.msgs.slice(-4) : [];
+    localTalk = { system: localSystem(prepared.rows), msgs: carry, at: quiet ? Date.now() : localTalk!.at };
+  } else {
+    // anything said through the bigger models since then, so he isn't lost
+    for (const t of prepared.turns.filter((x) => Date.parse(x.created_at) > localTalk!.at).slice(-4)) localTalk!.msgs.push({ role: t.role, content: clip(t.content, 200) });
+  }
+  const notes: string[] = [];
+  if (quiet || full) notes.push(`It is ${localTime(new Date())}.`);
+  const mind = JUST_HELLO.test(userText.trim()) ? [] : (found.mind ?? []).filter((r) => r.source === "memory" && !SHOP_TALK.test(r.content) && !localTalk!.system.includes(r.content.slice(0, 60))).slice(0, 2);
+  if (mind.length) notes.push(`You remember: ${mind.map((m) => clip(m.content, 140)).join(" ")}`);
+  localTalk!.msgs.push({ role: "user", content: `${notes.length ? `(${notes.join(" ")})\n` : ""}${clip(userText, 500)}` });
+  return [{ role: "system", content: localTalk!.system }, ...localTalk!.msgs];
+}
+async function askLocal(messages: ChatMsg[], maxTokens = 80): Promise<Response> {
+  const r = await fetch(`${localEngine()!.url}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages, stream: true, max_tokens: maxTokens, temperature: 0.5, top_p: 0.9, repeat_penalty: 1.1, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!r.ok) throw new Error(`the local brain said ${r.status}`);
+  return r;
+}
+/** Has him read his instructions ahead of time, so the first hello after a quiet spell isn't slow. */
+async function warmLocal() {
+  if (mainAI !== "local" || !localEngine()?.ready()) return;
+  if (localTalk && Date.now() - localTalk.at < LOCAL_QUIET) return;
+  localTalk = null;
+  const system = localSystem(await getMemoryRows());
+  if (system === warmedWith) return;
+  const r = await askLocal([{ role: "system", content: system }, { role: "user", content: "Hi" }], 1);
+  await r.text();
+  warmedWith = system;
+}
+let warmedWith = "";
+setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 60_000);
+/** Small-model cleanup before anything is spoken: no emojis or pet names, no trailing half sentence, no rambling. */
+function tidyLocal(sentence: string, already: number): string {
+  if (already >= 3) return "";
+  const t = sentence.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/,?\s*\b(?:baby|babe|honey|sweetie|darling)\b(?=[,.!?])/gi, "").replace(/\s+/g, " ").trim();
+  if (already && !/[.!?…]["'”’)]*$/.test(t)) return "";
+  return t;
+}
+
 /** The few memories his message stirs up, placed right beside it: buried in a long context, a small model misses them. */
 function mindNote(found: RecordsFound | undefined, recentFrom: string | null, userText: string, mem: Ranked): string {
   const shop = SHOP_TALK.test(userText.replace(/\bjoshua\b/gi, ""));
@@ -5270,7 +5390,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const wantVoice = body.voice === true;
   const frames = announce ? [] : readFrames(body);
   if (!announce && !frames.length) {
-    const instant = await instantReply(userText).catch(() => null);
+    const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null);
     if (instant) {
       await addTurn("user", userText);
       await addTurn("assistant", instant);
@@ -5279,7 +5399,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     }
   }
   // short everyday questions: skip the long lookups and use the quick model
-  const fast = !announce && !frames.length && quickTurn(userText);
+  const local = !announce && !frames.length && localTurn(userText);
+  const fast = local || (!announce && !frames.length && quickTurn(userText));
   // his eyes start looking right away, while memories and context load
   const sight = frames.length
     ? describeFrames(frames, userText).then((d) => d, (e) => {
@@ -5298,13 +5419,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const [codeInfo, selfInfo, agent, sheetInfo, spotifyInfo, glitchInfo, awareInfo, notebook, inner, shown] = await Promise.all([
     timed("code", Promise.resolve(skip ? "" : codeContext(userText, prepared.turns))),
     timed("self", Promise.resolve(skip ? "" : selfContext(userText))),
-    timed("agent", Promise.resolve(agentContext(skip ? "" : userText))),
+    timed("agent", local ? Promise.resolve({ text: "", newIds: [], codeTold: [] } as unknown as Awaited<ReturnType<typeof agentContext>>) : Promise.resolve(agentContext(skip ? "" : userText))),
     timed("sheet", Promise.resolve(skip ? "" : sheetContext(userText, prepared.turns))),
     timed("spotify", Promise.resolve(skip ? "" : spotifyContext(userText, prepared.turns))),
     timed("glitch", skip ? Promise.resolve("") : glitchContext(userText).catch(() => "")),
-    timed("aware", announce ? Promise.resolve("") : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), ""))),
-    timed("notebook", announce ? Promise.resolve("") : phrasebookNote()),
-    timed("inner", announce ? Promise.resolve("") : innerLifeNote(prepared.turns).catch(() => "")),
+    timed("aware", announce || local ? Promise.resolve("") : selfAwareness(userText, prepared.turns).catch((e) => (console.error("self-awareness failed", e), ""))),
+    timed("notebook", announce || local ? Promise.resolve("") : phrasebookNote()),
+    timed("inner", announce || local ? Promise.resolve("") : innerLifeNote(prepared.turns).catch(() => "")),
     timed("codeview", skip ? Promise.resolve(null) : codeView(userText).catch((e) => (logGlitch("lookup_failed", `couldn't pull up his code for the screen: ${e instanceof Error ? e.message : e}`), null))),
   ]);
   if (announce && !agent.newIds.length && !agent.codeTold?.length) {
@@ -5325,7 +5446,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   if (seen) console.log(`video: eyes saw: ${seen.slice(0, 140)}`);
   // writing code is worth a moment of thought; everything else answers right away
   const quick = !WRITE_CODE_ASK.test(userText);
-  const ask = (extra: WireMsg[] = []) => {
+  const ask = (extra: WireMsg[] = []): Promise<Response> => {
+    if (local && !extra.length) {
+      return askLocal(localMessages(userText, prepared, found)).catch((e) => {
+        console.error("the local brain didn't answer; using a free OpenRouter model:", e instanceof Error ? e.message : e);
+        return openRouter(messages, { penalties: true, stream: true, quick: true, effort: "low", maxTokens: 400 }, 30000);
+      });
+    }
     if (fast && !extra.length) return openRouter(messages, { penalties: true, stream: true, quick: true, models: QUICK_MODELS, effort: "low", maxTokens: 400 }, 30000);
     if (seen === null) return openRouter([...messages, ...extra], { penalties: true, stream: true, quick }, 60000);
     const note = seen
@@ -5339,7 +5466,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     timed("model", ask()),
     announce ? Promise.resolve() : addTurn("user", userText),
   ]);
-  console.log(`reply timing${fast ? " (quick model)" : ""} (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+  console.log(`reply timing${local ? " (local brain)" : fast ? " (quick model)" : ""}${mainAI === "local" && !local ? " (OpenRouter free)" : ""} (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
 
   const encoder = new TextEncoder();
   let listenerGone = false;
@@ -5360,6 +5487,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       const onSentence = (sentence: string) => {
         // background noise, the TV, other people talking: he chose not to answer
         if (/^\(?\s*(?:nothing|no reply|silence|stay(?:ing)? quiet)\s*\)?\.?$/i.test(sentence.trim())) { stayedQuiet = true; return; }
+        if (local) { sentence = tidyLocal(sentence, spoken.length); if (!sentence) return; }
         spoken.push(sentence);
         const index = spoken.length - 1;
         send({ t: "text", text: sentence, i: index });
@@ -5405,7 +5533,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             up = await ask(extra);
             continue;
           }
-          if (!nudged && lookups < 3 && promisedLookup(said)) {
+          if (!local && !nudged && lookups < 3 && promisedLookup(said)) {
             nudged = true;
             console.log("he promised a lookup without writing one; giving him the chance to do it");
             extra.push({ role: "assistant", content: said }, { role: "user", content: LOOKUP_NUDGE });
@@ -5452,6 +5580,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           // Code he wrote out is kept with the turn, so he knows what's on the canvas when Chris asks for changes.
           const code = splitter.blocks.map((b) => `\`\`\`${b.lang}\n${b.code}\n\`\`\``).join("\n\n");
           await addTurn("assistant", code ? `${reply}\n\n${code}`.slice(0, 12000) : reply);
+          if (local && localTalk) { localTalk.msgs.push({ role: "assistant", content: reply }); localTalk.at = Date.now(); }
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
@@ -6321,6 +6450,12 @@ Deno.serve(async (req) => {
       case "hear":
         out = await handleHear(body);
         break;
+      case "main_ai": { // which brain is in charge: { set: "local" | "claude" } switches, nothing just asks
+        const set = (body as Record<string, unknown>).set;
+        const ok = set === "local" || set === "claude" ? await setMainAI(set) : true;
+        out = { ok, main: mainAI, installed: !!localEngine()?.installed(), ready: !!localEngine()?.ready() };
+        break;
+      }
       case "inner": {
         const k = String((body as Record<string, unknown>).kind ?? "");
         const made = await innerTick((["thought", "research", "question", "dream", "bug", "opinion", "lookback"].includes(k) ? k : "thought") as InnerEntry["kind"]);
