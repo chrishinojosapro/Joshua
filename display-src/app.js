@@ -236,7 +236,14 @@
       clearTimeout(voskTimer);
       voskTimer = setTimeout(() => { if (voskListening && !voskPartial) { voskListening = false; endConvo(); setOrbState('idle'); } }, 8000);
     }
+    // what the mic picks up from the room: "the", "huh", "um and"... not worth sending
+    const NOISE_WORDS = new Set(['the', 'a', 'an', 'uh', 'um', 'umm', 'huh', 'hmm', 'mm', 'oh', 'ah', 'and', 'but', 'so', 'it', 'is', 'i', 'in', 'of', 'to', 'that', 'this', 'he', 'she', 'they', 'you', 'what']);
+    function isNoise(t) {
+      const words = String(t).toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+      return !words.length || words.every((w) => NOISE_WORDS.has(w));
+    }
     function voskDone(text) {
+      if (isNoise(text)) { if (voskListening) voskListen(); return; } // keep listening for you
       voskListening = false; clearTimeout(voskTimer);
       const t = String(text || '').trim();
       if (!t) { endConvo(); setOrbState('idle'); return; }

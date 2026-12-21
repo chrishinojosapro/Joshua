@@ -1715,7 +1715,7 @@ function capabilitiesSection(): string {
   const voice = FISH_KEY && FISH_VOICE;
   return [
     "WHAT YOU CAN AND CAN'T DO (true facts about yourself; never claim abilities beyond these):",
-    `- You hear ${OWNER_NAME} through the microphone on the Joshua web page (the browser turns his speech into text) or read what he types. Spoken words reach you as a rough transcript: a word can come through wrong (a soundalike, a name spelled oddly, a word dropped or split). Read it the way a friend listens: use the conversation so far, what you know about him, and what makes sense to work out what he most likely said, and answer that. Don't point out the mistake or quote the odd words back; only ask him to repeat when you truly can't tell what he meant, and then ask about the specific part.${voice ? ` You speak out loud in Alok's voice (Fish Audio, model ${FISH_MODEL}).` : " Your voice isn't configured right now, so you reply in text."}`,
+    `- You hear ${OWNER_NAME} through the microphone on the Joshua web page (the browser turns his speech into text) or read what he types. Spoken words reach you as a rough transcript: a word can come through wrong (a soundalike, a name spelled oddly, a word dropped or split). Read it the way a friend listens: use the conversation so far, what you know about him, and what makes sense to work out what he most likely said, and answer that. Don't point out the mistake or quote the odd words back; only ask him to repeat when you truly can't tell what he meant, and then ask about the specific part. The mic also picks up the room: if what reaches you is clearly not him talking to you (a TV or video playing, other people talking to each other, a few random words from background noise), don't address it at all; answer with exactly (nothing) and you'll stay silent. If it reads like he's asking or telling you something, answer it.${voice ? ` You speak out loud in Alok's voice (Fish Audio, model ${FISH_MODEL}).` : " Your voice isn't configured right now, so you reply in text."}`,
     CLAUDE
       ? `- You think with Claude, made by Anthropic (model ${CHAT_MODELS.join(", then ")}), through Anthropic's own API, when you talk with ${OWNER_NAME}, look through his camera, or write code changes.${FREE_BG.length ? ` Your background work (saving memories, summaries, recaps, your self-reflections) runs on a free model (${FREE_BG.join(", ")}) through OpenRouter to keep costs down, and switches to Claude only when that one fails.` : ""}`
       : `- You think with these AI models through OpenRouter, in order of preference: ${CHAT_MODELS.join(", ")}.`,
@@ -5025,7 +5025,10 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       const spoken: string[] = [];
       let voiceOk = wantVoice;
       let audioInOrder: Promise<void> = Promise.resolve();
+      let stayedQuiet = false;
       const onSentence = (sentence: string) => {
+        // background noise, the TV, other people talking: he chose not to answer
+        if (/^\(?\s*(?:nothing|no reply|silence|stay(?:ing)? quiet)\s*\)?\.?$/i.test(sentence.trim())) { stayedQuiet = true; return; }
         spoken.push(sentence);
         const index = spoken.length - 1;
         send({ t: "text", text: sentence, i: index });
@@ -5106,7 +5109,10 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           if (started.length) background(runCodeCommands(started));
         }
         const reply = spoken.join(" ").trim();
-        if (!reply) {
+        if (!reply && stayedQuiet) {
+          console.log(`stayed quiet: "${userText.slice(0, 80)}" sounded like background, not ${OWNER_NAME} talking to him`);
+          if (!interrupted) send({ t: "done", reply: "", quiet: true });
+        } else if (!reply) {
           if (!interrupted) send({ t: "error", code: "empty_text_reply", error: "Joshua did not return a reply." });
         } else {
           // remember only what was actually said before the interruption; the unsent rest never happened.
