@@ -199,7 +199,7 @@
     html.touch #signin { padding: var(--st) calc(1.75rem + var(--sr)) var(--sb) calc(1.75rem + var(--sl)); }
     html.touch #lightbox-modal { padding: calc(1.25rem + var(--st)) calc(1.25rem + var(--sr)) calc(1.25rem + var(--sb)) calc(1.25rem + var(--sl)); }
     html.touch #toast-container { margin-left: calc((var(--sl) - var(--sr)) / 2); margin-bottom: var(--sb); }
-    @media (min-width: 840px) {
+    @media (min-width: 840px) and (max-width: 999.98px) {
       html.touch #app-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       html.touch #busy { grid-column: 1 / -1; grid-row: 1; }
       html.touch .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
@@ -221,6 +221,94 @@
       html.touch #view-voice > * { padding-top: 0.4rem; padding-bottom: 0.4rem; margin-top: 0; margin-bottom: 0; }
     }
     .flex-wrap { flex-wrap: wrap; } .col-span-2 { grid-column: span 2 / span 2; } .px-3\.5 { padding-left: .875rem; padding-right: .875rem; }
+    /* Laptops and iPads. html.wide fills the window; html.desk (1000px and up) also keeps the menu open beside the page. app-new.js sets both. */
+    #side-nav, #home-ask { display: none; }
+    html.wide .studio-backdrop { padding: 0; }
+    html.wide .studio-backdrop > div:first-of-type { display: none; }
+    html.wide #app-shell { width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; --col: 920px; --gap: 2rem; }
+    html.wide .view-panel > header, html.wide .view-panel > .scroll-clean { padding-left: max(var(--gap), (100% - var(--col)) / 2); padding-right: max(var(--gap), (100% - var(--col)) / 2); }
+    html.wide .view-panel > .scroll-clean { padding-bottom: 2.5rem; }
+
+    /* home becomes a dashboard */
+    html.wide #view-home > .scroll-clean { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; align-content: start; }
+    html.wide #view-home > .scroll-clean > * { grid-column: 1 / -1; margin: 0; }
+    html.wide #view-home h1 { font-size: 30px; line-height: 1.2; }
+    html.wide #greeting-name { font-size: 14px; }
+    html.wide #home-ask { display: flex; align-items: center; gap: .5rem; padding: .4rem .4rem .4rem 1.35rem; margin: .25rem 0 .5rem; border-radius: 999px; background: #fff; }
+    html.wide #home-ask:focus-within { box-shadow: 0 0 0 3px rgba(129, 140, 248, .55); }
+    #home-ask input { flex: 1; min-width: 0; height: 2.75rem; border: 0; background: none; color: #1f2430; color-scheme: light; font: inherit; font-size: 15px; outline: none; }
+    #home-ask input::placeholder { color: #6b7280; }
+    #home-ask button { height: 2.75rem; padding: 0 1.4rem; border-radius: 999px; color: #fff; font-size: 13px; font-weight: 600; }
+    html.wide #view-home .voice-bento-card { grid-column: span 2; grid-row: auto; min-height: 216px; padding: 1.25rem; }
+    html.wide #view-home .voice-bento-card button { width: auto; padding-left: 1.75rem; padding-right: 1.75rem; }
+    html.wide #home-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+    html.wide #view-home > .scroll-clean > button { grid-column: span 1; flex-direction: column; align-items: flex-start; transition-property: background-color; }
+    html.wide #view-home > .scroll-clean > button > svg { display: none; }
+    html.wide #view-home > .scroll-clean > button > span:last-of-type { flex: none; }
+    html.wide #view-home > .scroll-clean > #home-more { grid-column: span 2; gap: 1rem; }
+    html.wide #home-more .mt-3 { margin-top: .75rem; }
+    html.wide #view-home > .scroll-clean > div:last-child { margin-top: 1rem; }
+    html.wide #recent-search-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    html.wide #recent-search-list > * { margin: 0; min-width: 0; }
+
+    /* chat: one readable column in the middle of the sheet */
+    html.wide #view-chat { --side: max(1.5rem, (100% - 760px) / 2); }
+    html.wide #chat-messages-scroll, html.wide #pending-image-bar, html.wide #chat-bar { padding-left: var(--side); padding-right: var(--side); }
+    html.wide #chat-messages-scroll { padding-top: 1.75rem; }
+    html.wide #live-card { margin-left: var(--side); margin-right: var(--side); }
+    html.wide #chat-messages-scroll .prose-light p, html.wide #chat-messages-scroll .prose-light li { font-size: .95rem; }
+    html.wide #chat-input { font-size: 15px; padding-top: .6rem; padding-bottom: .6rem; }
+
+    /* lists use the extra width */
+    html.wide #au-list, html.wide #pw-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .75rem; align-items: start; }
+    html.wide #au-list > *, html.wide #pw-list > * { margin: 0; min-width: 0; }
+    html.wide #au-list > :only-child, html.wide #pw-list > :only-child { grid-column: 1 / -1; }
+    html.wide #pw-forget, html.wide #mm-clear { width: auto; padding-left: 1.5rem; padding-right: 1.5rem; }
+    html.wide #fl-tools > button:first-child { flex: none; padding-left: 2.25rem; padding-right: 2.25rem; }
+    html.wide .view-panel .text-xs { font-size: 13px; line-height: 1.5; }
+    #view-files.dropping::after { content: 'Drop to upload'; position: absolute; inset: 1rem; z-index: 25; display: grid; place-items: center; border: 2px dashed #818cf8; border-radius: 28px; background: rgba(14, 16, 23, .88); color: #fff; font-size: 18px; font-weight: 600; pointer-events: none; }
+
+    /* the live browser is as big as the window allows */
+    html.wide #br-img { display: block; width: min(100%, (100dvh - 11rem) * 1.4222); margin: 0 auto; }
+    html.wide #view-browser { --col: 1240px; }
+    html.wide #br-ctl, html.wide #br-secret { max-width: 720px; margin-left: auto; margin-right: auto; }
+    html.wide #br-secret { display: block; } html.wide #br-secret.hidden { display: none; }
+
+    /* voice */
+    html.wide #view-voice > :not(:first-child):not(header) { width: 100%; max-width: 620px; align-self: center; margin-left: auto; margin-right: auto; }
+    html.wide #voice-transcript { text-align: center; font-size: 26px; }
+
+    /* sheets from the bottom become windows in the middle */
+    html.wide [role="dialog"] { align-items: center; justify-content: center; padding: 1.5rem; }
+    html.wide [role="dialog"] > * { max-width: 480px; padding: 1.5rem; border: 1px solid rgba(255, 255, 255, .15); border-radius: 28px; }
+    html.wide #settings-modal > div { max-width: 420px; padding: 1.5rem; }
+
+    /* the menu stays open */
+    html.desk #app-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); --gap: 2.5rem; }
+    html.desk #busy { grid-column: 2; grid-row: 1; }
+    html.desk .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; --sl: 0px; }
+    html.desk .view-panel.view-hidden { left: auto; right: 0; width: calc(100% - 17rem); }
+    html.desk #history-drawer { position: relative; grid-column: 1; grid-row: 1 / -1; min-height: 0; transform: none; transition: none; z-index: 5; }
+    html.desk #history-drawer { width: calc(17rem + var(--sl, 0px)); }
+    html.desk #drawer-backdrop, html.desk #drawer-links, html.desk #history-drawer > div:first-child > button { display: none; }
+    html.desk #history-drawer > div:first-child { border-bottom: 0; padding-bottom: .5rem; }
+    html.desk #side-nav { display: flex; flex-direction: column; gap: 2px; padding: .25rem .75rem .9rem; }
+    html.desk #side-foot { display: flex; padding: .6rem .75rem .75rem; border-top: 1px solid rgba(255, 255, 255, .1); }
+    #side-foot { display: none; }
+    #side-nav button, #side-foot button { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 2.6rem; padding: 0 .8rem; border-radius: 14px; font-size: 13.5px; font-weight: 500; text-align: left; color: rgba(255, 255, 255, .78); }
+    #side-nav button:hover, #side-foot button:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+    #side-nav button[aria-current] { background: rgba(255, 255, 255, .11); color: #fff; }
+    #side-nav svg, #side-foot svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    html.touch.desk #side-nav button, html.touch.desk #side-foot button { min-height: 2.9rem; }
+    html.desk #view-home > header { display: none; }
+    html.desk #view-home > .scroll-clean { padding-top: calc(2.75rem + var(--st)); }
+    html.desk #view-chat > header > button:first-child, html.desk #view-voice > header > button:first-child { visibility: hidden; }
+    html.desk .page > header { padding-top: calc(2.5rem + var(--st)); gap: .9rem; }
+    html.desk .page > header > button:first-child { display: none; }
+    html.desk #view-files.inside > header > button:first-child { display: flex; }
+    html.desk .page > header > span { flex: 1; min-width: 0; font-size: 26px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (max-height: 700px) { html.desk #side-nav button { min-height: 2.15rem; } html.desk #side-nav { padding-bottom: .4rem; } }
+    html.wide #signin { align-items: center; } html.wide #signin > * { width: 100%; max-width: 380px; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -372,8 +460,9 @@
           </h1>
         </div>
 
+        <form id="home-ask" onsubmit="askHome(event)"><input id="home-text" aria-label="Ask Joshua" placeholder="Ask Joshua anything" autocomplete="off" /><button class="mic-gradient-btn">Send</button></form>
         <!-- Bento Action Grid -->
-        <div class="grid grid-cols-2 gap-3.5 mb-7">
+        <div id="home-cards" class="grid grid-cols-2 gap-3.5 mb-7">
           <!-- Left Tall Card: Voice Helper -->
           <div class="voice-bento-card row-span-2 rounded-[26px] p-4 flex flex-col justify-between min-h-[252px] shadow-xl shadow-indigo-950/50 border border-white/15">
             <!-- Subtle decorative mesh lines inside card -->
@@ -443,7 +532,7 @@
           <span class="flex-1"><span class="block text-[13.5px] font-medium text-white/95">Files</span><span id="fl-count" class="block text-xs text-night-muted"></span></span>
           <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
         </button>
-        <div class="grid grid-cols-2 gap-3.5 mb-7">
+        <div id="home-more" class="grid grid-cols-2 gap-3.5 mb-7">
           <button onclick="switchView('automations')" class="text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border transition-all active:scale-[0.98]"><span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 7.5V12l3 2" /></svg></span><span class="block text-[13.5px] font-medium text-white/95 mt-3">Automations</span><span id="au-count" class="block text-xs text-night-muted"></span></button>
           <button onclick="switchView('memory')" class="text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border transition-all active:scale-[0.98]"><span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 4.5h10a1 1 0 011 1V20l-6-3.5L6 20V5.5a1 1 0 011-1z" /></svg></span><span class="block text-[13.5px] font-medium text-white/95 mt-3">Memory</span><span id="mm-count" class="block text-xs text-night-muted"></span></button>
         </div>
@@ -584,7 +673,7 @@
         </div>
 
         <!-- Bottom Composer Bar -->
-        <div class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0">
+        <div id="chat-bar" class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0">
           <div class="flex items-center gap-2.5">
             <!-- White Pill Input -->
             <div class="flex-1 bg-white rounded-full border border-gray-200/80 shadow-sm flex items-center pl-4 pr-2 py-1.5 focus-within:border-indigo-400 transition-colors">
@@ -623,7 +712,7 @@
     </section>
 
     <!-- PASSWORDS -->
-    <section id="view-passwords" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+    <section id="view-passwords" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between">
         <button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button>
@@ -660,14 +749,14 @@
     </section>
 
     <!-- AUTOMATIONS -->
-    <section id="view-automations" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+    <section id="view-automations" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Automations</span><button onclick="openAuto()" aria-label="Add an automation" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">Jobs Joshua runs by himself while the Portal is on. Anything that needs your OK still waits for you.</p><div id="au-list" class="space-y-3"></div><div id="rm-list"></div></div>
     </section>
 
     <!-- MEMORY -->
-    <section id="view-memory" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+    <section id="view-memory" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Memory</span><button onclick="$('mm-text').focus()" aria-label="Add a memory" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">What Joshua remembers. He adds to it when you tell him things, and can look back through your past chats.</p>
@@ -675,9 +764,9 @@
         <div id="mm-list" class="space-y-2.5"></div>
         <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Clear memory</button></div>
     </section>
-    <section id="view-files" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+    <section id="view-files" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
-      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="filesUp()" aria-label="Back" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide"><span id="fl-title">Files</span></span><button onclick="$('mm-text').focus()" aria-label="Add a memory" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="filesUp()" aria-label="Back" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide"><span id="fl-title">Files</span></span><button onclick="$('fl-pick').click()" id="fl-add" aria-label="Upload files" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="fl-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
         <div id="fl-tools" class="hidden flex gap-2 mb-4"><button type="button" onclick="$('fl-pick').click()" class="flex-1 py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Upload</button><button type="button" onclick="nameBox('new')" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">New folder</button><input id="fl-pick" type="file" multiple class="hidden" onchange="pickFiles(this)" /></div>
         <form id="fl-name" onsubmit="saveName(event)" class="hidden flex gap-2 mb-4"><input id="fl-name-text" maxlength="120" aria-label="Name" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Save</button><button type="button" onclick="nameBox()" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Cancel</button></form>
@@ -709,11 +798,13 @@
           New Chat
         </button>
       </div>
-      <div class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="col-span-2 py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button></div>
+      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
+      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="col-span-2 py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button></div>
       <div class="px-4 py-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
         <!-- Populated dynamically -->
       </div>
+    <div id="side-foot"><button onclick="openSettings()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button></div>
     </aside>
 
     <!-- ======================================================================
@@ -1252,7 +1343,7 @@
     function filesUp() { nameBox(); if (drive.on && drive.path) loadFiles({}, drive.path.split('/').slice(0, -1).join('/')); else switchView('home'); }
     const IC = { dir: 'M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z', file: 'M7 3.5h7l4 4V19a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011-1.5zM14 3.5V8h4' };
     function renderFiles() {
-      $('fl-count').textContent = drive.on ? `${bytes(drive.free)} free` : 'No drive plugged in'; $('fl-title').textContent = drive.path ? drive.path.split('/').pop() : 'Files'; $('fl-tools').classList.toggle('hidden', !drive.on);
+      $('fl-count').textContent = drive.on ? `${bytes(drive.free)} free` : 'No drive plugged in'; $('view-files').classList.toggle('inside', !!drive.path); $('fl-add').classList.toggle('invisible', !drive.on); $('fl-title').textContent = drive.path ? drive.path.split('/').pop() : 'Files'; $('fl-tools').classList.toggle('hidden', !drive.on);
       $('fl-note').textContent = !drive.on ? 'Plug the storage drive into the Portal and your files show up here.' : drive.path === 'Joshua' ? 'Joshua saves files for you here. He can change anything in this folder without asking.' : `${bytes(drive.free)} free of ${bytes(drive.total)}. Joshua can look through it all, and asks before he changes anything outside his folder.`;
       const pill = 'py-2 px-3.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5';
       $('fl-list').innerHTML = drive.items.map((f, i) => {
@@ -1346,11 +1437,26 @@
       const h = document.createElement('button'); h.className = 'col-span-3 py-2.5 text-xs text-night-muted hover:text-white'; h.textContent = 'Hide what I type'; h.onclick = () => { const p = $('br-text').type === 'password'; $('br-text').type = p ? 'text' : 'password'; h.textContent = p ? 'Hide what I type' : 'Show what I type'; }; $('br-keys').append(h);
     }
 
+    // ---------- laptops and iPads ----------
+    // wide: the app fills the window. desk: the menu stays open too. An open Duo (951 wide) and phones on their side keep the touch layout.
+    function fit() {
+      const c = document.documentElement.classList, touch = c.contains('touch'), w = innerWidth, desk = w >= 1000, tab = !desk && w >= 700 && !(touch && (w >= 840 || innerHeight < 520));
+      if (desk && !c.contains('desk')) closeDrawer(); c.toggle('desk', desk); c.toggle('wide', desk || tab); if (els.voiceCanvas) resizeOrbCanvas();
+    }
+    function markNav() { document.querySelectorAll('#side-nav [data-view]').forEach(b => b.dataset.view === state.currentView ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (state.currentView === 'chat' && !document.documentElement.classList.contains('touch') && document.documentElement.classList.contains('wide')) setTimeout(() => els.chatInput.focus(), 60); }
+    async function askHome(e) { e.preventDefault(); const text = $('home-text').value.trim(); if (!text) return; if (state.isGenerating) { showToast('Joshua is still working'); return; } if (await startNewChatAndOpen()) { $('home-text').value = ''; handleSend(text); } }
+    function bindDrop() { // drag files from the desktop onto the Files page
+      const v = $('view-files'), ok = e => drive.on && [...(e.dataTransfer?.types || [])].includes('Files');
+      addEventListener('dragover', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.toggle('dropping', state.currentView === 'files' && ok(e)); if (state.currentView !== 'files' || !ok(e)) e.dataTransfer.dropEffect = 'none'; });
+      addEventListener('dragleave', e => { if (!e.relatedTarget) v.classList.remove('dropping'); });
+      addEventListener('drop', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.remove('dropping'); if (state.currentView !== 'files' || !ok(e)) return; const files = [...e.dataTransfer.items].filter(i => i.kind === 'file' && !i.webkitGetAsEntry?.()?.isDirectory).map(i => i.getAsFile()).filter(Boolean); if (files.length < e.dataTransfer.items.length) showToast('Folders can’t be dropped here, only files'); if (files.length) pickFiles({ files }); });
+    }
+
     // ---------- start ----------
     function init() {
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
-      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
+      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -1377,7 +1483,7 @@
         stopListening(false);
       }
 
-      state.currentView = viewName;
+      state.currentView = viewName; markNav();
       const map = {
         home: els.viewHome,
         voice: els.viewVoice,
