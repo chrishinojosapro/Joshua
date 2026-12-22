@@ -23,3 +23,9 @@ Files here: `pbclient.mjs` (supabase-js style client on PocketBase, plus `db.sch
 `runtime.mjs` (Deno/Supabase globals for Node), `server.mjs` (one port for brain + PocketBase),
 `meta.json` / `collections.json` (the tables that came from Supabase), `import.mjs` (data import),
 `embedder.mjs` (gte-small embeddings on WebAssembly; built to `~/joshua/embed.mjs`).
+
+## The local brain
+
+`server.mjs` runs LFM2.5 1.2B with llama.cpp when local mode is on ("switch to the local brain"). It loads 45 seconds after a
+start, only with 950 MB available, and rests for 5 minutes if less than 350 MB is left; OpenRouter's free models answer meanwhile.
+`touch ~/joshua/.local-ai-off` keeps it from loading at all. The Portal's other apps are turned off to make room for it.
