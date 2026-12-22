@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
   <title>Joshua — AI Assistant</title>
   <style>
@@ -180,18 +180,35 @@
     html.touch .studio-backdrop { padding: 0; }
     html.touch .studio-backdrop > div:first-of-type { display: none; }
     html.touch #app-shell { width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+    /* The app paints under the camera, clock and home bar. Words and buttons stay out of those areas. */
+    :root { --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); }
+    html.touch .view-panel:not(#view-chat):not(#view-browser) { padding-left: var(--sl); padding-right: var(--sr); padding-bottom: var(--sb); }
+    html.touch .view-panel > header { padding-top: calc(1.5rem + var(--st)); }
+    html.touch #view-chat > header, html.touch #view-browser > header { padding-left: calc(1.25rem + var(--sl)); padding-right: calc(1.25rem + var(--sr)); }
+    html.touch #view-chat > div { padding-left: var(--sl); padding-right: var(--sr); padding-bottom: var(--sb); }
+    html.touch #view-browser > div { padding-left: calc(1rem + var(--sl)); padding-right: calc(1rem + var(--sr)); padding-bottom: calc(1.5rem + var(--sb)); }
+    html.touch #busy { padding-top: calc(0.5rem + var(--st)); padding-left: calc(1.25rem + var(--sl)); padding-right: calc(0.75rem + var(--sr)); }
+    html.touch #busy:not(.hidden) ~ .view-panel { --st: 0px; }
+    html.touch #history-drawer { width: calc(18rem + var(--sl)); padding: var(--st) 0 var(--sb) var(--sl); }
+    html.touch #settings-modal { padding: calc(1.25rem + var(--st)) calc(1.25rem + var(--sr)) calc(1.25rem + var(--sb)) calc(1.25rem + var(--sl)); }
+    html.touch [role="dialog"] > * { padding-left: calc(1.25rem + var(--sl)); padding-right: calc(1.25rem + var(--sr)); padding-bottom: calc(1.75rem + var(--sb)); }
+    html.touch #signin { padding: var(--st) calc(1.75rem + var(--sr)) var(--sb) calc(1.75rem + var(--sl)); }
+    html.touch #lightbox-modal { padding: calc(1.25rem + var(--st)) calc(1.25rem + var(--sr)) calc(1.25rem + var(--sb)) calc(1.25rem + var(--sl)); }
+    html.touch #toast-container { margin-left: calc((var(--sl) - var(--sr)) / 2); margin-bottom: var(--sb); }
     @media (min-width: 840px) {
       html.touch #app-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       html.touch #busy { grid-column: 1 / -1; grid-row: 1; }
       html.touch .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
       html.touch .view-panel.view-hidden { position: absolute; }
       html.touch #view-home, html.touch #app-shell:has(#view-home.view-active) #view-chat { visibility: visible; opacity: 1; pointer-events: auto; transform: none; position: relative; inset: auto; }
+      html.touch .view-panel, html.touch [role="dialog"] > * { --sl: 0px; }
+      html.touch #view-home { --sl: env(safe-area-inset-left, 0px); --sr: 0px; }
       html.touch #view-home { grid-column: 1; border-right: 1px solid rgba(255, 255, 255, 0.1); }
       html.touch #view-chat > header > button:first-child { visibility: hidden; }
       html.touch [role="dialog"], html.touch #settings-modal { padding-left: calc(50% + 1px); }
     }
     @media (max-height: 520px) {
-      html.touch .view-panel > header { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+      html.touch .view-panel > header { padding-top: calc(0.6rem + var(--st)); padding-bottom: 0.6rem; }
       html.touch #view-voice { overflow-y: auto; }
       html.touch #view-voice div:has(> canvas) { min-height: 0; }
       html.touch #view-voice div:has(> #voice-transcript) { min-height: 0; }
