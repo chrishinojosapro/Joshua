@@ -223,6 +223,9 @@
     .flex-wrap { flex-wrap: wrap; } .col-span-2 { grid-column: span 2 / span 2; } .px-3\.5 { padding-left: .875rem; padding-right: .875rem; }
 
 #settings-modal > * { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+
+#own-buttons { display: flex; flex-wrap: wrap; gap: 8px; } #own-buttons[hidden] { display: none; }
+#own-buttons button { padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: rgba(255,255,255,.92); font-size: 13px; max-width: 100%; overflow-wrap: anywhere; } #own-buttons button:hover { background: rgba(255,255,255,.1); }
     /* Laptops and iPads. html.wide fills the window; html.desk (1000px and up) also keeps the menu open beside the page. app-new.js sets both. */
     #side-nav, #home-ask { display: none; }
     html.wide .studio-backdrop { padding: 0; }
@@ -650,6 +653,8 @@
           <button onclick="switchView('memory')" class="text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border transition-all active:scale-[0.98]"><span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 4.5h10a1 1 0 011 1V20l-6-3.5L6 20V5.5a1 1 0 011-1z" /></svg></span><span class="block text-[13.5px] font-medium text-white/95 mt-3">Memory</span><span id="mm-count" class="block text-xs text-night-muted"></span></button>
         </div>
 
+        <div id="own-buttons" hidden></div>
+
         <!-- Recently Search Section -->
         <div>
           <div class="flex items-center justify-between mb-3">
@@ -929,6 +934,7 @@
           <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Google</p><div id="gg-list" class="text-xs text-night-muted">…</div></div>
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Always allowed</p><div id="al-list" class="text-xs text-night-muted mt-1" style="max-height:140px;overflow:auto">…</div></div>
+          <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Joshua’s own changes</p><div id="mn-list" class="text-xs text-night-muted mt-1">…</div></div>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
             Save Changes
           </button>
@@ -1138,7 +1144,7 @@
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
-        const first = !live, old = status.waiting?.id; live = true; status = e; state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
+        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
@@ -1413,6 +1419,19 @@
     // ---------- always allowed ----------
     async function loadAllowed(b = {}) { const r = await post('/allowed', b); $('al-list').innerHTML = r.error ? escapeHtml(r.error) : r.list.length ? r.list.map(x => `<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escapeHtml(x.text)}</span><button onclick="loadAllowed({ do: 'remove', id: '${x.id}' })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Turn off</button></div>`).join('') : 'Nothing yet. Press Always allow when Joshua asks.'; }
 
+    // ---------- Joshua's own changes: his look and home buttons, and the way back ----------
+    let mine = { sig: '', look: '', buttons: [] };
+    // His look is off while something is being approved, in Settings and under Passwords, so it can never hide or disguise what those say.
+    function applyLook() { let s = $('own-look'); if (!s) { s = document.createElement('style'); s.id = 'own-look'; document.head.appendChild(s); } const t = status.waiting?.command || !els.settingsModal.classList.contains('hidden') || state.currentView === 'passwords' || !live ? '' : mine.look || ''; if (s.textContent !== t) s.textContent = t; }
+    setInterval(applyLook, 400);
+    async function loadMine(b = {}) {
+      const r = await post('/mine', b); if (r.error) { if (b.do) showToast(r.error); return r; } mine = r; applyLook();
+      $('own-buttons').innerHTML = r.buttons.map((x, i) => `<button onclick="pressOwn(${i})">${escapeHtml(x.label)}</button>`).join(''); $('own-buttons').hidden = !r.buttons.length;
+      const has = [r.instructions && 'instructions', r.look && 'look', r.buttons.length && `${r.buttons.length} home button${r.buttons.length > 1 ? 's' : ''}`, r.tools.length && `tools: ${r.tools.join(', ')}`].filter(Boolean);
+      $('mn-list').innerHTML = (r.on ? `<p style="overflow-wrap:anywhere">Now: ${escapeHtml(has.join(', '))}</p>` : '<p>None. Ask Joshua to change how he works or looks.</p>') + (r.last ? `<p style="margin-top:6px;overflow-wrap:anywhere">Latest: ${escapeHtml(r.last)}</p>` : '') + (r.canUndo ? `<button onclick="twice('own', this, 'Undo', async () => { const r = await loadMine({ do: 'undo' }); if (!r.error) showToast('Went back to the version before'); })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Undo</button>` : ''); return r;
+    }
+    function pressOwn(i) { const x = mine.buttons[i]; if (!x) return; if (state.isGenerating) { showToast('Joshua is still working'); return; } startNewChatAndOpen().then(ok => ok && handleSend(x.message)); }
+
     // ---------- notifications ----------
     let pushKey = '', pushOn = false, seeing = 0; const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     // Tells Joshua this page is open, so the phone stays quiet. A computer stays "open" behind other windows; a phone or tablet only while it is on screen.
@@ -1591,7 +1610,7 @@
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
-    function openSettings() { renderPush(); loadGoogle(); loadAllowed(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
+    function openSettings() { renderPush(); loadGoogle(); loadAllowed(); loadMine(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); applyLook(); }
     async function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; keepPrefs(); updateGreetingUI(); closeSettings(); renderChatMessages(); const r = await sendPrefs(); showToast(r.error || 'Settings saved'); }
     const sendPrefs = () => post('/prefs', { do: 'save', name: state.userName, speak: state.speakReplies, hidden: state.hidden });
     async function hideIdea(t) { state.hidden = [...state.hidden, t]; keepPrefs(); renderRecentSearches(); const r = await sendPrefs(); showToast(r.error || 'Removed'); }
