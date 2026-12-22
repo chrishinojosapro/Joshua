@@ -1274,11 +1274,12 @@
       uploading = false; if (n) showToast(n === 1 ? 'Uploaded' : `${n} files uploaded`);
     }
     async function sendFile(u) {
-      const s = await post('/files', { do: 'start', path: u.dir, name: u.file.name, size: u.file.size }); if (s.error) throw new Error(s.error); u.id = s.id; let at = 0, bad = 0;
-      while (!u.stop) {
-        let r = null; u.abort = new AbortController();
-        try { const x = await fetch(`${base}/file-put?id=${s.id}&at=${at}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(AWAY ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: await u.file.slice(at, at + s.piece).arrayBuffer(), signal: u.abort.signal }); if (x.status === 401) { showSignIn(true); throw Object.assign(new Error('Sign in again, then start it over.'), { final: true }); } r = x.status < 500 ? await x.json() : null; if (r?.error) throw Object.assign(new Error(r.error), { final: true }); } catch (e) { if (e.final) throw e; }
-        if (u.stop) return; if (r?.done) return; if (!r || r.busy || r.got === at) { if (++bad > 8) throw new Error('The connection kept dropping. Try again.'); await new Promise(k => setTimeout(k, Math.min(1000 * bad, 5000))); if (r) at = r.got; continue; } bad = 0; at = r.got; u.sent = at; renderUps();
+      const s = await post('/files', { do: 'start', path: u.dir, name: u.file.name, size: u.file.size }); if (s.error) throw new Error(s.error); u.id = s.id; let at = 0, bad = 0, next = null; u.abort = new AbortController();
+      const send = async from => { try { const x = await fetch(`${base}/file-put?id=${s.id}&at=${from}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(AWAY ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: await u.file.slice(from, from + s.piece).arrayBuffer(), signal: u.abort.signal }); if (x.status === 401) return { out: true }; return x.status < 500 ? await x.json() : null; } catch { return null; } };
+      while (!u.stop) { // at home the next piece is already on its way while this one is being saved
+        const now = next?.at === at ? next.p : send(at), left = next?.at === at ? null : next; if (left) await left.p; next = !AWAY && !bad && at + s.piece < u.file.size ? { at: at + s.piece, p: send(at + s.piece) } : null;
+        const r = await now; if (u.stop) return; if (r?.out) { showSignIn(true); throw new Error('Sign in again, then start it over.'); } if (r?.error) throw new Error(r.error); if (r?.done) return;
+        if (!r || r.busy || r.got <= at) { if (++bad > 8) throw new Error('The connection kept dropping. Try again.'); await new Promise(k => setTimeout(k, Math.min(1000 * bad, 5000))); if (r) at = r.got; continue; } bad = 0; at = r.got; u.sent = at; renderUps();
       }
     }
     addEventListener('beforeunload', e => { if (uploading) e.preventDefault(); });
