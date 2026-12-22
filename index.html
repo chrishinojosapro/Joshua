@@ -424,7 +424,7 @@
         <!-- Recently Search Section -->
         <div>
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-xs font-medium text-night-muted tracking-wide">Recently Search</h2>
+            <h2 id="recent-title" class="text-xs font-medium text-night-muted tracking-wide">Recently Search</h2>
             <button id="clear-recent-btn" onclick="clearAllHistory()" class="text-[11px] text-night-muted/70 hover:text-white transition-colors hidden">Clear all</button>
           </div>
           <div id="recent-search-list" class="space-y-2.5">
@@ -607,7 +607,7 @@
         <p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">Joshua sees only the name and website, and asks you before each use.</p>
         <input id="pw-search" type="search" oninput="renderLogins()" aria-label="Search passwords" placeholder="Search passwords" autocomplete="off" class="hidden w-full bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400 mb-4" />
         <div id="pw-list" class="space-y-2.5"></div>
-        <p id="pw-usb" class="hidden mt-4 text-xs text-night-muted leading-relaxed rounded-[20px] bg-night-card border border-night-border px-4 py-3">To add or change a password, open this app on your Mac with the Portal's USB cable plugged in. This connection isn't private enough to send one.</p>
+        <div id="pw-usb" class="hidden mt-4 text-xs text-night-muted leading-relaxed rounded-[20px] bg-night-card border border-night-border px-4 py-3"></div>
         <button id="pw-forget" onclick="forgetSites(this)" class="mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Sign the browser out of all websites</button>
       </div>
     </section>
@@ -627,6 +627,7 @@
           <form onsubmit="event.preventDefault();if(this.t.value)act({do:'text',text:this.t.value});this.t.value=''" class="flex gap-2"><input name="t" id="br-text" aria-label="Text to type in the browser" placeholder="Tap a box above, then type here" autocapitalize="off" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Type</button></form>
           <div id="br-keys" class="grid grid-cols-3 gap-2"></div>
         </div>
+        <button id="br-secret" onclick="typeSecret()" class="hidden mt-4 w-full py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Enter the password with Face ID</button>
         <p id="br-err" role="alert" class="text-xs text-red-300 text-center mt-3"></p>
       </div>
     </section>
@@ -750,6 +751,7 @@
           <div><label for="pl-key" class="block text-xs text-night-muted mb-1.5">GitHub key for the Joshua repository only</label><input id="pl-key" type="password" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
           <button class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Save and turn on</button>
         </form>
+        <div id="pl-phones" class="space-y-3"></div>
         <p id="pl-err" role="alert" class="text-xs text-red-300"></p>
         <button type="button" id="pl-out" onclick="publicOut(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80">Sign out all public devices</button>
         <button type="button" id="pl-off" onclick="publicOff(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-red-300 font-medium text-xs">Turn off the public link</button>
@@ -805,6 +807,7 @@
     let state = {
       currentView: 'home', // 'home' | 'voice' | 'chat'
       chats: [],
+      hidden: [],
       activeChatId: null,
       isGenerating: false,
       pendingImage: null, // { dataUrl, base64, mimeType }
@@ -900,7 +903,7 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); loadPrefs(); if (AWAY) loadPhone(); };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
@@ -972,13 +975,13 @@
     async function openExistingChat(id) { closeDrawer(); clearPendingImage(); if (id !== state.activeChatId) { const r = await refreshChats({ do: 'open', id }); if (r.error) return; } switchView('chat'); }
     let sure = {}; const twice = (k, b, label, f) => { if (sure[k]) { clearTimeout(sure[k]); sure[k] = 0; b.textContent = label; f(); } else { b.textContent = 'Press again to confirm'; sure[k] = setTimeout(() => { sure[k] = 0; b.textContent = label; }, 4000); } };
     // Adds a remove button to a chat in a list. The first press asks, the second removes.
-    function removable(btn, id, title) {
+    function removable(btn, id, title, remove) {
       const row = document.createElement('div'), x = document.createElement('button'), icon = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg>';
       let t = null; const rest = () => { clearTimeout(t); t = null; x.innerHTML = icon; x.setAttribute('aria-label', 'Remove ' + title); x.className = 'w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center'; }; rest();
       row.className = 'flex items-center gap-1'; btn.classList.remove('w-full'); btn.classList.add('flex-1', 'min-w-0');
       x.onclick = async () => {
         if (!t) { x.textContent = 'Remove?'; x.setAttribute('aria-label', 'Press again to remove ' + title); x.className = 'h-10 shrink-0 rounded-full border border-white/15 text-red-300 px-3 text-xs font-medium'; t = setTimeout(rest, 4000); return; }
-        rest(); const r = await refreshChats({ do: 'delete', id }); if (!r.error) showToast('Chat removed');
+        rest(); if (remove) return remove(); const r = await refreshChats({ do: 'delete', id }); if (!r.error) showToast('Chat removed');
       };
       row.append(btn, x); return row;
     }
@@ -987,20 +990,65 @@
     // ---------- passwords ----------
     async function loadLogins(b = { do: 'list' }) { const r = await post('/logins', b); if (r.logins) { logins = r.logins.sort((a, c) => a.name.localeCompare(c.name)); localLink = r.local; renderLogins(); } return r; }
     function renderLogins() {
-      $('pw-count').textContent = logins.length ? `${logins.length} saved` : 'None saved yet'; $('pw-add').classList.toggle('invisible', !localLink); $('pw-usb').classList.toggle('hidden', localLink); $('pw-search').classList.toggle('hidden', logins.length < 5);
+      $('pw-count').textContent = logins.length ? `${logins.length} saved` : 'None saved yet'; $('pw-add').classList.toggle('invisible', !canSave()); renderPhone(); $('pw-search').classList.toggle('hidden', logins.length < 5);
       const q = $('pw-search').value.trim().toLowerCase(), list = logins.filter(l => `${l.name} ${l.site} ${l.user}`.toLowerCase().includes(q));
-      $('pw-list').innerHTML = list.map(l => `<button onclick="openLogin('${escapeHtml(l.id)}')" class="w-full group flex items-center gap-3 px-3.5 py-3 rounded-[20px] bg-night-card hover:bg-night-cardHover border border-night-border text-left transition-all active:scale-[0.99]"><span class="w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 flex items-center justify-center font-display font-bold text-white">${escapeHtml(l.name[0].toUpperCase())}</span><span class="flex-1 min-w-0"><span class="block text-[13.5px] font-medium text-white/95 truncate">${escapeHtml(l.name)}</span><span class="block text-xs text-night-muted truncate">${escapeHtml(l.user)}</span><span class="block text-[11px] text-night-muted truncate">${escapeHtml(l.site)}${l.used ? ` · used ${escapeHtml(new Date(l.used).toLocaleDateString([], { month: 'short', day: 'numeric' }))}` : ''}</span></span><span class="text-night-muted tracking-widest text-xs" aria-hidden="true">••••••</span></button>`).join('') || `<div class="text-center rounded-[24px] bg-night-card border border-night-border px-6 py-9"><p class="font-display font-semibold text-white text-[15px]">${logins.length ? 'No matches' : 'No passwords yet'}</p><p class="text-xs text-night-muted mt-1.5">${logins.length ? 'Try another name or website.' : localLink ? 'Add one so Joshua can sign in when a job needs it.' : 'Passwords you add will show up here.'}</p>${!logins.length && localLink ? '<button onclick="openLogin()" class="mt-4 px-5 py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Add password</button>' : ''}</div>`;
+      $('pw-list').innerHTML = list.map(l => `<button onclick="openLogin('${escapeHtml(l.id)}')" class="w-full group flex items-center gap-3 px-3.5 py-3 rounded-[20px] bg-night-card hover:bg-night-cardHover border border-night-border text-left transition-all active:scale-[0.99]"><span class="w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 flex items-center justify-center font-display font-bold text-white">${escapeHtml(l.name[0].toUpperCase())}</span><span class="flex-1 min-w-0"><span class="block text-[13.5px] font-medium text-white/95 truncate">${escapeHtml(l.name)}</span><span class="block text-xs text-night-muted truncate">${escapeHtml(l.user)}</span><span class="block text-[11px] text-night-muted truncate">${escapeHtml(l.site)}${l.used ? ` · used ${escapeHtml(new Date(l.used).toLocaleDateString([], { month: 'short', day: 'numeric' }))}` : ''}</span></span><span class="text-night-muted tracking-widest text-xs" aria-hidden="true">••••••</span></button>`).join('') || `<div class="text-center rounded-[24px] bg-night-card border border-night-border px-6 py-9"><p class="font-display font-semibold text-white text-[15px]">${logins.length ? 'No matches' : 'No passwords yet'}</p><p class="text-xs text-night-muted mt-1.5">${logins.length ? 'Try another name or website.' : canSave() ? 'Add one so Joshua can sign in when a job needs it.' : 'Passwords you add will show up here.'}</p>${!logins.length && canSave() ? '<button onclick="openLogin()" class="mt-4 px-5 py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Add password</button>' : ''}</div>`;
     }
     let editing = null;
     function openLogin(id) {
       const l = logins.find(x => x.id === id); editing = l || null; $('lg-title').textContent = l ? l.name : 'Add password'; $('lg-name').value = l?.name || ''; $('lg-site').value = l?.site || ''; $('lg-user').value = l?.user || '';
       $('lg-pass').value = ''; $('lg-pass').type = 'password'; $('lg-eye').textContent = 'Show'; $('lg-pass').placeholder = l ? 'Leave empty to keep the saved one' : ''; $('lg-err').textContent = '';
-      for (const k of ['name', 'site', 'user', 'pass']) $('lg-' + k).disabled = !localLink; $('lg-save').classList.toggle('hidden', !localLink); $('lg-remove').classList.toggle('hidden', !l); $('lg-remove').textContent = 'Remove'; $('login-modal').classList.remove('hidden'); if (!l) $('lg-name').focus();
+      for (const k of ['name', 'site', 'user', 'pass']) $('lg-' + k).disabled = !canSave(); $('lg-save').classList.toggle('hidden', !canSave()); $('lg-save').textContent = localLink ? 'Save password' : 'Save with Face ID'; if (!localLink && canSave()) getReady(); $('lg-remove').classList.toggle('hidden', !l); $('lg-remove').textContent = 'Remove'; $('login-modal').classList.remove('hidden'); if (!l) $('lg-name').focus();
     }
     function closeLogin() { $('login-modal').classList.add('hidden'); $('lg-pass').value = ''; editing = null; }
-    async function saveLogin(e) { e.preventDefault(); const r = await loadLogins({ do: 'save', id: editing?.id, name: $('lg-name').value, site: $('lg-site').value, user: $('lg-user').value, pass: $('lg-pass').value }); if (r.error) { $('lg-err').textContent = r.error; return; } closeLogin(); showToast('Password saved'); }
+    async function saveLogin(e) { e.preventDefault(); const b = { id: editing?.id, name: $('lg-name').value, site: $('lg-site').value, user: $('lg-user').value, pass: $('lg-pass').value }; $('lg-err').textContent = ''; $('lg-save').disabled = true; const r = localLink ? await loadLogins({ do: 'save', ...b }) : await sendSecret({ kind: 'login', ...b }); $('lg-save').disabled = false; if (r.ok && !localLink) loadLogins(); if (r.error) { $('lg-err').textContent = r.error; return; } closeLogin(); showToast('Password saved'); }
     function removeLogin(b) { const id = editing?.id; twice('login', b, 'Remove', async () => { const r = await loadLogins({ do: 'delete', id }); if (r.error) $('lg-err').textContent = r.error; else { closeLogin(); showToast('Password removed'); } }); }
     function forgetSites(b) { twice('sites', b, 'Sign the browser out of all websites', async () => { const r = await post('/browser', { do: 'forget' }); showToast(r.error || 'Signed out of all websites'); }); }
+
+    // ---------- approved phones: secrets are scrambled here so only the Portal can open them, and Face ID signs each one ----------
+    const PHONE = 'joshua_phone', b64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), url64 = b => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), unurl = s => un64(s.replace(/-/g, '+').replace(/_/g, '/')), utf = s => new TextEncoder().encode(s);
+    let phone = { list: [], id: '', waiting: '', code: '', busy: false }, prepared = null; try { phone.id = localStorage.getItem(PHONE) || ''; } catch (e) {}
+    const phoneOk = () => AWAY && (phone.id === '*' ? phone.list.length > 0 : phone.list.some(p => p.id === phone.id)), canSave = () => localLink || phoneOk();
+    function phoneIs(id) { phone.id = id; try { localStorage.setItem(PHONE, id); } catch (e) {} }
+    async function loadPhone() {
+      clearTimeout(loadPhone.t); const r = await post('/public', { do: 'status' }); if (!r.phones) return; const was = phoneOk(), asked = phone.waiting; phone.list = r.phones;
+      if (asked && r.waiting?.id !== asked) { phone.waiting = ''; if (phone.list.some(p => p.id === asked)) { phoneIs(asked); showToast('This phone is approved'); } else showToast('The request was refused or ran out of time'); }
+      if (phone.waiting) loadPhone.t = setTimeout(loadPhone, 3000); renderPhone(); if (was !== phoneOk()) renderLogins();
+    }
+    function renderPhone() {
+      const box = $('pw-usb'); box.classList.toggle('hidden', localLink); if (localLink) return; const can = AWAY && window.PublicKeyCredential;
+      const button = '<button onclick="askPhone()" class="mt-3 w-full py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Approve this phone</button>';
+      box.innerHTML = !AWAY ? 'To add or change a password, use your phone on your public page, or open this app on your Mac with the Portal’s USB cable plugged in.' : phoneOk() ? 'This phone is approved. Each save asks for Face ID, and only your Portal can read what you save.' : phone.waiting ? `<span class="block text-white font-semibold text-sm">Finish on your Mac</span><span class="block mt-1.5">With the Portal plugged in, open Settings, then Public link, and approve the request that shows this code:</span><span class="block mt-3 text-center font-display font-bold text-white text-lg tracking-widest">${phone.code.slice(0, 3)} ${phone.code.slice(3)}</span>` : can ? 'Approve this phone once to add passwords from here with Face ID. You’ll need your Mac and the Portal’s USB cable for that first step.' + button : 'This browser can’t use Face ID. Open your public page in Safari or Chrome on your phone.';
+    }
+    async function askPhone() {
+      if (phone.busy) return; phone.busy = true;
+      try {
+        const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { id: location.hostname, name: 'Joshua' }, user: { id: utf('joshua-owner'), name: 'Joshua', displayName: 'Joshua' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', excludeCredentials: phone.list.map(p => ({ type: 'public-key', id: unurl(p.id) })), timeout: 120000 } });
+        const key = new Uint8Array(c.response.getPublicKey()), h = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...utf('joshua-phone|'), ...key]))); let n = 0; for (let i = 0; i < 6; i++) n = n * 256 + h[i];
+        const id = url64(c.rawId), ua = navigator.userAgent, r = await post('/secure', { do: 'join', id, key: b64(key), name: /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : /Mac/.test(ua) ? 'Mac or iPad' : 'Phone' });
+        if (r.error) showToast(r.error); else { phone.code = String(n % 1e6).padStart(6, '0'); phone.waiting = id; clearTimeout(loadPhone.t); loadPhone.t = setTimeout(loadPhone, 3000); }
+      } catch (e) { if (e.name === 'InvalidStateError') { phoneIs('*'); showToast('This phone is already approved'); } else showToast(e.name === 'NotAllowedError' ? 'Face ID was cancelled' : 'Face ID is not available here'); }
+      phone.busy = false; renderPhone(); renderLogins();
+    }
+    function getReady() { return prepared = { at: Date.now(), r: post('/secure', { do: 'start' }) }; } // fetched early, because Face ID must follow the tap closely
+    async function sendSecret(what) {
+      try {
+        const p = prepared && Date.now() - prepared.at < 120000 ? prepared : getReady(); prepared = null; let s = await p.r; if (s.error) s = await post('/secure', { do: 'start' }); if (s.error) return s;
+        const portal = await crypto.subtle.importKey('spki', un64(PORTAL_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, portal, un64(s.sig), utf(`joshua-box|${s.id}|${s.key}`))) return { error: 'This did not come from your Portal, so nothing was sent.' };
+        const mine = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']), theirs = await crypto.subtle.importKey('raw', un64(s.key), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+        const seed = await crypto.subtle.importKey('raw', await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, mine.privateKey, 256), 'HKDF', false, ['deriveKey']), box = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: utf(s.id), info: utf('joshua-box') }, seed, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+        const n = crypto.getRandomValues(new Uint8Array(12)), key = b64(await crypto.subtle.exportKey('raw', mine.publicKey)), iv = b64(n), data = b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: n }, box, utf(JSON.stringify(what))));
+        const allow = s.phones.filter(id => phone.id === '*' || id === phone.id), a = await navigator.credentials.get({ publicKey: { challenge: await crypto.subtle.digest('SHA-256', utf(`joshua-save|${s.id}|${key}|${iv}|${data}`)), rpId: location.hostname, userVerification: 'required', allowCredentials: allow.map(id => ({ type: 'public-key', id: unurl(id), transports: ['internal'] })), timeout: 90000 } });
+        return await post('/secure', { do: 'save', id: s.id, key, iv, data, cred: url64(a.rawId), auth: b64(a.response.authenticatorData), client: b64(a.response.clientDataJSON), sig: b64(a.response.signature) });
+      } catch (e) { return { error: e.name === 'NotAllowedError' ? 'Face ID was cancelled, so nothing was saved.' : 'Face ID did not work. Nothing was saved.' }; }
+    }
+    async function phoneDo(b) { const r = await loadPublic(b); if (!r.error) showToast({ approve: 'Phone approved', refuse: 'Request refused', forget: 'Phone removed' }[b.do]); if (AWAY) loadPhone(); }
+    function renderPhones(r) {
+      const w = r.local && r.waiting, row = (a, b, c) => `<div class="flex items-center gap-3 rounded-[20px] bg-night-card border border-night-border p-4"><span class="flex-1 min-w-0"><span class="block text-sm font-semibold text-white">${a}</span><span class="block text-xs text-night-muted mt-1">${b}</span></span>${c}</div>`;
+      const html = (w ? `<div class="rounded-[20px] bg-night-card border border-indigo-400 p-4"><p class="text-sm font-semibold text-white">${escapeHtml(w.name)} wants to save passwords</p><p class="text-xs text-night-muted mt-1.5">Approve it only if your phone shows this same code:</p><p class="mt-3 text-center font-display font-bold text-white text-lg tracking-widest">${w.code.slice(0, 3)} ${w.code.slice(3)}</p><div class="mt-3 grid grid-cols-2 gap-2"><button onclick="phoneDo({ do: 'refuse' })" class="py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Refuse</button><button onclick="phoneDo({ do: 'approve', id: '${escapeHtml(w.id)}' })" class="py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Approve</button></div></div>` : '') + (r.phones || []).map(p => row(escapeHtml(p.name), 'Can save passwords' + (p.used ? ` · used ${escapeHtml(new Date(p.used).toLocaleDateString([], { month: 'short', day: 'numeric' }))}` : ''), `<button onclick="phoneDo({ do: 'forget', id: '${escapeHtml(p.id)}' })" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-red-300">Remove</button>`)).join('');
+      if ($('pl-phones').dataset.now !== html) { $('pl-phones').innerHTML = html; $('pl-phones').dataset.now = html; }
+    }
 
     // ---------- public link ----------
     async function openPublic() { closeSettings(); $('pl-pass').value = $('pl-key').value = $('pl-err').textContent = ''; $('public-modal').classList.remove('hidden'); await loadPublic(); }
@@ -1009,7 +1057,7 @@
       const r = await post('/public', b); clearTimeout(loadPublic.t); if (r.error && !r.state) { $('pl-err').textContent = r.error; return r; }
       const on = r.state !== 'off'; $('pl-state').textContent = { off: 'Off', starting: 'Connecting…', on: 'On', problem: 'Not connected' }[r.state]; $('pl-state').className = 'text-sm font-semibold ' + (r.state === 'on' ? 'text-teal-300' : r.state === 'problem' ? 'text-red-300' : 'text-white');
       $('pl-note').textContent = r.error || (r.state === 'on' ? `Joshua works at chrishinojosapro.github.io/Joshua. ${r.devices} ${r.devices === 1 ? 'device is' : 'devices are'} signed in there.` : r.state === 'starting' ? 'This takes about a minute.' : r.local ? 'Nobody can reach Joshua from outside your home.' : 'To set this up, open Joshua from the Mac over the USB cable.');
-      $('pl-form').classList.toggle('hidden', !r.local); $('pl-pass').placeholder = r.set ? 'Leave empty to keep it' : 'At least 14 characters'; $('pl-key').placeholder = r.set ? 'Leave empty to keep it' : 'github_pat_…'; $('pl-off').classList.toggle('hidden', !on); $('pl-out').classList.toggle('hidden', !r.devices);
+      $('pl-form').classList.toggle('hidden', !r.local); $('pl-pass').placeholder = r.set ? 'Leave empty to keep it' : 'At least 14 characters'; $('pl-key').placeholder = r.set ? 'Leave empty to keep it' : 'github_pat_…'; $('pl-off').classList.toggle('hidden', !on); $('pl-out').classList.toggle('hidden', !r.devices); renderPhones(r);
       if (!$('public-modal').classList.contains('hidden')) loadPublic.t = setTimeout(() => loadPublic(), 4000); return r;
     }
     async function savePublic(e) { e.preventDefault(); $('pl-err').textContent = ''; const r = await loadPublic({ do: 'save', password: $('pl-pass').value, key: $('pl-key').value }); if (r.ok) $('pl-pass').value = $('pl-key').value = ''; else loadPublic(); }
@@ -1020,8 +1068,18 @@
     let voiceSet = false, speaking = null, speakRun = 0, player = null, soundReady = false;
     const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==';
     function unlockSound() { player ??= new Audio(); if (soundReady || speaking) return; player.src = SILENCE; player.play().then(() => { soundReady = true; }).catch(() => {}); } // phones only allow sound that began with a tap
+    // During a live conversation his voice plays through Web Audio: on iPhones, an audio element leaves the microphone deaf.
+    let sound = null, clip = null; const within = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(ok, ms))]), micMode = t => { try { navigator.audioSession.type = t; } catch (e) {} };
+    function talkSound() { if (player) { player.pause(); player.removeAttribute('src'); player.load(); player = null; soundReady = false; } micMode('play-and-record'); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { sound ??= new C(); sound.resume().catch(() => {}); const s = sound.createBufferSource(); s.buffer = sound.createBuffer(1, 1, 22050); s.connect(sound.destination); s.start(); sound.suspend().catch(() => {}); } catch (e) {} } // allowed by this tap, then asleep until he speaks
+    async function playClip(b64text, run) { // true: finished, false: stopped, null: the phone did not allow it
+      if (talk.on && sound) try {
+        await within(sound.resume(), 1000);
+        if (sound.state === 'running') { const buf = await sound.decodeAudioData(un64(b64text).buffer); if (run !== speakRun) return false; return await new Promise(ok => { const s = clip = sound.createBufferSource(), end = () => { if (clip === s) clip = null; ok(run === speakRun); }; s.buffer = buf; s.connect(sound.destination); s.onended = end; setTimeout(end, buf.duration * 1000 + 1500); s.start(); }); }
+      } catch (e) {}
+      if (run !== speakRun) return false; player ??= new Audio(); const p = player; p.src = 'data:audio/mpeg;base64,' + b64text; return new Promise(ok => { p.onended = () => ok(true); p.onerror = p.onpause = () => { if (!p.ended) ok(false); }; p.play().catch(() => ok(null)); });
+    }
     async function loadVoice(b = { do: 'status' }) { const r = await post('/voice', b); if (r.ok) voiceSet = r.set; return r; }
-    function stopSpeaking() { speakRun++; const was = speaking; speaking = null; if (player && was) player.pause(); try { speechSynthesis.cancel(); } catch (e) {} if (was) renderChatMessages(); }
+    function stopSpeaking() { speakRun++; const was = speaking; speaking = null; if (player && was) player.pause(); if (clip) { const c = clip; clip = null; try { c.stop(); } catch (e) {} } try { speechSynthesis.cancel(); } catch (e) {} if (was) renderChatMessages(); }
     function listenTo(i) { const t = getActiveChat()?.messages[i]?.text; if (!t) return; if (speaking === t) { stopSpeaking(); return; } unlockSound(); speakText(t); }
     // Short pieces, so the first words start quickly. The next piece loads while one plays.
     function speechParts(text) {
@@ -1033,10 +1091,10 @@
       stopSpeaking(); const run = ++speakRun, parts = speechParts(text); if (!parts.length) return; speaking = text; renderChatMessages();
       const get = i => i < parts.length ? post('/voice', { do: 'speak', text: parts[i] }) : null; let i = 0, problem = '';
       if (voiceSet) {
-        player ??= new Audio(); let next = get(0);
+        let next = get(0);
         for (; i < parts.length; i++) {
           const r = await next; if (run !== speakRun) return; if (!r.audio) { problem = r.error; break; } next = get(i + 1);
-          player.src = 'data:audio/mpeg;base64,' + r.audio; const played = await new Promise(ok => { player.onended = () => ok(true); player.onerror = player.onpause = () => { if (!player.ended) ok(false); }; player.play().catch(() => ok(null)); });
+          const played = await playClip(r.audio, run);
           if (run !== speakRun) return; if (played === null) { problem = 'Tap Listen to hear Joshua'; i = parts.length; } else if (!played) break;
         }
         if (problem) showToast(problem);
@@ -1045,11 +1103,11 @@
       if (run === speakRun) { speaking = null; renderChatMessages(); }
     }
     async function openVoiceSettings() {
-      closeSettings(); $('vo-key').value = $('vo-err').textContent = ''; $('voice-modal').classList.remove('hidden'); const r = await loadVoice(); $('vo-form').classList.toggle('hidden', !r.local); $('vo-id').value = r.voice || ''; showVoice(r);
+      closeSettings(); $('vo-key').value = $('vo-err').textContent = ''; $('voice-modal').classList.remove('hidden'); const r = await loadVoice(); $('vo-form').classList.toggle('hidden', !r.local && !phoneOk()); $('vo-save').textContent = r.local ? 'Save and play a sample' : 'Save with Face ID'; $('vo-id').placeholder = r.local ? '' : 'Leave empty to keep it'; if (!r.local && phoneOk()) getReady(); $('vo-id').value = r.voice || ''; showVoice(r);
     }
-    function showVoice(r) { $('vo-state').textContent = r.set ? 'Joshua uses your Fish Audio voice' : 'Joshua uses this device’s own voice'; $('vo-note').textContent = r.set ? 'What he says aloud is sent to Fish Audio to be turned into speech.' : r.local ? 'Add your Fish Audio key to bring your voice back.' : 'To set it up, open Joshua from the Mac over the USB cable.'; $('vo-key').placeholder = r.set ? 'Leave empty to keep it' : 'Paste the key'; $('vo-off').classList.toggle('hidden', !r.set || !r.local); $('vo-try').classList.toggle('hidden', !r.set); }
+    function showVoice(r) { $('vo-state').textContent = r.set ? 'Joshua uses your Fish Audio voice' : 'Joshua uses this device’s own voice'; $('vo-note').textContent = r.set ? 'What he says aloud is sent to Fish Audio to be turned into speech.' : r.local || phoneOk() ? 'Add your Fish Audio key to bring your voice back.' : 'To set it up, approve this phone under Passwords, or use the Mac over the USB cable.'; $('vo-key').placeholder = r.set ? 'Leave empty to keep it' : 'Paste the key'; $('vo-off').classList.toggle('hidden', !r.set || !r.local); $('vo-try').classList.toggle('hidden', !r.set); }
     function closeVoiceSettings() { $('voice-modal').classList.add('hidden'); $('vo-key').value = ''; }
-    async function saveVoice(e) { e.preventDefault(); unlockSound(); $('vo-err').textContent = ''; $('vo-save').disabled = true; const r = await loadVoice({ do: 'save', key: $('vo-key').value, voice: $('vo-id').value }); $('vo-save').disabled = false; if (r.error) { $('vo-err').textContent = r.error; return; } $('vo-key').value = ''; showVoice(r); player.src = 'data:audio/mpeg;base64,' + r.audio; player.play().catch(() => {}); showToast('Voice saved'); }
+    async function saveVoice(e) { e.preventDefault(); unlockSound(); $('vo-err').textContent = ''; $('vo-save').disabled = true; const v = { key: $('vo-key').value, voice: $('vo-id').value }; let r = localLink || !phoneOk() ? await loadVoice({ do: 'save', ...v }) : await sendSecret({ kind: 'voice', ...v }); if (r.ok && !localLink) r = { ...await loadVoice(), audio: r.audio }; $('vo-save').disabled = false; if (r.error) { $('vo-err').textContent = r.error; return; } $('vo-key').value = ''; showVoice(r); player.src = 'data:audio/mpeg;base64,' + r.audio; player.play().catch(() => {}); showToast('Voice saved'); }
     function tryVoice() { unlockSound(); speakText('Hey, it’s Joshua. This is my voice.'); }
     function voiceOff(b) { twice('voiceoff', b, 'Remove the voice', async () => { const r = await loadVoice({ do: 'off' }); if (r.error) $('vo-err').textContent = r.error; else { showVoice(r); showToast('Voice removed'); } }); }
 
@@ -1063,21 +1121,26 @@
     function openVoiceMode() { // from a chat it carries on in that chat; from anywhere else it starts a new one
       const same = state.currentView === 'chat' && !!events.length; if (state.currentView !== 'voice') switchView('voice');
       Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'new' }) });
-      stopSpeaking(); unlockSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
+      talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
-    function dropMic() { const r = recognition; recognition = null; clearTimeout(talk.hush); if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch (e) {} } }
+    function dropMic() { const r = recognition; recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; try { r.abort(); } catch (e) {} } }
     function listen() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on) return;
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       const r = recognition = new SR(); let done = '', now = '', error = ''; const began = Date.now(); r.continuous = false; r.interimResults = true; r.lang = 'en-US';
       state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; setPhase('listening'); updateVoiceTranscriptUI();
+      let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => r.onend?.(), 1200); }; // some phones never say they have stopped
+      // iPhones sometimes hand back a microphone that hears nothing and reports nothing, so a silent one is replaced.
+      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > 40) return setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
+      watch(3500); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; talk.dead = 0; watch(8000); } }; r.onsoundstart = r.onspeechstart = () => { alive = true; watch(8000); };
       r.onresult = e => {
+        alive = true; talk.dead = 0; clearTimeout(talk.dog);
         done = now = ''; for (let i = 0; i < e.results.length; i++) if (e.results[i].isFinal) done += e.results[i][0].transcript + ' '; else now += e.results[i][0].transcript;
-        state.voiceTranscriptFinal = done; state.voiceTranscriptInterim = now; updateVoiceTranscriptUI(); clearTimeout(talk.hush); talk.hush = setTimeout(() => { try { r.stop(); } catch (x) {} }, 1700); // some phones never notice the pause themselves
+        state.voiceTranscriptFinal = done; state.voiceTranscriptInterim = now; updateVoiceTranscriptUI(); clearTimeout(talk.hush); talk.hush = setTimeout(finish, 1700); // some phones never notice the pause themselves
       };
       r.onerror = e => { error = e.error; };
       r.onend = () => {
-        if (recognition !== r) return; recognition = null; clearTimeout(talk.hush); const text = (done + now).trim();
+        if (ended || recognition !== r) return; ended = true; recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); const text = (done + now).trim();
         if (text) { talk.quiet = 0; heard(text); return; }
         if (error === 'not-allowed' || error === 'service-not-allowed') return setPhase('idle', 'Allow the microphone for this page, then tap the mic', '');
         if (error === 'audio-capture') return setPhase('idle', 'No microphone was found', ''); if (error === 'network') return setPhase('idle', 'Speech recognition is offline. Tap the mic to try again', '');
@@ -1100,14 +1163,15 @@
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
       if (!w && talk.phase === 'approve') setPhase('thinking');
     }
-    async function say(text) { const turn = ++talk.turn; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); await speakText(text); if (talk.on && turn === talk.turn && talk.phase === 'speaking') listen(); }
+    async function say(text) { const turn = ++talk.turn; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await speakText(text); const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (mine()) listen(); }
+    async function freeMic() { try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await new Promise(ok => setTimeout(ok, 250)); } // lets the phone switch from speaker to microphone
     async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) setPhase('idle', r.error); }
     function toggleListening() {
-      if (!talk.on) return openVoiceMode(); unlockSound(); talk.quiet = 0;
-      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) try { recognition?.stop(); } catch (e) {} else { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
-      else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); listen(); }
+      if (!talk.on) return openVoiceMode(); talk.quiet = 0; talk.dead = 0;
+      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
+      else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
-    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); setPhase('idle'); talk.lock?.release?.().catch(() => {}); talk.lock = null; }
+    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
@@ -1147,8 +1211,12 @@
     function deleteAuto(b) { const id = editAuto?.id; twice('auto', b, 'Delete', async () => { const r = await loadAutos({ do: 'delete', id }); if (r.error) $('au-err').textContent = r.error; else { closeAuto(); showToast('Automation deleted'); } }); }
 
     // ---------- live browser ----------
-    const act = b => chain = chain.then(async () => { const r = await post('/browser', b); $('br-err').textContent = r.error || ''; return r; });
+    const act = b => chain = chain.then(async () => { if (b.do === 'text' && !localLink) { const c = await post('/browser', { do: 'check' }); if (c.error || c.secret) { if (c.secret) askType(b.text); else $('br-err').textContent = c.error; return c; } } const r = await post('/browser', b); $('br-err').textContent = r.error || ''; return r; });
+    let secretText = ''; // a password for a site never leaves the phone unscrambled
+    function askType(t) { if (!phoneOk()) { $('br-err').textContent = AWAY ? 'This is a password box. Approve this phone under Passwords first.' : 'This is a password box. Use your phone on your public page, or the Mac over the USB cable.'; return; } secretText += t; $('br-err').textContent = ''; $('br-secret').classList.remove('hidden'); getReady(); }
+    async function typeSecret() { const text = secretText; secretText = ''; $('br-secret').classList.add('hidden'); if (!text) return; const r = await sendSecret({ kind: 'type', text }); $('br-err').textContent = r.error || ''; if (r.ok) showToast('Password entered'); }
     function updateBrowser(b) {
+      if (!b.taken) { secretText = ''; $('br-secret').classList.add('hidden'); }
       taken = !!b.taken; $('live-card').classList.toggle('hidden', !b.open); $('live-url').textContent = $('br-url').textContent = b.url === 'about:blank' ? 'New tab' : (b.url || 'The browser is closed');
       $('br-take').textContent = taken ? 'Give back' : 'Take over'; $('br-take').classList.toggle('hidden', !b.open); $('br-ctl').classList.toggle('hidden', !taken); $('br-hint').classList.toggle('hidden', taken || !b.open); $('br-img').style.outline = taken ? '3px solid #818cf8' : '';
       if (b.open && !ls) { ls = AWAY ? new Poll('live') : new EventSource('/live'); ls.onmessage = m => { $('br-img').src = $('live-img').src = 'data:image/jpeg;base64,' + m.data; }; }
@@ -1166,9 +1234,9 @@
 
     // ---------- start ----------
     function init() {
-      try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; } catch (e) {}
+      try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
-      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home') switchView('chat'); }); // open Duo: chat sits beside home
+      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -1181,7 +1249,14 @@
       connect();
     }
     function openSettings() { els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
-    function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; try { localStorage.setItem('joshua_app_prefs_v2', JSON.stringify({ userName: state.userName, speakReplies: state.speakReplies })); } catch (e) {} updateGreetingUI(); closeSettings(); renderChatMessages(); showToast('Settings saved'); }
+    async function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; keepPrefs(); updateGreetingUI(); closeSettings(); renderChatMessages(); const r = await sendPrefs(); showToast(r.error || 'Settings saved'); }
+    const sendPrefs = () => post('/prefs', { do: 'save', name: state.userName, speak: state.speakReplies, hidden: state.hidden });
+    async function hideIdea(t) { state.hidden = [...state.hidden, t]; keepPrefs(); renderRecentSearches(); const r = await sendPrefs(); showToast(r.error || 'Removed'); }
+    function keepPrefs() { try { localStorage.setItem('joshua_app_prefs_v2', JSON.stringify({ userName: state.userName, speakReplies: state.speakReplies, hidden: state.hidden })); } catch (e) {} }
+    async function loadPrefs() { // the Portal's copy wins; a name set before this existed is moved there
+      let r = await post('/prefs'); if (r.error) return; if (!r.prefs) { if (!state.userName) return; r = await sendPrefs(); if (!r.prefs) return; }
+      state.userName = r.prefs.name; state.speakReplies = r.prefs.speak; state.hidden = r.prefs.hidden || []; keepPrefs(); updateGreetingUI(); renderRecentSearches();
+    }
 
     function switchView(viewName) {
       if (state.currentView === 'voice' && viewName !== 'voice') {
@@ -1244,8 +1319,10 @@
       // Show user's actual recent chats first, or starter items matching the inspo if none yet
       const items = populatedChats.length > 0
         ? populatedChats.slice(0, 6).map(c => ({ type: 'chat', id: c.id, label: c.title }))
-        : DEFAULT_RECENT_PROMPTS.map(p => ({ type: 'prompt', label: p }));
+        : DEFAULT_RECENT_PROMPTS.filter(p => !state.hidden.includes(p)).map(p => ({ type: 'prompt', label: p }));
 
+      $('recent-title').textContent = populatedChats.length ? 'Recently Search' : 'Try asking';
+      $('recent-title').classList.toggle('hidden', !items.length);
       items.forEach((item) => {
         const btn = document.createElement('button');
         btn.onclick = () => {
@@ -1269,7 +1346,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
           </svg>
         `;
-        els.recentList.appendChild(item.type === 'chat' ? removable(btn, item.id, item.label) : btn);
+        els.recentList.appendChild(removable(btn, item.id, item.label, item.type === 'chat' ? null : () => hideIdea(item.label)));
       });
     }
 
