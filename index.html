@@ -220,6 +220,7 @@
       html.touch #view-voice canvas { width: 120px !important; height: 120px !important; }
       html.touch #view-voice > * { padding-top: 0.4rem; padding-bottom: 0.4rem; margin-top: 0; margin-bottom: 0; }
     }
+    .flex-wrap { flex-wrap: wrap; } .col-span-2 { grid-column: span 2 / span 2; } .px-3\.5 { padding-left: .875rem; padding-right: .875rem; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -435,6 +436,11 @@
         <button onclick="switchView('passwords')" class="group w-full -mt-3 mb-3.5 text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex items-center gap-3 transition-all active:scale-[0.98]">
           <span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path stroke-linecap="round" d="M8 10.5V7a4 4 0 018 0v3.5" /></svg></span>
           <span class="flex-1"><span class="block text-[13.5px] font-medium text-white/95">Passwords</span><span id="pw-count" class="block text-xs text-night-muted"></span></span>
+          <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
+        </button>
+        <button onclick="switchView('files')" class="group w-full mb-3.5 text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex items-center gap-3 transition-all active:scale-[0.98]">
+          <span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z" /></svg></span>
+          <span class="flex-1"><span class="block text-[13.5px] font-medium text-white/95">Files</span><span id="fl-count" class="block text-xs text-night-muted"></span></span>
           <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
         </button>
         <div class="grid grid-cols-2 gap-3.5 mb-7">
@@ -669,6 +675,15 @@
         <div id="mm-list" class="space-y-2.5"></div>
         <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Clear memory</button></div>
     </section>
+    <section id="view-files" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+      <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="filesUp()" aria-label="Back" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide"><span id="fl-title">Files</span></span><button onclick="$('mm-text').focus()" aria-label="Add a memory" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="fl-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
+        <div id="fl-tools" class="hidden flex gap-2 mb-4"><button type="button" onclick="$('fl-pick').click()" class="flex-1 py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Upload</button><button type="button" onclick="nameBox('new')" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">New folder</button><input id="fl-pick" type="file" multiple class="hidden" onchange="pickFiles(this)" /></div>
+        <form id="fl-name" onsubmit="saveName(event)" class="hidden flex gap-2 mb-4"><input id="fl-name-text" maxlength="120" aria-label="Name" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Save</button><button type="button" onclick="nameBox()" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Cancel</button></form>
+        <div id="fl-up" class="space-y-2.5"></div>
+        <div id="fl-list" class="space-y-2.5"></div></div>
+    </section>
 
     <!-- ======================================================================
          SLIDE-OVER HISTORY DRAWER
@@ -694,7 +709,7 @@
           New Chat
         </button>
       </div>
-      <div class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button></div>
+      <div class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="col-span-2 py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button></div>
       <div class="px-4 py-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
         <!-- Populated dynamically -->
@@ -925,7 +940,7 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadFiles(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
@@ -1227,6 +1242,47 @@
     function openAsked(id = new URLSearchParams(location.search).get('chat')) { if (!/^[a-f0-9]{12}$/.test(id || '')) return; try { history.replaceState(null, '', location.pathname); } catch (e) {} openExistingChat(id); } // tapped a notification
     navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chat) openAsked(e.data.chat); });
 
+    // ---------- files on the storage drive ----------
+    let drive = { on: false, items: [], path: '' }, naming = null, ups = [], uploading = false, sureFile = '', sureT = 0, openFile = '';
+    const bytes = n => { for (const [u, d] of [['TB', 1e12], ['GB', 1e9], ['MB', 1e6], ['KB', 1e3]]) if (n >= d) return `${(n / d).toFixed(n / d < 10 && d > 1e3 ? 1 : 0)} ${u}`; return `${n} bytes`; }, inside = n => (drive.path ? drive.path + '/' : '') + n;
+    async function loadFiles(b = {}, dir = drive.path) {
+      const r = await post('/files', { do: 'list', ...b, path: dir }); if (r.error) { showToast(r.error); if (dir && !b.do) return loadFiles({}, dir.split('/').slice(0, -1).join('/')); return r; }
+      drive = { path: '', ...r }; openFile = ''; renderFiles(); return r;
+    }
+    function filesUp() { nameBox(); if (drive.on && drive.path) loadFiles({}, drive.path.split('/').slice(0, -1).join('/')); else switchView('home'); }
+    const IC = { dir: 'M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z', file: 'M7 3.5h7l4 4V19a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011-1.5zM14 3.5V8h4' };
+    function renderFiles() {
+      $('fl-count').textContent = drive.on ? `${bytes(drive.free)} free` : 'No drive plugged in'; $('fl-title').textContent = drive.path ? drive.path.split('/').pop() : 'Files'; $('fl-tools').classList.toggle('hidden', !drive.on);
+      $('fl-note').textContent = !drive.on ? 'Plug the storage drive into the Portal and your files show up here.' : drive.path === 'Joshua' ? 'Joshua can use the files in this folder. Put things here for him, and find what he saves for you.' : `${bytes(drive.free)} free of ${bytes(drive.total)}. Joshua can only use the folder with his name.`;
+      const pill = 'py-2 px-3.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5';
+      $('fl-list').innerHTML = drive.items.map((f, i) => {
+        const url = f.dir ? '' : `${base}/file/${drive.pass}/${encodeURIComponent(f.name)}`, open = openFile === f.name, keep = f.dir && !drive.path && f.name.toLowerCase() === 'joshua';
+        return `<div class="rounded-[20px] bg-night-card border border-night-border"><div class="flex items-center gap-1 pr-2"><button onclick="${f.dir ? `enterFolder(${i})` : `showFile(${i})`}" class="flex-1 min-w-0 flex items-center gap-3 pl-4 py-3 text-left"><svg class="w-5 h-5 shrink-0 ${f.dir ? 'text-teal-300' : 'text-white/70'}" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${f.dir ? IC.dir : IC.file}" /></svg><span class="flex-1 min-w-0"><span class="block text-[13.5px] text-white/95 truncate">${escapeHtml(f.name)}</span><span class="block text-[11px] text-night-muted">${f.dir ? 'Folder' : `${bytes(f.size)} · ${escapeHtml(new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}`}</span></span></button>${keep ? '' : `<button onclick="showFile(${i})" aria-expanded="${open}" aria-label="More for ${escapeHtml(f.name)}" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="18" cy="12" r="1.6" /></svg></button>`}</div>${open ? `<div class="px-4 pb-3 flex flex-wrap gap-2">${f.dir ? '' : `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="${pill}">Open</a><a href="${escapeHtml(url)}?save" target="_blank" rel="noopener noreferrer" class="${pill}">Download</a>`}<button onclick="nameBox(${i})" class="${pill}">Rename</button><button onclick="removeFile(${i}, this)" class="${pill} text-red-300">${sureFile === f.name ? 'Delete forever?' : 'Delete'}</button></div>` : ''}</div>`;
+      }).join('') || (drive.on ? '<p class="text-xs text-night-muted px-1 py-1">Nothing here yet.</p>' : '');
+    }
+    const enterFolder = i => { nameBox(); loadFiles({}, inside(drive.items[i].name)); };
+    function showFile(i) { const n = drive.items[i].name; openFile = openFile === n ? '' : n; sureFile = ''; renderFiles(); }
+    function removeFile(i, b) { const n = drive.items[i].name; if (sureFile !== n) { sureFile = n; clearTimeout(sureT); sureT = setTimeout(() => { if (sureFile === n) { sureFile = ''; renderFiles(); } }, 5000); renderFiles(); return; } sureFile = ''; b.disabled = true; loadFiles({ do: 'delete', item: inside(n) }).then(r => { if (!r.error) showToast('Deleted'); }); }
+    function nameBox(what) { naming = what === undefined ? null : what === 'new' ? { new: true } : { item: drive.items[what].name }; $('fl-name').classList.toggle('hidden', !naming); if (naming) { const t = $('fl-name-text'); t.placeholder = naming.new ? 'Folder name' : 'New name'; t.value = naming.item || ''; t.focus(); } }
+    async function saveName(e) { e.preventDefault(); const name = $('fl-name-text').value.trim(); if (!name || !naming) return; const r = await loadFiles(naming.new ? { do: 'mkdir', name } : { do: 'rename', item: inside(naming.item), name }); if (!r.error) nameBox(); }
+    function renderUps() { $('fl-up').classList.toggle('mb-4', ups.length > 0); $('fl-up').innerHTML = ups.map((u, i) => `<div class="flex items-center gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0"><p class="text-[13.5px] text-white/95 truncate">${escapeHtml(u.file.name)}</p><p class="text-[11px] ${u.error ? 'text-red-300' : 'text-night-muted'} mt-1" role="status">${escapeHtml(u.error || (u.sent === null ? 'Waiting' : `Uploading · ${u.file.size ? Math.floor(u.sent / u.file.size * 100) : 0}% of ${bytes(u.file.size)}`))}</p></div><button onclick="stopUp(${i})" aria-label="${u.error ? 'Dismiss' : 'Stop uploading'} ${escapeHtml(u.file.name)}" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join(''); }
+    function stopUp(i) { const u = ups[i]; if (!u) return; u.stop = true; u.abort?.abort(); if (u.id) post('/files', { do: 'cancel', id: u.id }); ups.splice(i, 1); renderUps(); }
+    function pickFiles(el) { for (const file of el.files) ups.push({ file, dir: drive.path, sent: null }); el.value = ''; renderUps(); runUps(); }
+    async function runUps() { // one file at a time, in pieces, so a dropped connection only repeats the last piece
+      if (uploading) return; uploading = true; let n = 0;
+      for (let u; (u = ups.find(x => x.sent === null && !x.error));) { u.sent = 0; renderUps(); try { await sendFile(u); if (!u.stop) { n++; ups.splice(ups.indexOf(u), 1); if (drive.path === u.dir) await loadFiles(); } } catch (e) { if (!u.stop) { u.error = e.message; if (u.id) post('/files', { do: 'cancel', id: u.id }); } } renderUps(); }
+      uploading = false; if (n) showToast(n === 1 ? 'Uploaded' : `${n} files uploaded`);
+    }
+    async function sendFile(u) {
+      const s = await post('/files', { do: 'start', path: u.dir, name: u.file.name, size: u.file.size }); if (s.error) throw new Error(s.error); u.id = s.id; let at = 0, bad = 0;
+      while (!u.stop) {
+        let r = null; u.abort = new AbortController();
+        try { const x = await fetch(`${base}/file-put?id=${s.id}&at=${at}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(AWAY ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: await u.file.slice(at, at + s.piece).arrayBuffer(), signal: u.abort.signal }); if (x.status === 401) { showSignIn(true); throw Object.assign(new Error('Sign in again, then start it over.'), { final: true }); } r = x.status < 500 ? await x.json() : null; if (r?.error) throw Object.assign(new Error(r.error), { final: true }); } catch (e) { if (e.final) throw e; }
+        if (u.stop) return; if (r?.done) return; if (!r || r.busy || r.got === at) { if (++bad > 8) throw new Error('The connection kept dropping. Try again.'); await new Promise(k => setTimeout(k, Math.min(1000 * bad, 5000))); if (r) at = r.got; continue; } bad = 0; at = r.got; u.sent = at; renderUps();
+      }
+    }
+    addEventListener('beforeunload', e => { if (uploading) e.preventDefault(); });
+
     // ---------- memory ----------
     let busyId = null, recent = [], reminders = [], memories = [], autos = [], editAuto = null, plan = {};
     async function loadMemory(b = { do: 'list' }) { const r = await post('/memory', b); if (r.memory) { memories = r.memory; recent = r.recent || []; renderMemory(); } return r; }
@@ -1328,7 +1384,8 @@
         passwords: $('view-passwords'),
         browser: $('view-browser'),
         automations: $('view-automations'),
-        memory: $('view-memory')
+        memory: $('view-memory'),
+        files: $('view-files')
       };
 
       Object.entries(map).forEach(([key, el]) => {
@@ -1365,6 +1422,8 @@
         loadAutos();
       } else if (viewName === 'memory') {
         loadMemory();
+      } else if (viewName === 'files') {
+        loadFiles();
       }
     }
 
