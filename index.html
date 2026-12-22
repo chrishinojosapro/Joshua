@@ -1798,7 +1798,7 @@
       const el = $('modelTag');
       if (!where || !el) return;
       el.className = `text-xs font-medium mt-2 ${where[1]}`;
-      el.textContent = `● ${by.model} · ${where[0]}`;
+      el.textContent = `● ${by.model} · ${where[0]}${by.helper ? ` (helped by ${by.helper})` : ''}`;
     }
     function paintAnswer() {
       if (activeCardType !== 'answer') return;

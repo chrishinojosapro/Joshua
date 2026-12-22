@@ -2247,7 +2247,7 @@ setTimeout(async () => {
 const TO_CLAUDE = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)(?: the| using)? (?:claude|cloud|clawed|claud)(?: brain| ai| model| api)?(?: please)?$/i;
 const TO_LOCAL = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)?(?: the| your| using)? (?:local|offline|on ?device|portal)(?: one| brain| ai| model| mode)?(?: please)?$/i;
 // Which model wrote each reply: shown on the page, and he can say it when Chris asks.
-type WroteBy = { model: string; where: "portal" | "openrouter" | "claude" | "none" };
+type WroteBy = { model: string; where: "portal" | "openrouter" | "claude" | "none"; helper?: string };
 let lastWroteBy: WroteBy | null = null;
 function wroteBy(id: string): WroteBy {
   if (id.startsWith("claude-")) return { model: `Claude ${id.split("-").slice(1).join(" ").replace(/\b(\d+) (\d+)\b/, "$1.$2").replace(/\b[a-z]/g, (c) => c.toUpperCase())}`, where: "claude" };
@@ -2255,7 +2255,7 @@ function wroteBy(id: string): WroteBy {
   const name = id.replace(/^~?[^/]*\//, "").replace(/:free$/, "").split("-").filter((w) => !/^(?:it|instruct|vl|reasoning|\d+b|a\d+b)$/i.test(w)).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
   return { model: name || "a free model", where: "openrouter" };
 }
-const sayWho = (w: WroteBy) => w.where === "portal" ? `${w.model}, right here on the Portal` : w.where === "openrouter" ? `${w.model}, through OpenRouter` : w.where === "claude" ? w.model : "a ready-made answer, no AI at all";
+const sayWho = (w: WroteBy) => w.where === "portal" ? `${w.model}, right here on the Portal${w.helper ? `, with help from ${w.helper}` : ""}` : w.where === "openrouter" ? `${w.model}, through OpenRouter` : w.where === "claude" ? w.model : "a ready-made answer, no AI at all";
 const WHICH_BRAIN = /^(?:hey |okay |ok |so |wait )?(?:joshua )?(?:(?:what|which|who|what's|whats) (?:ai |language )?(?:brain|model|ai|one)?(?: are you| is this| is that| was that| do you| am i| did you| just| answered| wrote| said| that| is)?(?: running| using| use| on| run| talking| just| answer| answered| wrote| said| that| this| me| to| with| right now| now)*|(?:are you|is this|is that|was that|am i talking to|do you know (?:that )?you(?:'?re| are)|did you know (?:that )?you(?:'?re| are)) (?:still )?(?:running |using |on |in |from )*(?:a |the |your )?(?:local|offline|claude|on ?device|lfm|l f m|portal|open ?router|nemotron|gemma)(?: ?ly)?(?: brain| model| ai| mode| one)?(?: or (?:the |on |from )*(?:local|offline|claude|lfm|l f m|portal|open ?router)(?: brain| model| ai| one)?)?(?: right now| now)?)(?: joshua)?$/i;
 const ASKS_MODEL = /\b(?:brain|model|ai|lfm|l f m|local|offline|claude|on ?device|portal|open ?router|nemotron|gemma)\b|\bwho (?:am i talking to|answered|said that|wrote that|is this|just)\b/i;
 const WHO_ANSWERED = /^(?:hey |okay |ok |so |wait )?(?:joshua )?who (?:am i talking to|(?:just )?(?:answered|wrote|said) (?:that|this|me))(?: right now| now| just now)?(?: joshua)?$/i;
@@ -2265,7 +2265,7 @@ async function switchBrain(userText: string): Promise<string | null> {
   if (asksWhichModel(q)) {
     const last = lastWroteBy ? `My last reply came from ${sayWho(lastWroteBy)}. ` : "";
     return last + (mainAI === "local"
-      ? (localEngine()?.ready() ? "Everyday chat is LFM on the Portal, and harder stuff goes to OpenRouter." : "The Portal's own model is off right now, so everything goes to OpenRouter's free models.")
+      ? (localEngine()?.ready() ? "It's normally LFM on the Portal talking to you. For harder stuff, OpenRouter looks it up and tells me, and I tell you." : "The Portal's own model is off right now, so everything goes to OpenRouter's free models.")
       : "I'm on Claude right now.");
   }
   if (TO_CLAUDE.test(q)) {
@@ -2337,7 +2337,25 @@ let lastTalkAt = 0;
 async function whenQuiet() {
   while (mainAI === "local" && Date.now() - lastTalkAt < 45_000) await new Promise((ok) => setTimeout(ok, 5000));
 }
-function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
+// In local mode OpenRouter's models don't talk to Chris. They work in the background (lookups, commands, harder questions) and
+// hand the Portal's own model a short note, and that model is the one he hears.
+const HELPER_NOTE = `[Your reply is a note to the part of you that talks to ${OWNER_NAME}, not to him. Any command lines work as usual. Keep the rest under 40 words, plain: just the answer, with exact names, numbers and times. If he should be asked something, write the question.]`;
+const HOLD_ON = ["Let me check.", "One sec.", "Hang on, let me see."];
+const handoff = (asked: string, note: string) => {
+  const n = note.length > 700 ? `${note.slice(0, 700).replace(/\s+\S*$/, "")}...` : note;
+  return `${asked ? `${asked.replace(/\s+/g, " ").trim().slice(0, 200)}\n\n` : ""}(Say this to me, close to word for word: "${n}")`;
+};
+/** A small model can slip on a number, so any number it says has to be in the note (or in what Chris said). */
+const numbersIn = (t: string) => (t.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:[:.]\d+)*/g) ?? []);
+const madeUpNumber = (said: string, known: string) => { const ok = new Set(numbersIn(known)); return numbersIn(said).some((n) => !ok.has(n)); };
+/** Words that carry the meaning: names and longer words. If too few of the note's made it through, he changed the subject. */
+const bigWords = (t: string) => new Set((t.toLowerCase().match(/[a-z']{4,}|\d+(?:[:.]\d+)*/g) ?? []).map((w) => w.replace(/'.*$/, "").slice(0, 5)));
+const lostIt = (said: string, note: string) => {
+  if (/\?/.test(note) && !/\?/.test(said)) return true;
+  const want = [...bigWords(note)], got = bigWords(said);
+  return want.length > 0 && want.filter((w) => got.has(w)).length < Math.min(want.length, 12) * 0.4;
+};
+function localMessages(userText: string, prepared: Prepared, max = 500): ChatMsg[] {
   const clip = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
   const quiet = !localTalk || Date.now() - localTalk.at > LOCAL_QUIET;
   const full = !!localTalk && localTalk.msgs.reduce((n, m) => n + m.content.length, 0) > 4500;
@@ -2354,14 +2372,14 @@ function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
     }
   }
   // just his words: with notes in front (the time, a memory) a model this small copies its examples or changes the subject
-  localTalk!.msgs.push({ role: "user", content: clip(userText, 500) });
+  localTalk!.msgs.push({ role: "user", content: max > 500 ? userText : clip(userText, max) });
   return [{ role: "system", content: localTalk!.system }, ...localTalk!.msgs];
 }
-async function askLocal(messages: ChatMsg[], maxTokens = 60): Promise<Response> {
+async function askLocal(messages: ChatMsg[], maxTokens = 60, temperature = 0.4): Promise<Response> {
   const r = await fetch(`${localEngine()!.url}/v1/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, stream: true, max_tokens: maxTokens, temperature: 0.4, top_p: 0.9, repeat_penalty: 1.05, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+    body: JSON.stringify({ messages, stream: true, max_tokens: maxTokens, temperature, top_p: 0.9, repeat_penalty: 1.05, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
     signal: AbortSignal.timeout(45_000),
   });
   if (!r.ok) throw new Error(`the local brain said ${r.status}`);
@@ -2382,8 +2400,8 @@ async function warmLocal() {
 let warmed = "", warmedOpening = "";
 setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 60_000);
 /** Small-model cleanup before anything is spoken: no emojis or pet names, no trailing half sentence, no rambling. */
-function tidyLocal(sentence: string, already: number): string {
-  if (already >= 3) return "";
+function tidyLocal(sentence: string, already: number, most = 3): string {
+  if (already >= most) return "";
   const t = sentence.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/,?\s*\b(?:baby|babe|honey|sweetie|darling)\b(?=[,.!?])/gi, "").replace(/\s+/g, " ").trim();
   if (already && !/[.!?…]["'”’)]*$/.test(t)) return "";
   return t;
@@ -5499,6 +5517,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
     [shown ? codeViewNote(shown) : "", heardNote(body, userText), inner, awareInfo, notebook, selfInfo, glitchInfo, agent.text, spotifyInfo, sheetInfo, codeInfo].filter(Boolean).join("\n\n"),
     semantic.sims,
   );
+  const relay = mainAI === "local" && !local && !!localEngine()?.ready();
+  if (relay) messages[messages.length - 1] = { ...messages[messages.length - 1], content: `${messages[messages.length - 1].content}\n\n${HELPER_NOTE}` };
   const seen = await sight;
   const visionFailed = seen === "";
   if (seen) console.log(`video: eyes saw: ${seen.slice(0, 140)}`);
@@ -5542,9 +5562,17 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       let voiceOk = wantVoice;
       let audioInOrder: Promise<void> = Promise.resolve();
       let stayedQuiet = false;
+      const helperSaid: string[] = []; // OpenRouter's note, never spoken as is
+      let passing = false, held = 0;
+      const holdOn = () => { // the handoff takes a few seconds, so he isn't left in silence
+        if (!relay || announce || !wantVoice || held || listenerGone) return;
+        passing = true; onSentence(HOLD_ON[Math.floor(Math.random() * HOLD_ON.length)]); passing = false;
+        held = 1;
+      };
       const onSentence = (sentence: string) => {
         // background noise, the TV, other people talking: he chose not to answer
         if (/^\(?\s*(?:nothing|no reply|silence|stay(?:ing)? quiet)\s*\)?\.?$/i.test(sentence.trim())) { stayedQuiet = true; return; }
+        if (relay && !passing) { helperSaid.push(sentence); holdOn(); return; }
         if (local) { sentence = tidyLocal(sentence, spoken.length); if (!sentence) return; }
         spoken.push(sentence);
         const index = spoken.length - 1;
@@ -5572,10 +5600,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         let retried = false;
         let nudged = false;
         let by: WroteBy | null = null;
+        let handedTo = "";
         for (;;) {
           const start = splitter.raw.length;
           let q: ToolCall | null = null;
-          for await (const piece of streamDeltas(up, (id) => { by = wroteBy(id); send({ t: "by", ...by }); })) {
+          for await (const piece of streamDeltas(up, (id) => { by = wroteBy(id); if (!relay) send({ t: "by", ...by }); })) {
             if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
             splitter.push(piece);
             if (lookups < 3 && (q = pendingTool(splitter.raw, lookups))) break; // stop and look it up
@@ -5586,6 +5615,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           const said = splitter.raw.slice(start);
           if (q) {
             lookups++;
+            holdOn();
             const results = await runTool(q);
             extra.push({ role: "assistant", content: said }, { role: "user", content: toolNote(q, results) });
             splitter.push("\n");
@@ -5614,10 +5644,42 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (!interrupted) {
           splitter.end();
           // only hidden commands (like starting a code change): say a short line instead of nothing
-          if (!spoken.join("").trim() && splitter.blocks.length) onSentence("It's up on your canvas.");
-          if (!spoken.join("").trim()) {
+          const nothingYet = () => !(relay ? helperSaid : spoken).join("").trim();
+          if (nothingYet() && splitter.blocks.length) onSentence("It's up on your canvas.");
+          if (nothingYet()) {
             const fallback = silentReplyFallback(splitter.raw);
             if (fallback) onSentence(fallback);
+          }
+          if (relay && helperSaid.length) {
+            const note = helperSaid.join(" ").replace(/\s+/g, " ").trim();
+            const helper = by as WroteBy | null;
+            passing = true;
+            let ok = false;
+            if (helper) try { // (no helper: the free models failed, and the line saying so is ours)
+              const asked = announce ? "" : userText;
+              let wrong = false;
+              const lines: string[] = [];
+              const mouth = new SentenceSplitter((s) => { const t = tidyLocal(s, lines.length, 6); if (t) lines.push(t); });
+              for await (const piece of streamDeltas(await askLocal(localMessages(handoff(asked, note), prepared, 1200), 160, 0.2), (id) => { by = { ...wroteBy(id), helper: helper.model }; send({ t: "by", ...by }); })) {
+                if (listenerGone) break;
+                mouth.push(piece);
+              }
+              if (!listenerGone) mouth.end();
+              // checked as a whole before he says any of it, so he never has to take something back
+              const said = lines.join(" ");
+              wrong = madeUpNumber(said, `${note} ${asked}`) || lostIt(said, note);
+              if (wrong && !listenerGone) console.error("the local brain changed the answer; reading the note out instead");
+              ok = !wrong && !listenerGone && lines.length > 0;
+              if (ok) { handedTo = mouth.raw; for (const l of lines) onSentence(l); }
+            } catch (e) {
+              console.error("the local brain couldn't pass it on; reading the note out instead:", e instanceof Error ? e.message : e);
+            }
+            if (!ok) { // the exact note is better than a wrong number or silence (and if he was cut off, his commands still run)
+              by = helper;
+              if (helper) send({ t: "by", ...helper });
+              if (localTalk?.msgs.at(-1)?.role === "user") localTalk.msgs.pop();
+              for (const s of helperSaid) onSentence(s);
+            }
           }
           await audioInOrder;
         } else if (SELF_OK && !announce) {
@@ -5628,7 +5690,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         }
         const alarmCmds = splitReply(splitter.raw).alarms;
         if (alarmCmds.length && !interrupted) await runAlarmCommands(alarmCmds);
-        const reply = spoken.join(" ").trim();
+        const reply = spoken.slice(held).join(" ").trim();
         if (!reply && stayedQuiet) {
           console.log(`stayed quiet: "${userText.slice(0, 80)}" sounded like background, not ${OWNER_NAME} talking to him`);
           if (!interrupted) send({ t: "done", reply: "", quiet: true });
@@ -5639,6 +5701,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           // Code he wrote out is kept with the turn, so he knows what's on the canvas when Chris asks for changes.
           const code = splitter.blocks.map((b) => `\`\`\`${b.lang}\n${b.code}\n\`\`\``).join("\n\n");
           await addTurn("assistant", code ? `${reply}\n\n${code}`.slice(0, 12000) : reply);
+          if (handedTo && localTalk) { localTalk.msgs.push({ role: "assistant", content: handedTo }); localTalk.at = Date.now(); }
           if (local && localTalk) { // word for word as he wrote it, or the Portal has to read the whole conversation again
             localTalk.msgs.push({ role: "assistant", content: splitter.raw || reply }); localTalk.at = Date.now(); }
           if (!interrupted) {
