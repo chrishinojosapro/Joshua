@@ -54,6 +54,8 @@ const pauseFile = path.join(here, ".local-ai-pause");
 // Claude. It's there since December 21, 2026: loading LFM2.5 ran the Portal out of memory and Android closed everything.
 const offFile = path.join(here, ".local-ai-off");
 const paused = () => { if (fs.existsSync(offFile)) return true; try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
+const memFree = () => { try { return Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync("/proc/meminfo", "utf8"))[1]) / 1024; } catch { return Infinity; } };
+let restUntil = 0;
 const localAI = {
   url: "http://127.0.0.1:8182", wanted: false, up: false, child: null, timer: null,
   installed: () => !testRun && fs.existsSync(localModel),
@@ -75,6 +77,13 @@ const localAI = {
   async tick() {
     if (!localAI.wanted) return;
     if (paused()) { if (localAI.child) { console.log("local brain: paused for an update"); localAI.child.kill("SIGTERM"); localAI.child = null; } localAI.up = false; return; }
+    // Android closes everything in Termux when memory runs out, so the model waits for the brain to settle and for enough
+    // room, and lets go early if room gets short (OpenRouter's free models answer meanwhile)
+    if (localAI.child && memFree() < 350) {
+      console.error(`local brain: only ${Math.round(memFree())} MB left, so it's resting for 5 minutes`);
+      restUntil = Date.now() + 5 * 60_000; localAI.up = false; localAI.child.kill("SIGKILL"); localAI.child = null; return;
+    }
+    if (!localAI.child && (process.uptime() < 45 || Date.now() < restUntil || memFree() < 950)) return;
     if (!localAI.child) {
       try { spawnSync("pkill", ["-x", "llama-server"]); } catch { /* none running */ }
       // One conversation at a time, no thinking out loud. --no-repack matters: llama.cpp's repacked in-memory copy is faster
