@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src 'self' data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <link rel="icon" href="icon-192.png" />
+  <meta name="theme-color" content="#0b0d14" />
   <title>Joshua — AI Assistant</title>
   <style>
     html, body {
@@ -653,14 +657,14 @@
     <section id="view-automations" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Automations</span><button onclick="openAuto()" aria-label="Add an automation" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
-      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">Jobs Joshua runs by himself while the Portal is on. Anything that needs your OK still waits for you.</p><div id="au-list" class="space-y-3"></div></div>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">Jobs Joshua runs by himself while the Portal is on. Anything that needs your OK still waits for you.</p><div id="au-list" class="space-y-3"></div><div id="rm-list"></div></div>
     </section>
 
     <!-- MEMORY -->
     <section id="view-memory" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Memory</span><button onclick="$('mm-text').focus()" aria-label="Add a memory" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
-      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">What Joshua knows about you in every chat. He adds to it when you tell him things.</p>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">What Joshua remembers. He adds to it when you tell him things, and can look back through your past chats.</p>
         <form onsubmit="addMemory(event)" class="flex gap-2 mb-4"><input id="mm-text" maxlength="300" aria-label="Something to remember" placeholder="Something to remember" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Save</button></form>
         <div id="mm-list" class="space-y-2.5"></div>
         <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Clear memory</button></div>
@@ -719,6 +723,7 @@
             <span class="text-xs text-white/90">Speak Joshua's replies aloud</span>
             <input id="settings-tts-toggle" type="checkbox" class="accent-indigo-500 w-4 h-4 rounded" />
           </label>
+          <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="nt-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="nt-btn" onclick="togglePush()" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Turn on notifications</button></div>
           <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
           <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
@@ -920,13 +925,14 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); loadPrefs(); if (AWAY) loadPhone(); };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
     function onEvent(e) {
       if (e.type === 'reset') { events = []; live = false; shown = 0; openSteps.clear(); return; }
       if (e.type === 'automations') { loadAutos(); return; }
+      if (e.type === 'nudge') { showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
         const first = !live, old = status.waiting?.id; live = true; status = e; state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
@@ -949,7 +955,7 @@
         else if (e.type === 'output') { const s = last?.role === 'steps' && last.steps[last.steps.length - 1]; if (s) { s.out = e.text; s.error = e.error; } }
         else if (e.type === 'decision') { if (last?.role === 'steps') last.steps[last.steps.length - 1].decision = e.text; else out.push({ role: 'steps', steps: [{ id: e.id, text: e.text, out: '' }] }); }
         else if (e.type === 'cost') { if (last) last.cost = `${e.seconds} s · $${e.usd.toFixed(4)}`; }
-        else if (['answer', 'note', 'ask', 'end'].includes(e.type)) out.push({ role: 'model', text: e.text, kind: e.type });
+        else if (['answer', 'note', 'ask', 'end', 'reminder'].includes(e.type)) out.push({ role: 'model', text: e.text, kind: e.type });
       }
       return { messages: out };
     }
@@ -1193,25 +1199,59 @@
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
 
+    // ---------- notifications ----------
+    let pushKey = '', pushOn = false, seeing = 0; const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    function sayHere() { clearInterval(seeing); if (!document.hidden) seeing = setInterval(() => post('/push', { do: 'here', on: true }), 25000); post('/push', { do: 'here', on: !document.hidden }); } // so the phone stays quiet while you are looking
+    document.addEventListener('visibilitychange', () => { if (es) sayHere(); });
+    const pushWorker = () => navigator.serviceWorker.register('sw.js'), pushBox = s => { const j = s.toJSON(); return { endpoint: s.endpoint, key: j.keys.p256dh, auth: j.keys.auth }; };
+    async function loadPush() {
+      const can = 'serviceWorker' in navigator && 'PushManager' in window; pushOn = false;
+      try { if (can) { const s = await (await pushWorker()).pushManager.getSubscription(); const r = await post('/push', s && Notification.permission === 'granted' ? { do: 'on', ...pushBox(s) } : { do: 'status' }); pushKey = r.key || ''; pushOn = !!r.on; } } catch (e) {} // sending it again ties it to this sign-in
+      renderPush(can);
+    }
+    function renderPush(can = 'PushManager' in window) {
+      const b = $('nt-btn'); b.classList.toggle('hidden', !AWAY || !can); b.textContent = pushOn ? 'Turn off notifications' : 'Turn on notifications'; $('nt-note').textContent = !AWAY ? 'Notifications are set up on your public page.' : pushOn ? 'This device gets a notification when Joshua needs you or finishes while you’re away.' : can ? 'Get a notification when Joshua needs you or finishes while you’re away.' : IOS && !INSTALLED ? 'For notifications, add Joshua to your Home Screen: tap Share, then Add to Home Screen, and open it from there.' : 'This browser can’t show notifications.';
+    }
+    async function togglePush() {
+      const b = $('nt-btn'); if (b.disabled) return; b.disabled = true;
+      try {
+        if (pushOn) { const s = await (await pushWorker()).pushManager.getSubscription(); if (s) { await post('/push', { do: 'off', endpoint: s.endpoint }); await s.unsubscribe(); } pushOn = false; showToast('Notifications are off'); }
+        else if (await Notification.requestPermission() !== 'granted') showToast('Notifications are blocked. Allow them for Joshua in your phone’s settings');
+        else {
+          await pushWorker(); const w = await navigator.serviceWorker.ready; if (!pushKey) pushKey = (await post('/push', { do: 'status' })).key; let s = await w.pushManager.getSubscription(); if (s) await s.unsubscribe();
+          s = await w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unurl(pushKey) }); const r = await post('/push', { do: 'on', hello: true, ...pushBox(s) }); if (r.error) { await s.unsubscribe(); showToast(r.error); } else { pushOn = true; showToast('Notifications are on'); }
+        }
+      } catch (e) { showToast('Notifications could not be changed. Try again'); }
+      b.disabled = false; renderPush();
+    }
+    function openAsked(id = new URLSearchParams(location.search).get('chat')) { if (!/^[a-f0-9]{12}$/.test(id || '')) return; try { history.replaceState(null, '', location.pathname); } catch (e) {} openExistingChat(id); } // tapped a notification
+    navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chat) openAsked(e.data.chat); });
+
     // ---------- memory ----------
-    let busyId = null, memories = [], autos = [], editAuto = null, plan = {};
-    async function loadMemory(b = { do: 'list' }) { const r = await post('/memory', b); if (r.memory) { memories = r.memory; renderMemory(); } return r; }
+    let busyId = null, recent = [], reminders = [], memories = [], autos = [], editAuto = null, plan = {};
+    async function loadMemory(b = { do: 'list' }) { const r = await post('/memory', b); if (r.memory) { memories = r.memory; recent = r.recent || []; renderMemory(); } return r; }
     function renderMemory() {
       $('mm-count').textContent = memories.length ? `${memories.length} saved` : 'Nothing yet'; $('mm-clear').classList.toggle('hidden', !memories.length);
-      $('mm-list').innerHTML = memories.map(m => `<div class="flex items-start gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[13.5px] text-white/95 leading-snug break-words">${escapeHtml(m.text)}</p><p class="text-[11px] text-night-muted mt-1">${m.by === 'joshua' ? 'Joshua saved this' : 'You added this'} · ${escapeHtml(new Date(m.t).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</p></div><button onclick="loadMemory({ do: 'delete', id: '${escapeHtml(m.id)}' }).then(r => showToast(r.error || 'Forgotten'))" aria-label="Forget this" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || `<div class="text-center rounded-[24px] bg-night-card border border-night-border px-6 py-9"><p class="font-display font-semibold text-white text-[15px]">Nothing saved yet</p><p class="text-xs text-night-muted mt-1.5">Tell Joshua something about you in a chat, or add it above.</p></div>`;
+      const row = m => `<div class="flex items-start gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[13.5px] text-white/95 leading-snug break-words">${escapeHtml(m.text)}</p><p class="text-[11px] text-night-muted mt-1">${m.by === 'joshua' ? 'Joshua saved this' : 'You added this'} · ${escapeHtml(new Date(m.t).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</p></div><button onclick="moveMemory('${escapeHtml(m.id)}')" aria-pressed="${!!m.core}" aria-label="${m.core ? 'Move to long-term memory' : 'Move to core memory'}" class="w-10 h-10 shrink-0 rounded-full ${m.core ? 'text-teal-300' : 'text-night-muted'} hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="${m.core ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" /></svg></button><button onclick="loadMemory({ do: 'delete', id: '${escapeHtml(m.id)}' }).then(r => showToast(r.error || 'Forgotten'))" aria-label="Forget this" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`, none = t => `<p class="text-xs text-night-muted px-1 py-1">${t}</p>`, part = (title, note, body) => `<section class="mb-6"><h2 class="font-display font-semibold text-white text-[15px]">${title}</h2><p class="text-xs text-night-muted mt-1 mb-3 leading-relaxed">${note}</p><div class="space-y-2.5">${body}</div></section>`;
+      const core = memories.filter(m => m.core), long = memories.filter(m => !m.core), when = t => escapeHtml(new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
+      $('mm-list').innerHTML = part('Core memory', 'Who you are and how you like things done. Always on his mind.', core.map(row).join('') || none('Tap the star beside a memory to keep it here.'))
+        + part('Long-term memory', 'Other lasting facts. He looks up older ones when he needs them.', long.map(row).join('') || none('Nothing yet. Tell Joshua something about you in a chat, or add it above.'))
+        + part('Short-term memory', 'What your recent chats were about. Removing a chat removes it here too.', recent.map(c => `<button onclick="openExistingChat('${escapeHtml(c.id)}')" class="w-full px-4 py-3 rounded-[20px] bg-night-card hover:bg-night-cardHover border border-night-border text-left"><span class="block text-[13.5px] font-medium text-white/95 truncate">${escapeHtml(c.title)}</span>${c.sum ? `<span class="block text-xs text-white/80 mt-1 leading-relaxed">${escapeHtml(c.sum)}</span>` : ''}<span class="block text-[11px] text-night-muted mt-1">${when(c.t)}</span></button>`).join('') || none('Your recent chats will show up here.'));
     }
+    async function moveMemory(id) { const r = await loadMemory({ do: 'core', id }); showToast(r.error || (memories.find(m => m.id === id)?.core ? 'Always on his mind now' : 'Moved to long-term memory')); }
     async function addMemory(e) { e.preventDefault(); const text = $('mm-text').value.trim(); if (!text) return; const r = await loadMemory({ do: 'add', text }); if (r.error) showToast(r.error); else { $('mm-text').value = ''; showToast('Joshua will remember that'); } }
     function clearMemory(b) { twice('memory', b, 'Clear memory', async () => { const r = await loadMemory({ do: 'clear' }); showToast(r.error || 'Memory cleared'); }); }
 
     // ---------- automations ----------
-    async function loadAutos(b = { do: 'list' }) { const r = await post('/automations', b); if (r.automations) { autos = r.automations; renderAutos(); } return r; }
+    async function loadAutos(b = { do: 'list' }) { const r = await post('/automations', b); if (r.automations) { autos = r.automations; reminders = r.reminders || []; renderAutos(); } return r; }
     const shortTime = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(), tom = d.toDateString() === new Date(Date.now() + 864e5).toDateString(); return `${same ? 'today' : tom ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
     function renderAutos() {
+      $('rm-list').innerHTML = `<h2 class="font-display font-semibold text-white text-[15px] mt-6">Reminders</h2><p class="text-xs text-night-muted mt-1 mb-3 leading-relaxed">Say “remind me at 5 to call Mom” in any chat.</p><div class="space-y-2.5">${reminders.map(r => `<div class="flex items-center gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[13.5px] text-white/95 leading-snug break-words line-clamp-2">${escapeHtml(r.text)}</p><p class="text-[11px] text-night-muted mt-1">${r.follow ? 'Joshua will follow up · ' : ''}${escapeHtml(r.when)}</p></div><button onclick="autoDo('unremind', '${escapeHtml(r.id)}')" aria-label="Remove this reminder" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || '<p class="text-xs text-night-muted">None yet.</p>'}</div>`;
       const on = autos.filter(a => a.on).length; $('au-count').textContent = autos.length ? `${on} on` : 'None yet';
       const LAST = { done: 'Done', problem: 'Had a problem', missed: 'Missed', running: 'Running now', 'needs you': 'Needed your answer' };
       $('au-list').innerHTML = autos.map(a => `<div class="rounded-[24px] bg-night-card border border-night-border p-4"><div class="flex items-start gap-3"><div class="flex-1 min-w-0"><p class="text-[14.5px] font-semibold text-white break-words">${escapeHtml(a.name)}</p><p class="text-xs text-night-muted mt-0.5">${escapeHtml(a.when)}${a.on && a.next ? ` · next ${escapeHtml(shortTime(a.next))}` : ''}</p></div><button role="switch" aria-checked="${!!a.on}" aria-label="${escapeHtml(a.name)}" onclick="autoDo('toggle', '${a.id}')" class="w-12 h-7 shrink-0 rounded-full p-1 transition-colors ${a.on ? 'bg-indigo-500' : 'bg-white/15'}"><span class="block w-5 h-5 rounded-full bg-white transition-transform ${a.on ? 'translate-x-5' : ''}"></span></button></div>${a.last ? `<button ${a.last.chat ? `onclick="openExistingChat('${a.last.chat}')"` : 'disabled'} class="mt-3 w-full text-left rounded-2xl bg-white/[0.05] px-3.5 py-2.5"><span class="block text-[11px] ${['problem', 'missed', 'needs you'].includes(a.last.state) ? 'text-red-300' : 'text-teal-300'}">${escapeHtml(LAST[a.last.state] || a.last.state)} · ${escapeHtml(shortTime(a.last.t))}</span>${a.last.text ? `<span class="block text-xs text-white/80 mt-1 line-clamp-2 break-words">${escapeHtml(a.last.text)}</span>` : ''}</button>` : ''}<div class="mt-3 grid grid-cols-2 gap-2"><button onclick="autoDo('run', '${a.id}')" class="py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white">Run now</button><button onclick="openAuto('${a.id}')" class="py-2.5 rounded-full border border-white/15 hover:bg-white/[0.06] text-xs font-medium text-white/90">Edit</button></div></div>`).join('') || `<div class="text-center rounded-[24px] bg-night-card border border-night-border px-6 py-9"><p class="font-display font-semibold text-white text-[15px]">No automations yet</p><p class="text-xs text-night-muted mt-1.5">Add one here, or tell Joshua in a chat: “Every morning at 8, check the weather.”</p><button onclick="openAuto()" class="mt-4 px-5 py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">New automation</button></div>`;
     }
-    async function autoDo(what, id) { const r = await loadAutos({ do: what, id }); if (r.error) showToast(r.error); else if (what === 'run') showToast('Started'); }
+    async function autoDo(what, id) { const r = await loadAutos({ do: what, id }); if (r.error) showToast(r.error); else if (what === 'run') showToast('Started'); else if (what === 'unremind') showToast('Reminder removed'); }
     function drawForm() {
       const chip = on => on ? 'bg-white text-[#11131a]' : 'text-white/75 hover:text-white';
       $('au-repeat').innerHTML = [['daily', 'Daily'], ['weekly', 'Weekly'], ['hours', 'Hourly'], ['once', 'Once']].map(([k, t]) => `<button type="button" aria-pressed="${plan.repeat === k}" onclick="plan.repeat='${k}';drawForm()" class="py-2 rounded-full text-xs font-medium ${chip(plan.repeat === k)}">${t}</button>`).join('');
@@ -1265,7 +1305,7 @@
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
-    function openSettings() { els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
+    function openSettings() { renderPush(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
     async function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; keepPrefs(); updateGreetingUI(); closeSettings(); renderChatMessages(); const r = await sendPrefs(); showToast(r.error || 'Settings saved'); }
     const sendPrefs = () => post('/prefs', { do: 'save', name: state.userName, speak: state.speakReplies, hidden: state.hidden });
     async function hideIdea(t) { state.hidden = [...state.hidden, t]; keepPrefs(); renderRecentSearches(); const r = await sendPrefs(); showToast(r.error || 'Removed'); }
