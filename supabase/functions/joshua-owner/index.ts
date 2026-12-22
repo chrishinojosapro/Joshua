@@ -2231,8 +2231,6 @@ const openRouterSwitch = (): { off: () => boolean; set: (on: boolean) => void } 
 const openRouterOff = () => !!openRouterSwitch()?.off();
 const OR_OFF = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:turn off|disable|switch off|shut off|stop using|turn) open ?router(?: off)?(?: for now| please)*$/i;
 const OR_ON = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:turn on|turn back on|enable|switch on|start using|use|turn) open ?router(?: back)?(?: on)?(?: again| please| now)*$/i;
-/** Without OpenRouter he can't do these at all, so he says so: a small model would claim it did them, or make up the answer. */
-const NEEDS_HELP = /\b(e-?mails?|silas|search|look (?:it |that |this )?up|google|online|news|weather|forecast|temperature|scores?|prices?|stocks?|latest|bugs?|github|publish|deploy\w*|calendar|schedule\w*|appointments?|alarms?|timers?|remind\w*|tasks?|to-?do|spotify|sheets?|play|camera|see me|change your|fix|update yourself|pocketbase|database|remember|recall|did (?:i|we) say|forget)\b/i;
 const localEngine = (): LocalEngine | null => (globalThis as any).__joshuaLocalAI ?? null;
 let mainAI: "claude" | "local" = "claude";
 async function setMainAI(which: "claude" | "local", save = true): Promise<boolean> {
@@ -2341,7 +2339,7 @@ function localSystem(rows: Memory[]): string {
   const newest = usable.slice(5).sort((a, b) => Date.parse(b.updated_at ?? b.created_at) - Date.parse(a.updated_at ?? a.created_at)).slice(0, 2);
   const about = [...usable.slice(0, 5), ...newest]
     .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
-  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
+  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.${openRouterOff() ? " You live on a Portal at his house. You can read your own code, play Spotify, search the web and remember things when he asks." : ""}
 
 What you know about your friend:
 His name is ${OWNER_NAME}.
@@ -5508,7 +5506,7 @@ const DATA_TALK = /\b(?:database|pocketbase|tables?|how many (?:memories|message
 const PAST_TALK = /\b(?:remember|recall|told you|did (?:i|we) (?:say|talk)|we talk(?:ed)? about|what do you know|know about|last (?:week|month|time|night)|yesterday)\b/i;
 /** Asking for a change needs a model that can write code; looking doesn't. */
 const EDIT_ASK = /^(?:(?:hey|okay|ok|so|joshua|please|go|can you|could you|will you|i (?:want|need) you to)[, ]+)*(?:change|fix|edit|update|rewrite|improve|add|remove|delete|make|build|write|create)\b/i;
-const NOTE_STOP = new Set("your you code source work works working how does what where when which that this they them with from about show tell look see can could would joshua chris part file files explain read have has was were the and for are is it its know there inside github function script line lines exactly actually please".split(" "));
+const NOTE_STOP = new Set("own yours yourself everything whole entire some something now open your you code source work works working how does what where when which that this they them with from about show tell look see can could would joshua chris part file files explain read have has was were the and for are is it its know there inside github function script line lines exactly actually please".split(" "));
 const root = (w: string) => w.toLowerCase().replace(/(?:ings?|ed|es|s)$/, "").slice(0, 7);
 const topicStems = (t: string) => [...new Set((t.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !NOTE_STOP.has(w)).map(root))];
 /** The comment in his code that best explains what was asked about: they're written in plain words, which a small model can use. */
@@ -5536,7 +5534,7 @@ function codeNotes(files: Record<string, string>, asked: string): { path: string
 }
 const cut = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
 async function lookAtMyself(userText: string): Promise<Known> {
-  if (ERROR_TALK.test(userText)) {
+  if (ERROR_TALK.test(userText) && !/\bcode\b/i.test(userText.replace(/\b(?:bugs?|errors?|glitch\w*) in your code\b/i, ""))) {
     const { data } = await db.from("joshua_events").select("at,source,kind,detail").gte("at", new Date(Date.now() - 864e5).toISOString()).order("at", { ascending: false }).limit(30);
     const seen = new Set<string>();
     const rows = ((data ?? []) as Glitch[]).filter((g) => !seen.has(g.kind) && !!seen.add(g.kind));
@@ -5587,11 +5585,42 @@ function musicPlan(q: string): SpotifyCmd | "now" | null {
   }
   return null;
 }
+/** Orders he can't carry out with only the Portal's model. Questions always get an answer. */
+function cantAlone(userText: string): string | null {
+  const q = plainAsk(userText);
+  if (/\?\s*$/.test(userText) && !/^(?:hey |okay |ok |joshua |can |could |will |would )/i.test(userText.trim())) return null;
+  if (EDIT_ASK.test(q) && CODE_THING.test(q)) return "Writing code takes a bigger model than the one on the Portal. I can read my code to you, though.";
+  if (/^(?:send|publish|deploy|schedule|forget|text|book|order|buy|cancel|delete)\b/i.test(q)) return "I don't have a way to do that one with just the Portal.";
+  return null;
+}
+const CODE_THING = /\b(?:yourself|code|script|app|website|web ?page|program|function|html|css|python|javascript)\b|\byour (?:page|ui|screen|orb|brain|voice)\b/i;
+/** "Do you have access to Spotify?": he checks for real instead of guessing. */
+const CAN_ASK = /\baccess\b|\bconnected\b|\bhooked up\b|\blinked\b|^(?:do|does|can|could|are|is|did|have) (?:you|your|he|it|spotify|github)\b[^?]{0,40}\b(?:have|use|see|read|control|reach|open|work(?:ing)?|get|able|on)\b|\bwhat (?:all )?can you (?:do|access|use)\b|\bwhat(?:'s| is| are) (?:you|your) (?:able|tools|abilities|capabilities)\b/i;
+function abilityPlan(q: string): (() => Promise<Known>) | null {
+  if (!CAN_ASK.test(q)) return null;
+  const about = /\bspotify|music\b/i.test(q) ? "spotify" : /\bgit ?hub\b/i.test(q) ? "github" : /\b(?:your|own) (?:own )?(?:code|source)\b/i.test(q) ? "code" : /\b(?:internet|web|google|online|news)\b/i.test(q) ? "web" : new RegExp(`\\b(?:${AGENT_NAME}|e-?mail)\\b`, "i").test(q) ? "silas" : /\b(?:memory|memories|database|pocketbase)\b/i.test(q) ? "memory" : /\bweather\b/i.test(q) ? "weather" : /\b(?:tools|everything|abilities|capabilities|able to do|what (?:all )?can you)\b/i.test(q) ? "all" : "";
+  if (!about) return null;
+  return async () => {
+    const music = about === "spotify" || about === "all" ? await spotifyNow() as { linked: boolean; error?: string } : null;
+    if (about === "spotify") return did(!music!.linked ? "Not yet, Spotify isn't linked to me." : music!.error ? `Spotify is linked, but it just told me this: ${music!.error}` : "Yes, I'm connected to Spotify. Tell me what to play.");
+    if (about === "github" || about === "code") {
+      const files = await codeFiles("").catch(() => null);
+      return did(files ? `Yes, I just opened my code on GitHub. It's ${Object.values(files).reduce((n, t) => n + t.split("\n").length, 0)} lines. Ask me how any part works.` : "I should, but GitHub didn't answer just now.");
+    }
+    if (about === "web") return did(TAVILY_KEY ? "Yes, I can search the web. Ask me to look something up." : "Only Wikipedia right now.");
+    if (about === "silas") return did(EMAIL_OK ? `Yes, I can send things to ${AGENT_NAME}. Start with "ask ${AGENT_NAME} to" and I'll pass it on.` : `No, ${AGENT_NAME} isn't set up.`);
+    if (about === "weather") return did("Yes, I can check the weather anywhere.");
+    if (about === "memory") return await lookAtMyself("database");
+    return did(`I can ${[music!.linked && "play Spotify", "search the web", "check the weather", "read my own code and errors", EMAIL_OK && `message ${AGENT_NAME}`].filter(Boolean).join(", ")}, and remember what you tell me.`);
+  };
+}
 const did = (note: string): Known => ({ note: /[.!?…]$/.test(note) ? note : `${note}.`, shown: null, say: true });
 /** A tool his own program can run from what Chris said, with no other AI: the Portal's model then tells him how it went. */
 function localPlan(userText: string): (() => Promise<Known>) | null {
   const q = plainAsk(userText);
   let m: RegExpExecArray | null;
+  const able = abilityPlan(q);
+  if (able) return able;
   const music = musicPlan(q);
   if (music && SPOTIFY_OK) return async () => {
     try {
@@ -5638,7 +5667,8 @@ function localPlan(userText: string): (() => Promise<Known>) | null {
     const commits = lines.slice(2, at < 0 ? 5 : Math.min(at, 5)).map(clean);
     return { shown: null, note: at < 0 ? cut(lines[0], 200) : `You checked your GitHub just now. Latest changes: ${commits.join("; ")}.${lines[at + 1] ? ` Latest run: ${clean(lines[at + 1])}.` : ""}` };
   };
-  if (ERROR_TALK.test(q) || CODE_TALK.test(q) || SHOW_CODE_ASK.test(q) || DATA_TALK.test(q)) return () => lookAtMyself(userText);
+  const his = /\b(?:you|your|yours|yourself|own|joshua'?s?)\b/i.test(q), mineToo = /\b(?:my|me|i|i'm)\b/i.test(q);
+  if ((ERROR_TALK.test(q) && (his || !mineToo)) || ((CODE_TALK.test(q) || SHOW_CODE_ASK.test(q)) && his) || DATA_TALK.test(q)) return () => lookAtMyself(userText);
   if (/\b(?:weather|forecast|temperature|raining|going to rain|snowing)\b/i.test(q)) return async () => {
     m = /\b(?:in|for|at) ([a-z][a-z .,'-]+?)(?: (?:right now|now|today|tonight|tomorrow|this week|this weekend))?$/i.exec(q);
     const place = m && !/^(?:the|this|today|tomorrow|tonight)\b/i.test(m[1]) ? m[1] : HOME_PLACE;
@@ -5676,8 +5706,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const frames = announce || alone ? [] : readFrames(body);
   if (!announce && !frames.length) {
     const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null)
-      ?? (!alone || localPlan(userText) && localEngine()?.ready() ? null : NEEDS_HELP.test(userText) || MUSIC_ASK.test(userText) || MEMORY_CMD.test(userText) || WRITE_CODE_ASK.test(userText) || SHOW_CODE_ASK.test(userText) ? "I can't do that one while OpenRouter's off."
-        : localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute.");
+      ?? (!alone || localPlan(userText) && localEngine()?.ready() ? null : cantAlone(userText) ?? (localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute."));
     if (instant) {
       await addTurn("user", userText);
       await addTurn("assistant", instant);
