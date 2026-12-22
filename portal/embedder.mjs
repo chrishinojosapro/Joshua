@@ -7,8 +7,8 @@ env.backends.onnx.wasm.numThreads = 1;
 let p = null;
 export async function embedText(text, { cacheDir, pooling = "mean", normalize = true } = {}) {
   if (cacheDir) env.cacheDir = cacheDir;
-  p ??= await pipeline("feature-extraction", "Supabase/gte-small", { dtype: "fp32", device: "cpu" });
-  const out = await p(text, { pooling, normalize });
+  p ??= pipeline("feature-extraction", "Supabase/gte-small", { dtype: "fp32", device: "cpu" });
+  const out = await (await p)(text, { pooling, normalize });
   return out.data;
 }
 
@@ -16,7 +16,7 @@ export async function embedText(text, { cacheDir, pooling = "mean", normalize = 
 let asr = null;
 export async function transcribe(pcm, { cacheDir } = {}) {
   if (cacheDir) env.cacheDir = cacheDir;
-  asr ??= await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { dtype: "q8", device: "cpu" });
-  const out = await asr(pcm, { chunk_length_s: 30 });
+  asr ??= pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { dtype: "q8", device: "cpu" });
+  const out = await (await asr)(pcm, { chunk_length_s: 30 });
   return String(out?.text ?? "").trim();
 }

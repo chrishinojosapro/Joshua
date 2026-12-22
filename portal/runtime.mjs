@@ -6,13 +6,19 @@ globalThis.Deno ??= {
 };
 // gte-small embeddings, the same model Supabase runs, via transformers.js on WebAssembly (./embed.mjs, loaded on first use).
 let embedMod = null;
+// One at a time: two calls at once during startup each loaded their own copy of the model, about 700 MB apiece for a moment,
+// and Android closed everything (December 21, 2026: Chris spoke while he was still starting).
+let embedLine = Promise.resolve();
+const inLine = (job) => { const mine = embedLine.then(job); embedLine = mine.catch(() => {}); return mine; };
 globalThis.Supabase ??= {
   ai: {
     Session: class {
       constructor(model) { this.model = model; }
       async run(text, opts = {}) {
-        embedMod ??= await import(new URL("./embed.mjs", import.meta.url).href);
-        return embedMod.embedText(text, { cacheDir: process.env.JOSHUA_MODEL_DIR, pooling: opts.mean_pool === false ? "none" : "mean", normalize: opts.normalize !== false });
+        return inLine(async () => {
+          embedMod ??= await import(new URL("./embed.mjs", import.meta.url).href);
+          return await embedMod.embedText(text, { cacheDir: process.env.JOSHUA_MODEL_DIR, pooling: opts.mean_pool === false ? "none" : "mean", normalize: opts.normalize !== false });
+        });
       }
     },
   },
