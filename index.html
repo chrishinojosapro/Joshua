@@ -618,7 +618,7 @@
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">What Joshua knows about you in every chat. He adds to it when you tell him things.</p>
         <form onsubmit="addMemory(event)" class="flex gap-2 mb-4"><input id="mm-text" maxlength="300" aria-label="Something to remember" placeholder="Something to remember" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Save</button></form>
         <div id="mm-list" class="space-y-2.5"></div>
-        <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Forget everything</button></div>
+        <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Clear memory</button></div>
     </section>
 
     <!-- ======================================================================
@@ -927,6 +927,17 @@
     async function startNewChatAndOpen() { clearPendingImage(); const r = await refreshChats({ do: 'new' }); if (r.error) return false; switchView('chat'); return true; }
     async function openExistingChat(id) { closeDrawer(); clearPendingImage(); if (id !== state.activeChatId) { const r = await refreshChats({ do: 'open', id }); if (r.error) return; } switchView('chat'); }
     let sure = {}; const twice = (k, b, label, f) => { if (sure[k]) { clearTimeout(sure[k]); sure[k] = 0; b.textContent = label; f(); } else { b.textContent = 'Press again to confirm'; sure[k] = setTimeout(() => { sure[k] = 0; b.textContent = label; }, 4000); } };
+    // Adds a remove button to a chat in a list. The first press asks, the second removes.
+    function removable(btn, id, title) {
+      const row = document.createElement('div'), x = document.createElement('button'), icon = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg>';
+      let t = null; const rest = () => { clearTimeout(t); t = null; x.innerHTML = icon; x.setAttribute('aria-label', 'Remove ' + title); x.className = 'w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center'; }; rest();
+      row.className = 'flex items-center gap-1'; btn.classList.remove('w-full'); btn.classList.add('flex-1', 'min-w-0');
+      x.onclick = async () => {
+        if (!t) { x.textContent = 'Remove?'; x.setAttribute('aria-label', 'Press again to remove ' + title); x.className = 'h-10 shrink-0 rounded-full border border-white/15 text-red-300 px-3 text-xs font-medium'; t = setTimeout(rest, 4000); return; }
+        rest(); const r = await refreshChats({ do: 'delete', id }); if (!r.error) showToast('Chat removed');
+      };
+      row.append(btn, x); return row;
+    }
     function clearAllHistory() { twice('chats', els.clearRecentBtn, 'Clear all', async () => { const r = await refreshChats({ do: 'clear' }); if (!r.error) showToast('History cleared'); }); }
     function sendVoiceTranscriptToChat(t) { switchView('chat'); handleSend(t); }
     function switchToChatFromVoice() { const t = (state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim(); stopListening(false); switchView('chat'); if (t) els.chatInput.value = t; }
@@ -971,7 +982,7 @@
       $('mm-list').innerHTML = memories.map(m => `<div class="flex items-start gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[13.5px] text-white/95 leading-snug break-words">${escapeHtml(m.text)}</p><p class="text-[11px] text-night-muted mt-1">${m.by === 'joshua' ? 'Joshua saved this' : 'You added this'} · ${escapeHtml(new Date(m.t).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</p></div><button onclick="loadMemory({ do: 'delete', id: '${escapeHtml(m.id)}' }).then(r => showToast(r.error || 'Forgotten'))" aria-label="Forget this" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || `<div class="text-center rounded-[24px] bg-night-card border border-night-border px-6 py-9"><p class="font-display font-semibold text-white text-[15px]">Nothing saved yet</p><p class="text-xs text-night-muted mt-1.5">Tell Joshua something about you in a chat, or add it above.</p></div>`;
     }
     async function addMemory(e) { e.preventDefault(); const text = $('mm-text').value.trim(); if (!text) return; const r = await loadMemory({ do: 'add', text }); if (r.error) showToast(r.error); else { $('mm-text').value = ''; showToast('Joshua will remember that'); } }
-    function clearMemory(b) { twice('memory', b, 'Forget everything', async () => { const r = await loadMemory({ do: 'clear' }); showToast(r.error || 'Memory cleared'); }); }
+    function clearMemory(b) { twice('memory', b, 'Clear memory', async () => { const r = await loadMemory({ do: 'clear' }); showToast(r.error || 'Memory cleared'); }); }
 
     // ---------- automations ----------
     async function loadAutos(b = { do: 'list' }) { const r = await post('/automations', b); if (r.automations) { autos = r.automations; renderAutos(); } return r; }
@@ -1119,7 +1130,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
           </svg>
         `;
-        els.recentList.appendChild(btn);
+        els.recentList.appendChild(item.type === 'chat' ? removable(btn, item.id, item.label) : btn);
       });
     }
 
@@ -1137,7 +1148,7 @@
           isActive ? 'bg-indigo-500/20 text-indigo-200 font-medium' : 'text-night-muted hover:bg-white/5 hover:text-white'
         }`;
         item.textContent = chat.title;
-        els.drawerChatList.appendChild(item);
+        els.drawerChatList.appendChild(removable(item, chat.id, chat.title));
       });
     }
 
