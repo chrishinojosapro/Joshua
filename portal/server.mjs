@@ -99,6 +99,9 @@ const localAI = {
   },
 };
 globalThis.__joshuaLocalAI = localAI;
+// ~/joshua/.openrouter-off: while this file is there, nothing is sent to OpenRouter (Chris can also switch it by voice)
+const orOff = path.join(here, ".openrouter-off");
+globalThis.__joshuaOpenRouter = { off: () => fs.existsSync(orOff), set: (on) => { if (on) fs.rmSync(orOff, { force: true }); else fs.writeFileSync(orOff, ""); } };
 const stopAll = () => { stopWhisper(); localAI.wanted = false; if (localAI.child) localAI.child.kill("SIGTERM"); };
 process.on("exit", stopAll);
 process.on("SIGTERM", () => { stopAll(); process.exit(0); });

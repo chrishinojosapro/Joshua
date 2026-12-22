@@ -877,6 +877,7 @@ async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number)
   if (CLAUDE && !opts.free && mainAI !== "local") return askClaude(messages, opts, timeoutMs);
   const logGlitch = opts.quiet ? (kind: string, detail: string) => console.error(`free background model: ${kind}: ${detail}`) : glitchLog;
   const models = mainAI === "local" ? freeModels(opts.models) : opts.models?.length ? opts.models : CHAT_MODELS;
+  if (openRouterOff()) throw new HttpError(503, "openrouter_off", "OpenRouter is turned off.");
   if (!OPENROUTER_KEY) throw new HttpError(503, "text_provider_error", "Joshua's text provider is not configured.");
   let r: Response;
   try {
@@ -2225,6 +2226,13 @@ const SHOP_TALK = /\b(alarms?|timers?|cards?|page|apps?|index\.html|html|code|co
 // called: everyday talk runs on the Portal, and everything else goes to OpenRouter's free models.
 type LocalEngine = { installed(): boolean; ready(): boolean; url: string; start(): void; stop(): void };
 // deno-lint-ignore no-explicit-any
+// deno-lint-ignore no-explicit-any
+const openRouterSwitch = (): { off: () => boolean; set: (on: boolean) => void } | null => (globalThis as any).__joshuaOpenRouter ?? null;
+const openRouterOff = () => !!openRouterSwitch()?.off();
+const OR_OFF = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:turn off|disable|switch off|shut off|stop using|turn) open ?router(?: off)?(?: for now| please)*$/i;
+const OR_ON = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:turn on|turn back on|enable|switch on|start using|use|turn) open ?router(?: back)?(?: on)?(?: again| please| now)*$/i;
+/** Without OpenRouter he can't do these at all, so he says so: a small model would claim it did them, or make up the answer. */
+const NEEDS_HELP = /\b(e-?mails?|silas|search|look (?:it |that |this )?up|google|online|news|weather|forecast|temperature|scores?|prices?|stocks?|latest|bugs?|github|publish|deploy\w*|calendar|schedule\w*|appointments?|alarms?|timers?|remind\w*|tasks?|to-?do|spotify|sheets?|play|camera|see me|change your|fix|update yourself|pocketbase|database|remember|recall|did (?:i|we) say|forget)\b/i;
 const localEngine = (): LocalEngine | null => (globalThis as any).__joshuaLocalAI ?? null;
 let mainAI: "claude" | "local" = "claude";
 async function setMainAI(which: "claude" | "local", save = true): Promise<boolean> {
@@ -2265,9 +2273,14 @@ async function switchBrain(userText: string): Promise<string | null> {
   const q = userText.replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim();
   if (asksWhichModel(q)) {
     const last = lastWroteBy ? `My last reply came from ${sayWho(lastWroteBy)}. ` : "";
-    return last + (mainAI === "local"
+    return last + (mainAI === "local" && openRouterOff() ? "OpenRouter's turned off, so it's only the model on the Portal." : mainAI === "local"
       ? (localEngine()?.ready() ? "It's normally LFM on the Portal talking to you. For harder stuff, OpenRouter looks it up and tells me, and I tell you." : "The Portal's own model is off right now, so everything goes to OpenRouter's free models.")
       : "I'm on Claude right now.");
+  }
+  if (openRouterSwitch() && (OR_OFF.test(q) || OR_ON.test(q))) {
+    const on = !OR_OFF.test(q) || /\bon\b/i.test(q);
+    openRouterSwitch()!.set(on);
+    return on ? "Okay, OpenRouter's back on." : "Okay, OpenRouter's off. It's just me on the Portal now.";
   }
   if (TO_CLAUDE.test(q)) {
     if (!CLAUDE) return "I can't, Claude isn't set up on the Portal.";
@@ -2305,6 +2318,7 @@ const BIG_JOB = /\b(e-?mails?|silas|search|look (?:it |that |this )?up|google|on
 let bigJobAt = 0;
 function localTurn(text: string): boolean {
   if (mainAI !== "local" || !localEngine()?.ready()) return false;
+  if (openRouterOff()) return true;
   const words = text.trim().split(/\s+/).length;
   // "yes, do it" after a harder job belongs to that job, not to small talk
   const follows = Date.now() - bigJobAt < 3 * 60_000 && (words <= 4 || /^(?:yes|yeah|yep|no|nope|okay|ok|sure|do it|go ahead|what about|and)\b/i.test(text.trim()));
@@ -3906,6 +3920,7 @@ async function discoverCoders(): Promise<string[]> {
   if (CLAUDE) return []; // Claude writes the code itself
   if (coder.found.length && Date.now() - coder.at < 6 * 3600_000) return coder.found;
   try {
+    if (openRouterOff()) throw new Error("OpenRouter is turned off");
     const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(8000) });
     const list = ((await r.json())?.data ?? []) as OrModel[];
     const free = list.filter((m) =>
@@ -4901,6 +4916,7 @@ async function discoverVisionModels(): Promise<string[]> {
   if (CLAUDE) return []; // Claude can see
   if (vision.found.length && Date.now() - vision.at < 6 * 3600_000) return vision.found;
   try {
+    if (openRouterOff()) throw new Error("OpenRouter is turned off");
     const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(8000) });
     const list = ((await r.json())?.data ?? []) as OrModel[];
     const free = list.filter((m) =>
@@ -5464,9 +5480,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   if (!announce) lastTalkAt = Date.now();
   let userText = announce ? ANNOUNCE_NOTE : latestUserText(body);
   const wantVoice = body.voice === true;
-  const frames = announce ? [] : readFrames(body);
+  const alone = mainAI === "local" && openRouterOff(); // only the Portal's own model
+  if (alone && announce) throw new HttpError(409, "nothing_new", "OpenRouter is turned off.");
+  const frames = announce || alone ? [] : readFrames(body);
   if (!announce && !frames.length) {
-    const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null);
+    const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null)
+      ?? (!alone ? null : NEEDS_HELP.test(userText) || MUSIC_ASK.test(userText) || MEMORY_CMD.test(userText) || WRITE_CODE_ASK.test(userText) || SHOW_CODE_ASK.test(userText) ? "I can't do that one while OpenRouter's off."
+        : localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute.");
     if (instant) {
       await addTurn("user", userText);
       await addTurn("assistant", instant);
