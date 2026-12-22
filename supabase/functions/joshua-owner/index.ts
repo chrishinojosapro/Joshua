@@ -894,7 +894,7 @@ async function openRouter(messages: WireMsg[], opts: LlmOpts, timeoutMs: number)
         temperature: opts.temperature ?? 0.9,
         ...(opts.penalties ? { frequency_penalty: 0.5, presence_penalty: 0.4 } : {}),
         ...(opts.stream ? { stream: true } : {}),
-        reasoning: opts.effort ? { effort: opts.effort, exclude: true } : { exclude: true },
+        reasoning: mainAI === "local" && opts.stream && !THINK_LIVE ? { enabled: false } : opts.effort ? { effort: opts.effort, exclude: true } : { exclude: true },
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -2271,11 +2271,11 @@ const freeModels = (asked?: string[]) => {
 async function askFree(messages: WireMsg[], opts: LlmOpts, timeoutMs: number): Promise<Response> {
   if (mainAI !== "local") return openRouter(messages, opts, timeoutMs);
   try {
-    return await openRouter(messages, opts, Math.min(timeoutMs, 20000));
+    return await openRouter(messages, opts, timeoutMs);
   } catch (first) {
     if (!(first instanceof HttpError && first.code === "text_daily_limit")) {
       await new Promise((ok) => setTimeout(ok, 800));
-      try { return await openRouter(messages, { ...opts, models: ["nvidia/nemotron-3-ultra-550b-a55b:free"] }, Math.min(timeoutMs, 20000)); } catch { /* say so below */ }
+      try { return await openRouter(messages, { ...opts, models: ["nvidia/nemotron-3-ultra-550b-a55b:free"] }, timeoutMs); } catch { /* say so below */ }
     }
     const line = first instanceof HttpError && first.code === "text_daily_limit"
       ? "I've used up today's free lookups, so I can't get that one until they reset."
@@ -2316,7 +2316,7 @@ What you know about your friend:
 His name is ${OWNER_NAME}.
 ${about.join("\n")}`;
 }
-const LOCAL_OPENING: ChatMsg[] = [{ role: "user", content: "hey" }, { role: "assistant", content: "Hey, what's going on?" }];
+const LOCAL_HELLO: ChatMsg = { role: "user", content: "hey" };
 let lastTalkAt = 0;
 /** On the local brain the Portal's processor is shared, so memory work waits for a quiet moment (45 s without him talking). */
 async function whenQuiet() {
@@ -2328,7 +2328,7 @@ function localMessages(userText: string, prepared: Prepared): ChatMsg[] {
   const full = !!localTalk && localTalk.msgs.reduce((n, m) => n + m.content.length, 0) > 4500;
   if (quiet || full) {
     const carry = full && !quiet ? localTalk!.msgs.slice(-4) : [];
-    localTalk = { system: quiet && warmed ? warmed : localSystem(prepared.rows), msgs: quiet ? [...LOCAL_OPENING] : carry, at: quiet ? Date.now() : localTalk!.at };
+    localTalk = { system: quiet && warmed ? warmed : localSystem(prepared.rows), msgs: quiet ? (warmed ? [LOCAL_HELLO, { role: "assistant", content: warmedOpening }] : []) : carry, at: quiet ? Date.now() : localTalk!.at };
     warmed = ""; // used up: he warms up again after the next quiet spell
   } else {
     // anything said through the bigger models since then, so he isn't lost
@@ -2359,12 +2359,12 @@ async function warmLocal() {
   localTalk = null;
   const system = localSystem(await getMemoryRows());
   if (system === warmed) return;
-  // this model can only pick up exactly where it left off, so he warms up on the same opening every conversation starts with
-  const r = await askLocal([{ role: "system", content: system }, ...LOCAL_OPENING], 1);
-  await r.text();
-  if (!localTalk) warmed = system;
+  // this model can only pick up exactly where it left off, so he opens with a line of his own and conversations carry on from it
+  let opening = "";
+  for await (const d of streamDeltas(await askLocal([{ role: "system", content: system }, LOCAL_HELLO], 24))) opening += d;
+  if (!localTalk && opening.trim()) { warmed = system; warmedOpening = opening; }
 }
-let warmed = "";
+let warmed = "", warmedOpening = "";
 setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 60_000);
 /** Small-model cleanup before anything is spoken: no emojis or pet names, no trailing half sentence, no rambling. */
 function tidyLocal(sentence: string, already: number): string {
@@ -5623,7 +5623,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           const code = splitter.blocks.map((b) => `\`\`\`${b.lang}\n${b.code}\n\`\`\``).join("\n\n");
           await addTurn("assistant", code ? `${reply}\n\n${code}`.slice(0, 12000) : reply);
           if (local && localTalk) { // word for word as he wrote it, or the Portal has to read the whole conversation again
-            localTalk.msgs.push({ role: "assistant", content: splitter.raw.trim() || reply }); localTalk.at = Date.now(); }
+            localTalk.msgs.push({ role: "assistant", content: splitter.raw || reply }); localTalk.at = Date.now(); }
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
