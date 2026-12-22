@@ -308,7 +308,7 @@
     html.desk #view-files.inside > header > button:first-child { display: flex; }
     html.desk .page > header > span { flex: 1; min-width: 0; font-size: 26px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     @media (max-height: 700px) { html.desk #side-nav button { min-height: 2.15rem; } html.desk #side-nav { padding-bottom: .4rem; } }
-    html.wide #signin { align-items: center; } html.wide #signin > * { width: 100%; max-width: 380px; }
+    html.wide #signin { align-items: center; } html.wide #signin > :not(.absolute) { width: 100%; max-width: 380px; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
