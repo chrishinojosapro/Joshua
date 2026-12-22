@@ -2335,10 +2335,11 @@ const LOCAL_QUIET = 15 * 60_000;
 const aboutHim = (t: string) => t.replace(new RegExp(`\\b${OWNER_NAME}['’]s\\b`, "g"), "his").replace(new RegExp(`\\b${OWNER_NAME}\\b`, "g"), "he").replace(/(^|[.!?]\s+)(his|he)\b/g, (_m, a, b) => a + b[0].toUpperCase() + b.slice(1));
 const DATED = /\b(january|february|march|april|may \d|june|july|august|september|october|november|december|today|tonight|yesterday|tomorrow|this week|last night|party)\b|\b20\d\d\b/i;
 function localSystem(rows: Memory[]): string {
-  const about = rows
+  const usable = rows
     .filter((m) => ["fact", "long_term", "life_context", "core"].includes(m.kind) && !SHOP_TALK.test(m.content) && !DATED.test(m.content) && new RegExp(`^(?:${OWNER_NAME}|his|mom|dad)\\b`, "i").test(m.content.trim()))
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.importance - a.importance)
-    .slice(0, 6)
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.importance - a.importance);
+  const newest = usable.slice(5).sort((a, b) => Date.parse(b.updated_at ?? b.created_at) - Date.parse(a.updated_at ?? a.created_at)).slice(0, 2);
+  const about = [...usable.slice(0, 5), ...newest]
     .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
   return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.
 
@@ -4746,7 +4747,33 @@ async function recoverTask(userText: string, reply: string) {
   await sendAgentEmail(emails[0]);
 }
 
+// ----- Learning from him on the Portal alone. The small model made things up when asked to write memories ("values persistence
+// in his journey" for "I've been learning guitar"), so his program picks out lasting things and keeps them in his own words.
+const LASTING = [
+  /\bi(?:'m| am) (?:really |also |still )?(?:trying to|learning|starting|moving|getting (?:a|married|my)|working on|working at|allergic|from|scared of|planning|saving|training|studying|into)\b/i,
+  /\bi(?:'ve| have) been \w+ing\b/i,
+  /\bi (?:really |just |always |never |usually |also |absolutely )*(?:like|love|hate|can'?t stand|prefer|enjoy|want to (?!know|talk|hear|see|ask|listen|play|go to bed)|work (?:at|for|as|in)|live|start(?:ed)? (?:my|a|at|working|school)|quit|moved|got (?:a|the|my) (?!lot|minute|second|question)|bought|collect|study|grew up)\b(?! (?:it|that|this|you|them|to know|to talk)\b)/i,
+  /\bmy (?:(?!alarm|timer|music|volume|screen|phone)[\w']+ ){0,3}(?:mom|mother|dad|father|sister|brother|wife|husband|girlfriend|boyfriend|partner|son|daughter|kids?|friend|cousin|aunt|uncle|grandma|grandpa|boss|dog|cat|job|birthday|favorite|car|house|band|name)\b[^?]{0,60}\b(?:is|are|was|has|just|likes?|loves?|hates?|lives?|works?|moved|started|got|died|passed|turns?|named|called)\b/i,
+];
+const NOT_NEWS = /\?|^(?:(?:hey|okay|ok|so|joshua)[, ]+)*(?:what|who|when|where|why|how|which|do|does|did|can|could|would|will|is|are|was|were|should|have you|play|set|turn|stop|show|tell|ask|search|remind|open|call|remember)\b|\b(?:just kidding|i'?m joking|hypothetically|pretend|what if)\b/i;
+const SOON = /\b(?:today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|next|last|this (?:week|month|year)|ago|just)\b/i;
+function lastingWords(userText: string): string | null {
+  const t = userText.replace(/\s+/g, " ").trim();
+  const n = t.split(" ").length;
+  return n >= 4 && n <= 45 && !NOT_NEWS.test(t) && LASTING.some((re) => re.test(t)) ? t : null;
+}
+async function learnFromHim(userText: string) {
+  const said = lastingWords(userText);
+  if (!said) return;
+  const when = SOON.test(said) ? ` (said on ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: TZ })})` : "";
+  await applyMemoryOps([{ kind: "fact", importance: 6, emotion: null, about: null, content: `${OWNER_NAME} told you: "${said}"${when}` }], []);
+  console.log("learned something new about him, in his own words");
+}
 function afterReply(userText: string, reply: string, raw: string, mem: Ranked, turns: Turn[], ctx: Prepared) {
+  if (mainAI === "local" && openRouterOff()) { // everything below asks a bigger model; what he was asked to do is already done
+    background(learnFromHim(userText).then(whenQuiet).then(() => backfillEmbeddings(4)));
+    return;
+  }
   const { remember, forget, emails, spotify: spotifyCmds, code: codeCmds, computer } = splitReply(raw);
   if (computer.length) {
     if (VM_OK) background(queueComputerTasks(computer));
@@ -5471,6 +5498,170 @@ function heardNote(body: Body, userText: string): string {
   return `HOW YOU HEARD HIM JUST NOW: his voice went through speech-to-text, which isn't sure. Its best guess is "${userText.slice(0, 300)}", but it could also have been: ${alts.map((a) => `"${a}"`).join(", ")}. Words may be wrong in all of them. Work out what he most likely said from these and the conversation, answer that, and don't mention the mix-up.`;
 }
 
+// ----- What the Portal's own model can look up by itself (no OpenRouter): his code, his errors, his database, his memories.
+// It reads about 12 words a second, so it never gets a file or a table, only the few lines that answer the question.
+type Known = { note: string; shown: CodeView | null; say?: boolean }; // say: the note is the answer itself, passed on nearly word for word
+const CODE_TALK = /\b(?:code|source|github|repo|commits?|programmed|function|script|index\.(?:ts|html))\b|\bhow (?:do|does|did) (?:you|your)\b(?! (?:feel|doing|like|day|been))|\bhow (?:are|were) you (?:made|built|coded|programmed)\b|\bwhat(?:'s| is| has| have)? (?:you )?(?:changed|new) (?:in|with|about) (?:you|your)\b/i;
+const CODE_NEWS = /\b(?:chang(?:ed?|es)|updates?|updated|commits?|latest|recent(?:ly)?|new)\b/i;
+const ERROR_TALK = /\b(?:glitch\w*|errors?|bugs?|went wrong|crash\w*|broke\w*|froze|not working|joshua_events|event log)\b/i;
+const DATA_TALK = /\b(?:database|pocketbase|tables?|how many (?:memories|messages|conversations)|how much do you remember)\b/i;
+const PAST_TALK = /\b(?:remember|recall|told you|did (?:i|we) (?:say|talk)|we talk(?:ed)? about|what do you know|know about|last (?:week|month|time|night)|yesterday)\b/i;
+/** Asking for a change needs a model that can write code; looking doesn't. */
+const EDIT_ASK = /^(?:(?:hey|okay|ok|so|joshua|please|go|can you|could you|will you|i (?:want|need) you to)[, ]+)*(?:change|fix|edit|update|rewrite|improve|add|remove|delete|make|build|write|create)\b/i;
+const NOTE_STOP = new Set("your you code source work works working how does what where when which that this they them with from about show tell look see can could would joshua chris part file files explain read have has was were the and for are is it its know there inside github function script line lines exactly actually please".split(" "));
+const root = (w: string) => w.toLowerCase().replace(/(?:ings?|ed|es|s)$/, "").slice(0, 7);
+const topicStems = (t: string) => [...new Set((t.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !NOTE_STOP.has(w)).map(root))];
+/** The comment in his code that best explains what was asked about: they're written in plain words, which a small model can use. */
+function codeNotes(files: Record<string, string>, asked: string): { path: string; line: number; text: string }[] {
+  const want = topicStems(asked);
+  if (!want.length) return [];
+  type Block = { path: string; line: number; text: string; stems: Set<string>; name: Set<string> };
+  const blocks: Block[] = [];
+  for (const [path, text] of Object.entries(files)) {
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const start = i; const said: string[] = [];
+      while (i < lines.length && /^\s*(?:\/\/|\/\*\*?|\*)/.test(lines[i])) said.push(lines[i++].replace(/^\s*(?:\/\/+|\/\*+|\*+\/?)\s*/, "").replace(/\*\/\s*$/, "").replace(/^-+\s*/, "").trim());
+      if (!said.length) continue;
+      const t = said.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+      if ((t.match(/(?:^|\s)[a-z']{2,}(?=[\s.,:;]|$)/gi) ?? []).length < 10) continue; // a real sentence, not a list of symbols
+      const next = (lines[i] ?? "").slice(0, 200).replace(/([a-z])([A-Z])/g, "$1 $2");
+      blocks.push({ path, line: start + 1, text: t, stems: new Set((t.toLowerCase().match(/[a-z]{3,}/g) ?? []).map(root)), name: new Set((next.toLowerCase().match(/[a-z]{3,}/g) ?? []).map(root)) });
+    }
+  }
+  const rare = (w: string) => Math.log(1 + blocks.length / (1 + blocks.filter((b) => b.stems.has(w)).length));
+  const worth = new Map(want.map((w) => [w, rare(w)]));
+  return blocks.map((b) => ({ b, s: want.reduce((n, w) => n + (b.stems.has(w) ? worth.get(w)! : 0) + (b.name.has(w) ? worth.get(w)! * 0.6 : 0), 0) }))
+    .filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.b.text.length - b.b.text.length).slice(0, 2).map((x) => ({ path: x.b.path, line: x.b.line, text: x.b.text }));
+}
+const cut = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
+async function lookAtMyself(userText: string): Promise<Known> {
+  if (ERROR_TALK.test(userText)) {
+    const { data } = await db.from("joshua_events").select("at,source,kind,detail").gte("at", new Date(Date.now() - 864e5).toISOString()).order("at", { ascending: false }).limit(30);
+    const seen = new Set<string>();
+    const rows = ((data ?? []) as Glitch[]).filter((g) => !seen.has(g.kind) && !!seen.add(g.kind));
+    return { shown: null, note: rows.length ? `Your error log, last 24 hours, newest first: ${rows.slice(0, 3).map((g) => `${localTime(new Date(g.at), false)}, ${cut(g.detail, 120)}`).join(" | ")}` : "Your error log has nothing in it for the last 24 hours." };
+  }
+  if (CODE_TALK.test(userText) || SHOW_CODE_ASK.test(userText)) {
+    const shown = await codeView(userText).catch(() => null);
+    const files = await codeFiles("").catch(() => null);
+    if (!files) return { shown, note: "You tried to open your code on GitHub just now and couldn't reach it." };
+    const news = CODE_NEWS.test(userText);
+    const found = news ? [] : codeNotes(files, userText);
+    const part = (p: string) => p.endsWith(".html") ? "page" : "brain";
+    const up = shown ? `Your ${part(shown.path)} code is on the screen now, lines ${shown.start} to ${shown.end}. ` : "";
+    if (found.length) return { shown, note: `${up}You opened your own code. Your ${part(found[0].path)} code, line ${found[0].line}, says: ${cut(found[0].text, 230)}` };
+    await Promise.race([refreshCode(), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+    const size = Object.entries(files).map(([p, t]) => `your ${part(p)} is ${t.split("\n").length} lines`).join(" and ");
+    return { shown, note: `${up}You opened your own code on GitHub: ${size}. ${code.commits.length ? `Latest changes: ${code.commits.slice(0, news ? 3 : 1).map((c) => `${cut(c.message, 100)} (${c.date ? ageLabel(c.date) : "recently"})`).join("; ")}.` : ""}` };
+  }
+  if (DATA_TALK.test(userText)) {
+    const d = await Promise.race([selfInspect().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 3000))]) ?? self.data;
+    const n = (o: unknown, k: string) => (o as Record<string, unknown> | undefined)?.[k];
+    return { shown: null, note: d ? `Your database on the Portal: ${n(d.memory, "active")} memories, ${n(d.turns, "total")} saved messages, ${((d.tables ?? []) as unknown[]).length} tables, ${d.database_size ?? "size unknown"}.` : "You tried to check your database just now and it didn't answer." };
+  }
+  {
+    const { data } = await db.rpc("joshua_recall", { q: userText, max_turns: 6, max_memories: 6 });
+    const rows = ((data ?? []) as Recall[]).filter((r) => r.source === "memory" || r.role === "user");
+    const lines = [...rows.filter((r) => r.source === "memory").slice(0, 3), ...rows.filter((r) => r.source === "turn").slice(0, 1)]
+      .map((r) => `${ageLabel(r.created_at)}, ${r.source === "turn" ? "he told you" : "you saved"}: ${cut(aboutHim(r.content), 110)}`);
+    return { shown: null, note: lines.length ? `From your memories: ${lines.join(" | ")}` : "You looked through your memories and found nothing about that." };
+  }
+}
+const plainAsk = (t: string) => t.trim().replace(/[.!?]+$/, "").replace(/^(?:(?:hey|okay|ok|so|um|joshua|please|can you|could you|will you|would you|i (?:want|need) you to|go ahead and)[, ]+)+/i, "").replace(/,? please$/i, "").trim();
+/** Which Spotify command he asked for, read straight from his words. */
+function musicPlan(q: string): SpotifyCmd | "now" | null {
+  const c = (action: string, arg = "", kind = ""): SpotifyCmd => ({ action, arg, kind });
+  let m: RegExpExecArray | null;
+  if (/^what(?:'s| is)(?: this)?(?: song)?(?: that(?:'s| is))? playing\b|^what song\b|^what(?:'s| is) this song\b/i.test(q)) return "now";
+  if (/^(?:pause|stop)(?: the| my)? ?(?:music|song|spotify|it|playback)?$/i.test(q)) return c("pause");
+  if (/^(?:skip|next)\b(?: (?:this|the|to the next))*(?: (?:song|track|one))?$/i.test(q)) return c("next");
+  if (/^(?:go back a song|previous(?: song| track)?|last song)$/i.test(q)) return c("previous");
+  if (/\bvolume\b|^(?:louder|quieter)\b|^turn (?:it|the music|that) (?:up|down)\b/i.test(q)) return c("volume", (m = /\b(\d{1,3})\b/.exec(q)) ? m[1] : /\b(?:up|louder|raise)\b/i.test(q) ? "up" : "down");
+  if (/\bshuffle\b/i.test(q) && q.split(" ").length <= 6) return c("shuffle", /\boff\b|\bstop\b/i.test(q) ? "off" : "on");
+  if ((m = /^queue(?: up)? (.+)$/i.exec(q)) || (m = /^(?:add|put) (.+?) (?:to|in|on) (?:the |my )?queue$/i.exec(q))) return c("queue", m[1]);
+  if (/^(?:resume|unpause|play)(?: (?:the |some |my )?(?:music|song|spotify|it))?$/i.test(q)) return c("play");
+  if ((m = /^(?:play|put on|throw on) (?:me |us )?(?:some |the song |a song called )?(.+?)(?: on spotify)?$/i.exec(q))) {
+    const kind = /\bplaylist\b/i.test(m[1]) ? "playlist" : /\balbum\b/i.test(m[1]) ? "album" : "";
+    return c("play", kind ? m[1].replace(/\b(?:my|the|playlist|album|called)\b/gi, " ").replace(/\s+/g, " ").trim() : m[1], kind);
+  }
+  return null;
+}
+const did = (note: string): Known => ({ note: /[.!?…]$/.test(note) ? note : `${note}.`, shown: null, say: true });
+/** A tool his own program can run from what Chris said, with no other AI: the Portal's model then tells him how it went. */
+function localPlan(userText: string): (() => Promise<Known>) | null {
+  const q = plainAsk(userText);
+  let m: RegExpExecArray | null;
+  const music = musicPlan(q);
+  if (music && SPOTIFY_OK) return async () => {
+    try {
+      if (music === "now") {
+        const now = await spotifyNow() as { playing?: { title: string; artist: string; isPlaying: boolean } | null };
+        return did(now.playing ? `${now.playing.isPlaying ? "This is" : "It's paused on"} ${now.playing.title} by ${now.playing.artist}.` : "Nothing's playing on Spotify right now.");
+      }
+      const done = await runSpotify(music);
+      spotify.last = done; spotify.lastAt = Date.now();
+      console.log(`spotify: ${done}`);
+      return did(`${done.replace(/^Started/, "Playing")}.`);
+    } catch (e) {
+      const why = e instanceof SpotifyError ? e.message : "Spotify didn't answer";
+      console.error(`spotify failed: ${why}`);
+      return did(`That didn't work: ${why.replace(new RegExp(`\\b${OWNER_NAME}\\b`, "g"), "you").replace(/\b(?:he|you) needs\b/gi, "you need").replace(/([.!?] )you\b/g, "$1You").replace(/\bhis\b/g, "your")}.`);
+    }
+  };
+  if (EDIT_ASK.test(q) && /\b(?:your|yourself|code|page|script|app|website)\b/i.test(q)) return null; // writing code takes a bigger model
+  if ((m = new RegExp(`^(?:e-?mail|ask|tell|have|get|message) ${AGENT_NAME}(?: to| that)? (.{4,})$`, "i").exec(q)) && EMAIL_OK) {
+    const task = m[1];
+    return async () => {
+      const subject = cut(task, 70);
+      await sendAgentEmail({ subject, body: `${OWNER_NAME} asked: ${task}` });
+      const { data } = await db.from("joshua_agent_tasks").select("status").eq("subject", subject).order("sent_at", { ascending: false }).limit(1);
+      return did(data?.[0]?.status === "failed" ? `That didn't go through to ${AGENT_NAME}.` : `I sent that to ${AGENT_NAME}. I'll know more when he answers.`);
+    };
+  }
+  if (new RegExp(`\\b${AGENT_NAME}\\b`, "i").test(q)) return async () => {
+    await Promise.race([agentContext(userText).catch(() => null), new Promise((r) => setTimeout(r, 5000))]);
+    const { data } = await db.from("joshua_agent_tasks").select("*").not("id", "like", "vm:%").order("sent_at", { ascending: false }).limit(1);
+    const t = data?.[0] as { subject?: string; status?: string; response?: string; sent_at?: string } | undefined;
+    if (!t) return did(`I haven't sent ${AGENT_NAME} anything yet.`);
+    return did(t.response ? `${AGENT_NAME} answered about "${cut(t.subject ?? "", 60)}": ${cut(t.response, 260)}` : `${AGENT_NAME} hasn't answered about "${cut(t.subject ?? "", 60)}" yet${t.sent_at ? `. I sent it ${ageLabel(t.sent_at)}` : ""}.`);
+  };
+  if ((m = /^(?:have|tell|ask|get) your (?:own )?computer(?: to)? (.{4,})$/i.exec(q)) && VM_OK) { const task = m[1]; return async () => { await queueComputerTasks([task]); return did("I gave that to my computer. It usually takes a few minutes."); }; }
+  if ((m = /^(?:always |please )?(?:remember|don'?t (?:ever )?forget|never forget)(?: this)?(?: forever)?[:,]?(?: that)? (?!when\b|how\b|what\b|who\b|the time\b)(.{4,})$/i.exec(q)) && !/\?\s*$/.test(userText)) {
+    const what = m[1];
+    return async () => { await pinMemory({ about: null, content: `${OWNER_NAME} asked you to remember: "${cut(what, 400)}"` }); return did("Got it, I saved that for good."); };
+  }
+  if (/\bgithub\b|\bworkflows?\b|\bcommits?\b/i.test(q) && GH_OK) return async () => {
+    const lines = (await githubActivity()).split("\n");
+    const at = lines.indexOf("Workflow runs:");
+    const clean = (l: string) => cut(l.replace(/^- (?:[0-9a-f]{7} by [^,]+, )?/, "").replace(/ on [0-9a-f]{7}/, ""), 110);
+    const commits = lines.slice(2, at < 0 ? 5 : Math.min(at, 5)).map(clean);
+    return { shown: null, note: at < 0 ? cut(lines[0], 200) : `You checked your GitHub just now. Latest changes: ${commits.join("; ")}.${lines[at + 1] ? ` Latest run: ${clean(lines[at + 1])}.` : ""}` };
+  };
+  if (ERROR_TALK.test(q) || CODE_TALK.test(q) || SHOW_CODE_ASK.test(q) || DATA_TALK.test(q)) return () => lookAtMyself(userText);
+  if (/\b(?:weather|forecast|temperature|raining|going to rain|snowing)\b/i.test(q)) return async () => {
+    m = /\b(?:in|for|at) ([a-z][a-z .,'-]+?)(?: (?:right now|now|today|tonight|tomorrow|this week|this weekend))?$/i.exec(q);
+    const place = m && !/^(?:the|this|today|tomorrow|tonight)\b/i.test(m[1]) ? m[1] : HOME_PLACE;
+    const when = /\btomorrow\b/i.test(q) ? "tomorrow" : /\bweek|\bdays\b/i.test(q) ? "week" : "now";
+    const lines = (await weatherReport(place, when)).split("\n").map((l) => l.replace(/;?\s*sunrise.*$/i, "").replace(/, humidity.*$/i, "").replace(/°[CF]/g, ""));
+    return did(cut(lines.length < 2 ? lines[0] : (when === "tomorrow" ? lines.slice(2, 3) : when === "week" ? lines.slice(2, 5) : lines.slice(1, 3)).join(". ").replace(/ chance of rain or snow/g, " chance of rain"), 320));
+  };
+  const about = (m = /^(?:search|google|look up|look online|find out|do a search|search up)(?: (?:the )?(?:web|internet|online|google))?(?: for| about)? (.{2,})$/i.exec(q)) ? m[1]
+    : /\b(?:news|scores?|stock|headlines)\b|\bprice of\b/i.test(q) ? q.replace(/^(?:tell me|give me|what(?:'s| is| are)) /i, "")
+    : q.split(" ").length >= 4 && /^(?:who|when|where|what|which|how)(?:'s|'re)?\b/i.test(q) && !/\b(?:i|i'm|i've|my|me|mine|we|our|us|you|you're|your|yours|this|that|it)\b/i.test(q) ? q : "";
+  if (about) return async () => {
+    console.log(`web search: "${about}"`);
+    const found = await webSearch(about);
+    const first = found.split("\n").find((l) => /^Summary:|^1\.|^- /.test(l));
+    return did(first ? cut(first.replace(/^Summary:\s*|^1\.\s*|^- /, ""), 340) : "I searched, but nothing useful came up.");
+  };
+  if (PAST_TALK.test(q)) return () => lookAtMyself(userText);
+  return null;
+}
+/** The note is written to him ("Your code…"); this is how he'd say it himself, if his model gets it wrong. */
+const asMe = (all: string): string => { const at = all.indexOf(", says: "); return at < 0 ? mine(all) : mine(all.slice(0, at)) + all.slice(at); }; // a line of code is quoted as it is
+const mine = (t: string) => t.replace(/\bYour\b/g, "My").replace(/\byour\b/g, "my").replace(/\bYou\b/g, "I").replace(/\byou\b/g, "I").replace(/\btold I\b/g, "told me").replace(/\b[Hh]e told me\b/g, "you told me").replace(/(: )(?:He is|he is)\b/g, "$1you are").replace(/(: )(?:He|he)\b/g, "$1you").replace(/(: )(?:His|his)\b/g, "$1your");
+
 async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>): Promise<Response> {
   // announce: Joshua speaks up on his own because his agent replied (no message from Chris)
   const announce = body.announce === true;
@@ -5485,7 +5676,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const frames = announce || alone ? [] : readFrames(body);
   if (!announce && !frames.length) {
     const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null)
-      ?? (!alone ? null : NEEDS_HELP.test(userText) || MUSIC_ASK.test(userText) || MEMORY_CMD.test(userText) || WRITE_CODE_ASK.test(userText) || SHOW_CODE_ASK.test(userText) ? "I can't do that one while OpenRouter's off."
+      ?? (!alone || localPlan(userText) && localEngine()?.ready() ? null : NEEDS_HELP.test(userText) || MUSIC_ASK.test(userText) || MEMORY_CMD.test(userText) || WRITE_CODE_ASK.test(userText) || SHOW_CODE_ASK.test(userText) ? "I can't do that one while OpenRouter's off."
         : localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute.");
     if (instant) {
       await addTurn("user", userText);
@@ -5545,7 +5736,14 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   if (seen) console.log(`video: eyes saw: ${seen.slice(0, 140)}`);
   // writing code is worth a moment of thought; everything else answers right away
   const quick = !WRITE_CODE_ASK.test(userText);
-  const ask = (extra: WireMsg[] = []): Promise<Response> => {
+  const plan = alone && local ? localPlan(userText) : null;
+  let known: Known | null = null;
+  const ask = async (extra: WireMsg[] = []): Promise<Response> => {
+    if (plan && !extra.length) {
+      known ??= await plan().catch((e): Known => { console.error("lookup failed:", e instanceof Error ? e.message : e); return did("I tried, but that didn't answer just now."); });
+      if (!known.say) known = { ...known, note: asMe(known.note), say: true };
+      return await askLocal(localMessages(handoff(userText, known.note), prepared, 1200), 150, 0.2);
+    }
     if (local && !extra.length) {
       return askLocal(localMessages(userText, prepared)).catch((e) => {
         console.error("the local brain didn't answer; using a free OpenRouter model:", e instanceof Error ? e.message : e);
@@ -5562,7 +5760,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   };
   took.context = Date.now() - t0;
   const [upstream] = await Promise.all([
-    timed("model", ask()),
+    plan ? Promise.resolve(null) : timed("model", ask()), // (a lookup starts below, once he's said "one sec")
     announce ? Promise.resolve() : addTurn("user", userText),
   ]);
   console.log(`reply timing${local ? " (local brain)" : fast ? " (quick model)" : ""}${mainAI === "local" && !local ? " (OpenRouter free)" : ""} (ms from request): ${Object.entries(took).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${v}`).join(", ")}`);
@@ -5589,15 +5787,15 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       let by: WroteBy | null = null, ready = false;
       const canned = (line: string) => { ready = true; onSentence(line); ready = false; };
       const holdOn = () => { // the handoff takes a few seconds, so he isn't left in silence
-        if (!relay || announce || !wantVoice || held || listenerGone) return;
+        if (!(relay || plan) || announce || !wantVoice || held || listenerGone) return;
         passing = true; canned(HOLD_ON[Math.floor(Math.random() * HOLD_ON.length)]); passing = false;
         held = 1;
       };
       const onSentence = (sentence: string) => {
         // background noise, the TV, other people talking: he chose not to answer
         if (/^\(?\s*(?:nothing|no reply|silence|stay(?:ing)? quiet)\s*\)?\.?$/i.test(sentence.trim())) { stayedQuiet = true; return; }
-        if (relay && !passing) { helperSaid.push(sentence); holdOn(); return; }
-        if (local) { sentence = tidyLocal(sentence, spoken.length); if (!sentence) return; }
+        if ((relay || plan) && !passing) { helperSaid.push(sentence); if (!plan) holdOn(); return; }
+        if (local && !plan) { sentence = tidyLocal(sentence, spoken.length); if (!sentence) return; }
         spoken.push(sentence);
         const index = spoken.length - 1;
         const who = ready || !by ? READY_MADE : by;
@@ -5619,7 +5817,9 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       const splitter = new SentenceSplitter(onSentence, onCode);
       if (shown) send({ t: "code", ...shown });
       try {
-        let up = upstream;
+        if (plan) holdOn();
+        let up = upstream ?? await ask().catch((e) => { console.error("the local brain didn't answer:", e instanceof Error ? e.message : e); return new Response("data: [DONE]\n\n"); });
+        if ((known as Known | null)?.shown) send({ t: "code", ...(known as unknown as Known).shown });
         const extra: WireMsg[] = [];
         let lookups = 0;
         let retried = false;
@@ -5655,7 +5855,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             continue;
           }
           // the model answered with nothing at all: ask once more
-          if (!said.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim() && !retried) {
+          if (!plan && !said.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim() && !retried) {
             retried = true;
             console.error("empty answer from the model; asking again");
             logGlitch("ai_empty", "the AI model sent back an empty answer, so he asked it again");
@@ -5668,7 +5868,15 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (!interrupted) {
           splitter.end();
           // only hidden commands (like starting a code change): say a short line instead of nothing
-          const nothingYet = () => !(relay ? helperSaid : spoken).join("").trim();
+          if (plan && known) { // checked before he says it, the same way as anything passed on from OpenRouter
+            const k = known as Known;
+            const said = helperSaid.map((x) => tidyLocal(x, 0)).filter(Boolean).slice(0, 5).join(" ");
+            const wrong = !said || madeUpNumber(said, `${k.note} ${userText}`) || lostIt(said, k.note);
+            if (wrong) console.error("the local brain changed the answer; saying what the lookup found instead");
+            passing = true;
+            if (wrong) canned(k.note); else for (const x of helperSaid.map((l) => tidyLocal(l, 0)).filter(Boolean).slice(0, 5)) onSentence(x);
+          }
+          const nothingYet = () => !(relay ? helperSaid : spoken.slice(held)).join("").trim();
           if (nothingYet() && splitter.blocks.length) canned("It's up on your canvas.");
           if (nothingYet()) {
             const fallback = silentReplyFallback(splitter.raw);
