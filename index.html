@@ -392,6 +392,12 @@
     #view-chat .prose-light code:not(pre code) { background: rgba(66, 133, 244, .2); color: #d3e3fd; }
     #view-voice { filter: none; }
     #greeting-name { background: var(--gem); -webkit-background-clip: text; background-clip: text; color: transparent !important; width: fit-content; font-size: 15px !important; font-weight: 600; }
+    /* Sign-in, centered: one narrow column in the middle of the page. */
+    #signin { align-items: center; }
+    #signin form { width: 100%; max-width: 340px; margin: 0 auto; text-align: center; }
+    #signin form > .j-logo { width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 22px; }
+    #signin form h1 { margin-bottom: 26px; }
+    #signin form input { text-align: center; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
