@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
   <title>Joshua — AI Assistant</title>
   <style>
     html, body {
@@ -673,6 +674,7 @@
             <span class="text-xs text-white/90">Speak Joshua's replies aloud</span>
             <input id="settings-tts-toggle" type="checkbox" class="accent-indigo-500 w-4 h-4 rounded" />
           </label>
+          <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
             Save Changes
           </button>
@@ -695,6 +697,21 @@
       </a>
     </div>
 
+    <!-- PUBLIC LINK -->
+    <div id="public-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
+      <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between"><h3 id="pl-title" class="font-display font-semibold text-white text-base">Public link</h3><button type="button" onclick="closePublic()" aria-label="Close" class="p-2 rounded-full text-night-muted hover:text-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>
+        <div role="status" class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="pl-state" class="text-sm font-semibold text-white">Checking…</p><p id="pl-note" class="text-xs text-night-muted mt-1.5 leading-relaxed break-words"></p></div>
+        <form id="pl-form" onsubmit="savePublic(event)" class="hidden space-y-3">
+          <div><label for="pl-pass" class="block text-xs text-night-muted mb-1.5">Public password, different from the one at home</label><input id="pl-pass" type="password" autocomplete="new-password" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <div><label for="pl-key" class="block text-xs text-night-muted mb-1.5">GitHub key for the Joshua repository only</label><input id="pl-key" type="password" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <button class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Save and turn on</button>
+        </form>
+        <p id="pl-err" role="alert" class="text-xs text-red-300"></p>
+        <button type="button" id="pl-out" onclick="publicOut(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80">Sign out all public devices</button>
+        <button type="button" id="pl-off" onclick="publicOff(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-red-300 font-medium text-xs">Turn off the public link</button>
+      </div>
+    </div>
     <!-- ADD / EDIT AUTOMATION -->
     <div id="auto-modal" role="dialog" aria-modal="true" aria-labelledby="au-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
       <form onsubmit="saveAuto(event)" class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
@@ -801,11 +818,45 @@
     // ---------- connection to the Portal ----------
     const $ = id => document.getElementById(id);
     let es = null, ls = null, live = false, taken = false, chain = Promise.resolve(), events = [], status = {}, logins = [], localLink = false, openSteps = new Set(), shown = 0;
-    const post = async (u, b = {}) => { const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null); if (!r) return { error: 'Cannot reach the Portal.' }; if (r.status === 401 && u !== '/login') showSignIn(true); return r.json().catch(() => ({ error: 'The Portal sent an unreadable reply.' })); };
+    const AWAY = location.hostname.endsWith('github.io'), PORTAL_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbqBiqjfwjM9hdkwHBuIffT9f4wGt1x/6V8GNGPxj14CWwo2Ek2oQnsl1VbKlUNUmmIsGfFwOqu5naJj9Hcqr5A==', TOKEN = 'joshua_portal_token';
+    const ADDRESS = ['https://api.github.com/repos/chrishinojosapro/Joshua/contents/portal.json?ref=portal-address', 'https://raw.githubusercontent.com/chrishinojosapro/Joshua/portal-address/portal.json'];
+    let base = '', finding = null; const keep = { get: () => { try { return localStorage.getItem(TOKEN) || ''; } catch (e) { return ''; } }, set: v => { try { v ? localStorage.setItem(TOKEN, v) : localStorage.removeItem(TOKEN); } catch (e) {} } };
+    // Only talk to an address that proves it holds the Portal's own key.
+    async function isPortal(url) {
+      try {
+        const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''), host = new URL(url).host, bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        const r = await (await fetch(url + '/who', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nonce }), signal: AbortSignal.timeout(12000) })).json(); if (r.host !== host) return false;
+        const key = await crypto.subtle.importKey('spki', bytes(PORTAL_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, bytes(r.sig), new TextEncoder().encode(`joshua|${nonce}|${host}`));
+      } catch (e) { return false; }
+    }
+    const findPortal = () => finding ??= (async () => {
+      for (const a of ADDRESS) try { const r = await fetch(a, { headers: a.includes('api.github') ? { accept: 'application/vnd.github.raw+json' } : {}, cache: 'no-store', signal: AbortSignal.timeout(12000) }); if (!r.ok) continue; const { url } = await r.json(); if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url) && await isPortal(url)) return base = url; } catch (e) {}
+      return base = '';
+    })().finally(() => { finding = null; });
+    class Poll { // stands in for EventSource, which the public link cannot carry
+      constructor(kind) { this.kind = kind; this.readyState = 1; this.run(); }
+      close() { this.readyState = 2; this.stop?.abort(); }
+      async run() {
+        let id = null, wait = 2000;
+        while (this.readyState !== 2) {
+          this.stop = new AbortController(); const t = setTimeout(() => this.stop.abort(), 45000), r = await post('/poll', { kind: this.kind, id }, this.stop.signal); clearTimeout(t);
+          if (this.readyState === 2) return;
+          if (!r.items) { id = null; this.onerror?.(); await new Promise(k => setTimeout(k, wait)); wait = Math.min(wait * 2, 60000); if (this.kind === 'events' && wait > 4000) await findPortal(); continue; }
+          if (r.id !== id) this.onopen?.(); id = r.id; wait = 2000; for (const data of r.items) this.onmessage?.({ data });
+        }
+      }
+    }
+    const post = async (u, b = {}, signal) => { if (AWAY && !base) return { error: 'Cannot reach the Portal.' }; const r = await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json', ...(AWAY && u !== '/login' ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: JSON.stringify(b), signal }).catch(() => null); if (!r) return { error: 'Cannot reach the Portal.' }; if (r.status === 401 && u !== '/login') showSignIn(true); return r.json().catch(() => ({ error: 'The Portal sent an unreadable reply.' })); };
     function showSignIn(on) { $('signin').classList.toggle('hidden', !on); if (on) { es && es.close(); es = null; $('si-pass').focus(); } }
-    async function signIn(e) { e.preventDefault(); const r = await post('/login', { password: $('si-pass').value }); $('si-err').textContent = r.error || ''; if (r.ok) { $('si-pass').value = ''; connect(); } }
+    async function signIn(e) { e.preventDefault(); if (AWAY && !base) { await startAway(); if (!base) return; } const r = await post('/login', { password: $('si-pass').value }); $('si-err').textContent = r.error || ''; if (r.ok) { if (r.token) keep.set(r.token); $('si-pass').value = ''; connect(); } }
+    async function startAway() {
+      const say = t => { $('si-err').textContent = t; }; $('signin').classList.remove('hidden'); say('Looking for your Portal…'); await findPortal();
+      if (!base) { say('Your Portal isn’t answering. It may be off or restarting. Trying again in a minute.'); clearTimeout(startAway.t); startAway.t = setTimeout(() => { if (!base) startAway(); }, 60000); return; }
+      say(''); if (keep.get()) connect(); else showSignIn(true);
+    }
     function connect() {
-      es && es.close(); es = new EventSource('/events');
+      es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
       es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
@@ -898,6 +949,20 @@
     function removeLogin(b) { const id = editing?.id; twice('login', b, 'Remove', async () => { const r = await loadLogins({ do: 'delete', id }); if (r.error) $('lg-err').textContent = r.error; else { closeLogin(); showToast('Password removed'); } }); }
     function forgetSites(b) { twice('sites', b, 'Sign the browser out of all websites', async () => { const r = await post('/browser', { do: 'forget' }); showToast(r.error || 'Signed out of all websites'); }); }
 
+    // ---------- public link ----------
+    async function openPublic() { closeSettings(); $('pl-pass').value = $('pl-key').value = $('pl-err').textContent = ''; $('public-modal').classList.remove('hidden'); await loadPublic(); }
+    function closePublic() { $('public-modal').classList.add('hidden'); clearTimeout(loadPublic.t); $('pl-pass').value = $('pl-key').value = ''; }
+    async function loadPublic(b = { do: 'status' }) {
+      const r = await post('/public', b); clearTimeout(loadPublic.t); if (r.error && !r.state) { $('pl-err').textContent = r.error; return r; }
+      const on = r.state !== 'off'; $('pl-state').textContent = { off: 'Off', starting: 'Connecting…', on: 'On', problem: 'Not connected' }[r.state]; $('pl-state').className = 'text-sm font-semibold ' + (r.state === 'on' ? 'text-teal-300' : r.state === 'problem' ? 'text-red-300' : 'text-white');
+      $('pl-note').textContent = r.error || (r.state === 'on' ? `Joshua works at chrishinojosapro.github.io/Joshua. ${r.devices} ${r.devices === 1 ? 'device is' : 'devices are'} signed in there.` : r.state === 'starting' ? 'This takes about a minute.' : r.local ? 'Nobody can reach Joshua from outside your home.' : 'To set this up, open Joshua from the Mac over the USB cable.');
+      $('pl-form').classList.toggle('hidden', !r.local); $('pl-pass').placeholder = r.set ? 'Leave empty to keep it' : 'At least 14 characters'; $('pl-key').placeholder = r.set ? 'Leave empty to keep it' : 'github_pat_…'; $('pl-off').classList.toggle('hidden', !on); $('pl-out').classList.toggle('hidden', !r.devices);
+      if (!$('public-modal').classList.contains('hidden')) loadPublic.t = setTimeout(() => loadPublic(), 4000); return r;
+    }
+    async function savePublic(e) { e.preventDefault(); $('pl-err').textContent = ''; const r = await loadPublic({ do: 'save', password: $('pl-pass').value, key: $('pl-key').value }); if (r.ok) $('pl-pass').value = $('pl-key').value = ''; else loadPublic(); }
+    function publicOff(b) { twice('publicoff', b, 'Turn off the public link', async () => { const r = await loadPublic({ do: 'off' }); showToast(r.error || 'The public link is off'); }); }
+    function publicOut(b) { twice('publicout', b, 'Sign out all public devices', async () => { const r = await loadPublic({ do: 'signout' }); showToast(r.error || 'Signed out'); }); }
+
     // ---------- memory ----------
     let busyId = null, memories = [], autos = [], editAuto = null, plan = {};
     async function loadMemory(b = { do: 'list' }) { const r = await post('/memory', b); if (r.memory) { memories = r.memory; renderMemory(); } return r; }
@@ -937,7 +1002,7 @@
     function updateBrowser(b) {
       taken = !!b.taken; $('live-card').classList.toggle('hidden', !b.open); $('live-url').textContent = $('br-url').textContent = b.url === 'about:blank' ? 'New tab' : (b.url || 'The browser is closed');
       $('br-take').textContent = taken ? 'Give back' : 'Take over'; $('br-take').classList.toggle('hidden', !b.open); $('br-ctl').classList.toggle('hidden', !taken); $('br-hint').classList.toggle('hidden', taken || !b.open); $('br-img').style.outline = taken ? '3px solid #818cf8' : '';
-      if (b.open && !ls) { ls = new EventSource('/live'); ls.onmessage = m => { $('br-img').src = $('live-img').src = 'data:image/jpeg;base64,' + m.data; }; }
+      if (b.open && !ls) { ls = AWAY ? new Poll('live') : new EventSource('/live'); ls.onmessage = m => { $('br-img').src = $('live-img').src = 'data:image/jpeg;base64,' + m.data; }; }
       if (!b.open && ls) { ls.close(); ls = null; $('br-img').removeAttribute('src'); $('live-img').removeAttribute('src'); if (state.currentView === 'browser') switchView('chat'); }
     }
     async function openBrowser() { closeDrawer(); if (!status.browser?.open) { showToast('Opening the browser…'); const r = await act({ do: 'open' }); if (r.error) { showToast(r.error); return; } } switchView('browser'); }
@@ -961,8 +1026,8 @@
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
           const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closeSettings(); closeDrawer(); closeLightbox(); } });
-      if (location.hostname.endsWith('github.io')) { $('signin').classList.remove('hidden'); $('si-pass').closest('form').innerHTML = '<h1 class="font-display text-[21px] font-semibold text-white">Joshua runs on your Portal</h1><p class="text-sm text-night-muted">This is a copy of the app. To use it, open the address of your Portal on your home Wi-Fi.</p>'; return; }
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeSettings(); closeDrawer(); closeLightbox(); } });
+      if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
     function openSettings() { els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
