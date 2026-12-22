@@ -339,6 +339,7 @@
     #view-chat .bento-shimmer { background: linear-gradient(110deg, #1a1d27 25%, #2a2e3d 45%, #1a1d27 65%); background-size: 200% 100%; }
     html.desk #view-chat > div { border-top: 0; }
     html.wide #home-ask { background: #1a1d27; border: 1px solid rgba(255, 255, 255, .14); } #home-ask input { color: #fff; color-scheme: dark; } #home-ask input::placeholder { color: #a3aabb; }
+    .j-logo { background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); overflow: hidden; } .j-logo svg { display: block; width: 100%; height: 100%; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -811,7 +812,7 @@
     <aside id="history-drawer" class="absolute inset-y-0 left-0 w-72 bg-[#131620] border-r border-white/10 z-40 transform -translate-x-full transition-transform duration-300 ease-out flex flex-col">
       <div class="p-5 flex items-center justify-between border-b border-white/10">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 flex items-center justify-center text-xs font-bold text-white shadow-md">J</div>
+          <div class="w-8 h-8 rounded-xl j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div>
           <span class="font-display font-semibold text-white">Joshua</span>
         </div>
         <button onclick="closeDrawer()" class="p-1.5 rounded-full text-night-muted hover:text-white hover:bg-white/10">
@@ -945,7 +946,7 @@
     <!-- SIGN IN TO THE APP -->
     <div id="signin" class="hidden absolute inset-0 z-[60] bg-night-bg flex flex-col justify-center px-7">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
-      <form onsubmit="signIn(event)" class="relative space-y-4"><div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 flex items-center justify-center text-white font-display font-bold text-lg shadow-lg">J</div><h1 class="font-display text-[21px] font-semibold text-white">Sign in to Joshua</h1><div><label for="si-pass" class="block text-xs text-night-muted mb-1.5">Your page password</label><input id="si-pass" type="password" autocomplete="current-password" class="w-full bg-night-card border border-white/15 rounded-xl px-3.5 py-3 text-sm text-white focus:outline-none focus:border-indigo-400" /></div><p id="si-err" role="alert" class="text-xs text-red-300"></p><button class="w-full py-3 rounded-full bg-white text-[#11131a] font-semibold text-sm">Sign in</button></form>
+      <form onsubmit="signIn(event)" class="relative space-y-4"><div class="w-12 h-12 rounded-2xl j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><h1 class="font-display text-[21px] font-semibold text-white">Sign in to Joshua</h1><div><label for="si-pass" class="block text-xs text-night-muted mb-1.5">Your page password</label><input id="si-pass" type="password" autocomplete="current-password" class="w-full bg-night-card border border-white/15 rounded-xl px-3.5 py-3 text-sm text-white focus:outline-none focus:border-indigo-400" /></div><p id="si-err" role="alert" class="text-xs text-red-300"></p><button class="w-full py-3 rounded-full bg-white text-[#11131a] font-semibold text-sm">Sign in</button></form>
     </div>
 
     <!-- Toast Notification Container -->
@@ -1098,7 +1099,7 @@
     function toggleStep(id) { openSteps.has(id) ? openSteps.delete(id) : openSteps.add(id); renderChatMessages(); }
     function renderChatMessages() {
       const box = els.chatScroll, low = box.scrollHeight - box.scrollTop - box.clientHeight < 140 || !shown, { messages } = getActiveChat();
-      if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 flex items-center justify-center text-white font-display font-bold text-lg shadow-lg shadow-indigo-500/20 mb-3">J</div><h3 class="font-display font-semibold text-gray-800 text-base">Ask Joshua anything</h3><p class="text-xs text-gray-500 mt-1 max-w-[240px]">Type a message below, attach an image, or tap the mic to speak.</p></div>`; shown = 0; return; }
+      if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><div class="w-12 h-12 rounded-2xl mb-3 j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><h3 class="font-display font-semibold text-gray-800 text-base">Ask Joshua anything</h3><p class="text-xs text-gray-500 mt-1 max-w-[240px]">Type a message below, attach an image, or tap the mic to speak.</p></div>`; shown = 0; return; }
       const initial = escapeHtml((state.userName ? state.userName[0] : 'U').toUpperCase());
       let html = messages.map((m, i) => {
         const pop = i >= shown ? 'msg-pop' : '';
