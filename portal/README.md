@@ -29,3 +29,10 @@ Files here: `pbclient.mjs` (supabase-js style client on PocketBase, plus `db.sch
 `server.mjs` runs LFM2.5 1.2B with llama.cpp when local mode is on ("switch to the local brain"). It loads about 20 seconds after a
 start, only with 950 MB available, and rests for 5 minutes if less than 350 MB is left; OpenRouter's free models answer meanwhile.
 `touch ~/joshua/.local-ai-off` keeps it from loading at all. The Portal's other apps are turned off to make room for it.
+
+### The coding model
+
+With OpenRouter off, "change your page to ..." runs `~/models/LFM3-1.7B-Agentic-Coding-Q4_K_M.gguf` (made on the Portal from the
+Q8_0 file with `llama-quantize --allow-requantize`). It works with four tools (grep, read, edit, done) on copies of `index.html` and
+`index.ts`. The chat model is unloaded meanwhile, because both don't fit. A finished change is
+pushed to GitHub and goes live on its own; "undo that change" takes it back.

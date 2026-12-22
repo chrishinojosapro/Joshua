@@ -4126,10 +4126,116 @@ function diffStats(files: ChangeFile[] | null | undefined): string {
   }).join(", ");
 }
 
+// ----- Writing code with only the Portal: a small coding model with tools, on copies of the two files
+type PortalCoder = { installed(): boolean; busy: boolean; why: string; url: string; start(): Promise<void>; stop(): void; check?(code: string): Promise<string> };
+// deno-lint-ignore no-explicit-any
+const portalCoder = (): PortalCoder | null => (globalThis as any).__joshuaCoder ?? null;
+const coding = { since: 0, cancelled: false, asked: 0 };
+/** Changes one line. A small model often miscopies a long line, so when its text isn't there, only the words that differ are swapped. */
+function editLine(text: string, line: number, from: string, to: string): { text?: string; line?: number; from?: string; to?: string; error?: string } {
+  const rows = text.split("\n"), at = line - 1;
+  if (!from.trim() || from.includes("\n")) return { error: "old must be a piece of one line" };
+  if (from === to) return { error: "old and new are the same" };
+  if (!rows[at]?.includes(from)) {
+    let p = 0, q = 0;
+    while (p < from.length && p < to.length && from[p] === to[p]) p++;
+    while (q < from.length - p && q < to.length - p && from.at(-1 - q) === to.at(-1 - q)) q++;
+    while (from.slice(p, from.length - q).trim().length < 3 && p > 0) p--;
+    const a = from.slice(p, from.length - q), b = to.slice(p, to.length - q);
+    if (a.trim().length >= 3 && (rows[at] ?? "").split(a).length === 2) { from = a; to = b; }
+  }
+  const k = [0, -1, 1, -2, 2, -3, 3].map((d) => at + d).find((i) => rows[i]?.includes(from));
+  if (k === undefined) return { error: `line ${line} doesn't contain that. It says: ${(rows[at] ?? "").trim().slice(0, 160)}` };
+  if (rows[k].split(from).length !== 2) return { error: "that piece appears twice on the line; use a longer piece" };
+  rows[k] = rows[k].replace(from, () => to);
+  return { text: rows.join("\n"), line: k + 1, from, to };
+}
+async function codeOnPortal(request: string, src: Record<string, string>, step: (t: string) => Promise<void>): Promise<{ out: Record<string, string>; summary: string }> {
+  const engine = portalCoder()!;
+  const paths: Record<string, string> = { page: SELF_FILES.page, brain: SELF_FILES.brain };
+  const out = { ...src };
+  const made: { file: string; from: string; to: string }[] = [];
+  let refused = false;
+  const clip = (l: string, around = 0) => l.length <= 160 ? l : `${around > 80 ? "…" : ""}${l.slice(Math.max(0, around - 60), Math.max(0, around - 60) + 160)}…`;
+  const s = { type: "string" }, n = { type: "integer" };
+  const tool = (name: string, description: string, properties: Record<string, unknown>) => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required: Object.keys(properties) } } });
+  const tools = [
+    tool("grep", "Find lines containing a word or phrase in all files.", { pattern: s }),
+    tool("read", "Read the 16 lines around a line number.", { path: s, line: n }),
+    tool("edit", "Change part of one line. old is the shortest piece of that line that needs to change, new is what replaces it.", { path: s, line: n, old: s, new: s }),
+    tool("done", "Finish when the edit is made.", { summary: s }),
+  ];
+  const use = async (name: string, a: Record<string, unknown>): Promise<string> => {
+    if (name === "grep") {
+      // it often writes "one|other", meaning either
+      const want = String(a.pattern ?? "").toLowerCase().split("|").map((w) => w.replace(/\\b|\.\*|\\/g, "").trim()).filter((w) => w.length > 1), hits: string[] = [];
+      if (!want.length) return "empty pattern";
+      for (const [f, p] of Object.entries(paths)) out[p].split("\n").forEach((l, i) => { const low = l.toLowerCase(), at = Math.max(...want.map((w) => low.indexOf(w))); if (at >= 0 && hits.length < 12) hits.push(`${f}:${i + 1}: ${clip(l.trim(), at)}`); });
+      return hits.join("\n") || "no matches; try a shorter word";
+    }
+    const file = /brain|index\.ts/i.test(String(a.path)) ? "brain" : /page|html/i.test(String(a.path)) ? "page" : "";
+    if (!file) return "no such file; files: page, brain";
+    if (name === "read") {
+      const from = Math.max(1, (Number(a.line) || 1) - 6); // reading is slow (about 9 tokens a second), so only a little
+      return out[paths[file]].split("\n").slice(from - 1, from + 15).map((l, i) => `${from + i}: ${clip(l)}`).join("\n");
+    }
+    if (name !== "edit") return "unknown tool";
+    if (made.length >= 4) return "that's enough edits; call done";
+    const e = editLine(out[paths[file]], Number(a.line), String(a.old ?? ""), String(a.new ?? ""));
+    if (e.error) return e.error;
+    // an edit that breaks the code is refused on the spot, so the model can try again
+    const broken = file === "page" ? (await fixPageHashes(e.text!)).error : await engine.check?.(e.text!);
+    refused ||= !!broken;
+    if (broken) return `NOT changed, because that would break the code: ${broken}. Write valid ${file === "page" ? "HTML or JavaScript" : "TypeScript"}.`;
+    out[paths[file]] = e.text!;
+    made.push({ file, from: e.from!, to: e.to! });
+    return `edited. Line ${e.line} now says: ${clip(e.text!.split("\n")[e.line! - 1].trim())}`;
+  };
+  coding.since = Date.now(); coding.cancelled = false;
+  try {
+    await engine.start();
+    await step("the Portal's coding model is loaded; chat is paused while it works");
+    // deno-lint-ignore no-explicit-any
+    const msgs: any[] = [
+      { role: "system", content: "You edit Joshua's code. Files: page (his web page: HTML, CSS and script) and brain (his server, TypeScript). Use grep to find the place, read it, then make one small edit, then call done." },
+      { role: "user", content: request },
+    ];
+    for (let turn = 1; turn <= 12; turn++) {
+      const r = await fetch(`${engine.url}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: msgs, tools, temperature: 0.2, top_p: 0.95, max_tokens: 500, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }), signal: AbortSignal.timeout(280_000) });
+      const reply = (await r.json())?.choices?.[0]?.message;
+      if (!reply) throw new Error("the coding model ran out of room for this one; ask for something smaller");
+      msgs.push(reply);
+      if (!reply.tool_calls?.length) break;
+      let done = false;
+      for (const c of reply.tool_calls) {
+        let a: Record<string, unknown> = {};
+        try { a = JSON.parse(c.function.arguments); } catch { /* the tool says what's missing */ }
+        done ||= c.function.name === "done";
+        const said = c.function.name === "done" ? "ok" : await use(c.function.name, a);
+        await step(`${turn}. ${c.function.name} ${JSON.stringify(a).slice(0, 200)}: ${said.split("\n")[0].slice(0, 160)}`);
+        msgs.push({ role: "tool", tool_call_id: c.id, content: said });
+      }
+      if (done) break;
+    }
+  } catch (e) {
+    if (coding.cancelled) throw new Error("you cancelled it");
+    throw engine.why ? new Error(engine.why) : e;
+  } finally {
+    engine.stop(); coding.since = 0;
+  }
+  if (coding.cancelled) throw new Error("you cancelled it"); // nothing after this can be called back
+  if (!made.length && refused) throw new Error("everything it wrote would have broken my code, so I kept the old version; try asking for something smaller");
+  if (!made.length) throw new Error("it couldn't find the right place to change; try naming the exact words you see on the screen");
+  // say what really changed, not what the model claims
+  const words = (t: string) => { const c = t.trim().replace(/\s+/g, " "); return c.length > 70 ? `${c.slice(0, 70)}...` : c; };
+  return { out, summary: made.map((m) => `in my ${m.file} code, "${words(m.from)}" becomes "${words(m.to)}"`).join("; and ") };
+}
+
 /** Drafts a change in the background; Joshua tells Chris when it's ready. */
 async function draftChange(request: string, target: string) {
   const id = crypto.randomUUID();
-  const want = target === "page" ? ["page"] : target === "brain" ? ["brain"] : ["page", "brain"];
+  const onPortal = openRouterOff() && !!portalCoder()?.installed();
+  const want = onPortal ? ["page", "brain"] : target === "page" ? ["page"] : target === "brain" ? ["brain"] : ["page", "brain"];
   // how he looks lives in the page, whatever target was picked
   if (!want.includes("page") && LOOKS_CUE.test(request)) want.unshift("page");
   const { error } = await db.from("joshua_code_changes").insert({ id, request, target: want.join("+"), status: "drafting" });
@@ -4155,6 +4261,7 @@ async function draftChange(request: string, target: string) {
     let feedback = "";
     let added = false;
     let result: { out: Record<string, string>; summary: string } | null = null;
+    if (onPortal) result = await codeOnPortal(request, src, step);
     for (let attempt = 0; attempt < (added ? 3 : 2) && !result; attempt++) {
       const tried: string[] = [];
       if (deadline - Date.now() < 30_000) throw new Error(OUT_OF_TIME);
@@ -5610,11 +5717,46 @@ function musicPlan(q: string): SpotifyCmd | "now" | null {
   }
   return null;
 }
+/** Code changes by voice when only the Portal is working: start one, ask how it's going, cancel, undo. They go live on their
+ * own (Chris asked for that on December 21, 2026), and he's told what changed the next time he talks. */
+async function codingReply(userText: string): Promise<string | null> {
+  const engine = portalCoder();
+  if (!engine?.installed()) return null;
+  const q = plainAsk(userText);
+  if (engine.busy || coding.since) {
+    if (/^(?:cancel|stop|never ?mind|forget it|scrap)\b/i.test(q)) { coding.cancelled = true; engine.stop(); return "Okay, I stopped working on that change. Give me half a minute to get my talking brain back."; }
+    const min = Math.round((Date.now() - (coding.since || Date.now())) / 60_000);
+    return `I'm still writing that code change${min ? `, ${min} minute${min === 1 ? "" : "s"} in` : ""}. I can't really chat until it's done. Say cancel if you want me to stop.`;
+  }
+  if (/^(?:undo|take back|reverse) (?:that|the|your|my)?(?: last| latest)? ?(?:code )?(?:change|edit)$/i.test(q)) {
+    if (!await latestChange(["live", "published"])) return "There's no published change to undo.";
+    background(undoChange());
+    return "Undoing it now. I'll be back in a couple of minutes.";
+  }
+  const { data } = await db.from("joshua_code_changes").select("*").in("status", ["published", "live", "failed"]).gt("updated_at", new Date(Date.now() - 48 * 3600_000).toISOString()).order("created_at", { ascending: false }).limit(1);
+  const c = (data ?? [])[0] as CodeChange | undefined;
+  const asks = /\b(?:change|edit|code|it)\b.{0,20}\b(?:done|ready|finished|going|working|live)\b|\bwhat (?:did you|have you) changed?\b/i.test(q);
+  if (c?.trail?.some((t) => t.text.includes("the Portal's coding model")) && (!c.told_status || asks)) {
+    await setChange(c.id, { told_status: c.status }, false);
+    if (c.status !== "failed") return `I made that code change: ${c.summary}. ${/index\.html/.test((c.files ?? []).map((f) => f.path).join()) ? "Reload the page in a minute to see it" : "It's in my brain now"}. If you don't like it, say undo that change.`;
+    if (c.error !== "you cancelled it") return `That code change didn't work out: ${(c.error ?? "it stopped partway").replace(/[.;]+$/, "")}. Nothing went live.`;
+  }
+  const order = q.replace(/^(?:help me|let'?s|let me|we should|help)(?: to)? /i, "");
+  if (EDIT_ASK.test(order) && (HIS_CODE.test(order) || Date.now() - coding.asked < 90_000)) {
+    if (!SELF_OK) return "I can't change my code until my GitHub key is set up.";
+    if (topicStems(order.replace(HIS_CODE, " ")).length < 1) { coding.asked = Date.now(); return "Sure. Start with the word change, and tell me exactly what you want different."; }
+    coding.asked = 0; coding.since = Date.now(); coding.cancelled = false;
+    background(draftChange(order, "both").finally(() => { coding.since = 0; }));
+    return "Okay, I'm on it with my coding model. It takes around five minutes, and I can't chat while it works. It goes live on its own when it's done.";
+  }
+  return null;
+}
+const HIS_CODE = /\byourself\b|\b(?:your|joshua'?s) (?:own )?(?:code|page|ui|screen|orb|brain|captions?|labels?|buttons?|app|website|clock|cards?)\b|\bthe (?:page|screen|orb|captions?|labels?|buttons?|ui)\b/i;
 /** Orders he can't carry out with only the Portal's model. Questions always get an answer. */
 function cantAlone(userText: string): string | null {
   const q = plainAsk(userText);
   if (/\?\s*$/.test(userText) && !/^(?:hey |okay |ok |joshua |can |could |will |would )/i.test(userText.trim())) return null;
-  if (EDIT_ASK.test(q.replace(/^(?:help me|let'?s|let me|i want to|we should|help)(?: to)? /i, "")) && CODE_THING.test(q)) return "Writing code takes a bigger model than the one on the Portal. I can read my code to you, though.";
+  if (EDIT_ASK.test(q.replace(/^(?:help me|let'?s|let me|i want to|we should|help)(?: to)? /i, "")) && CODE_THING.test(q)) return portalCoder()?.installed() ? "I can only change my own code, not write new programs. Tell me what to change about me." : "Writing code takes a bigger model than the one on the Portal. I can read my code to you, though.";
   if (/^(?:send|publish|deploy|schedule|forget|text|book|order|buy|cancel|delete)\b/i.test(q)) return "I don't have a way to do that one with just the Portal.";
   return null;
 }
@@ -5732,6 +5874,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const frames = announce || alone ? [] : readFrames(body);
   if (!announce && !frames.length) {
     const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null)
+      ?? (alone ? await codingReply(userText).catch((e) => (console.error("coding reply failed", e), null)) : null)
       ?? (!alone ? null : cantAlone(userText) ?? (localPlan(userText) && localEngine()?.ready() ? null : localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute."));
     if (instant) {
       await addTurn("user", userText);

@@ -5,7 +5,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -76,6 +76,7 @@ const localAI = {
   },
   async tick() {
     if (!localAI.wanted) return;
+    if (coderAI.busy) { if (localAI.child) { localAI.child.kill("SIGTERM"); localAI.child = null; } localAI.up = false; return; }
     if (paused()) { if (localAI.child) { console.log("local brain: paused for an update"); localAI.child.kill("SIGTERM"); localAI.child = null; } localAI.up = false; return; }
     // Android closes everything in Termux when memory runs out, so the model waits for the brain to settle and for enough
     // room, and lets go early if room gets short (OpenRouter's free models answer meanwhile)
@@ -99,10 +100,52 @@ const localAI = {
   },
 };
 globalThis.__joshuaLocalAI = localAI;
+
+// The coding model: LFM3-1.7B-Agentic-Coding (a 1.25 GB copy; the full 2.1 GB one doesn't fit in memory and took 7.5 s per
+// token). It doesn't fit beside the chat model either, so the chat model steps aside while a change is being written.
+const coderModel = path.join(process.env.HOME || "", "models", "LFM3-1.7B-Agentic-Coding-Q4_K_M.gguf");
+const coderAI = {
+  url: "http://127.0.0.1:8183", busy: false, child: null, guard: null, why: "",
+  installed: () => !testRun && fs.existsSync(coderModel),
+  async start() {
+    if (coderAI.busy) throw new Error("already writing a change");
+    if (paused()) throw new Error("the Portal is busy updating");
+    coderAI.busy = true; coderAI.why = "";
+    const began = Date.now();
+    try {
+      await localAI.tick();
+      while (memFree() < 1000) { if (Date.now() - began > 20_000) throw new Error("the Portal is short on memory right now"); await new Promise((r) => setTimeout(r, 1000)); }
+      const child = spawn("llama-server", ["-m", coderModel, "--host", "127.0.0.1", "--port", "8183", "-t", "4", "-tb", "4", "-c", "8192", "-np", "1", "--cache-ram", "0", "--no-repack", "--no-webui", "--jinja"], { stdio: "ignore" });
+      coderAI.child = child;
+      child.on("error", (e) => { coderAI.why ||= e.message; coderAI.child = null; }); child.on("exit", () => { if (coderAI.child === child) coderAI.child = null; });
+      const quit = (why) => { coderAI.why = why; console.error(`coding model stopped: ${why}`); child.kill("SIGKILL"); };
+      coderAI.guard = setInterval(() => {
+        if (memFree() < 250) quit("the Portal ran short on memory");
+        else if (paused()) quit("the Portal started an update");
+        else if (Date.now() - began > 25 * 60_000) quit("it took too long");
+      }, 1000);
+      for (;;) {
+        if (!coderAI.child) throw new Error(coderAI.why || "the coding model couldn't start");
+        try { if ((await fetch(`${coderAI.url}/health`, { signal: AbortSignal.timeout(2000) })).ok) return; } catch { /* still loading */ }
+        if (Date.now() - began > 120_000) throw new Error("the coding model took too long to load");
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    } catch (e) { coderAI.stop(); throw e; }
+  },
+  stop() { clearInterval(coderAI.guard); if (coderAI.child) coderAI.child.kill("SIGKILL"); coderAI.child = null; coderAI.busy = false; },
+};
+globalThis.__joshuaCoder = coderAI;
+// Would this TypeScript even parse? "" if it does, the mistake if it doesn't. Uses the esbuild the updater builds with.
+coderAI.check = async (code) => {
+  const esbuild = await import(pathToFileURL([path.join(here, "repo", "portal"), here].map((d) => path.join(d, "node_modules", "esbuild", "lib", "main.js")).find((f) => fs.existsSync(f))).href);
+  try { await (esbuild.default ?? esbuild).transform(code, { loader: "ts", logLevel: "silent" }); return ""; }
+  catch (e) { if (!e?.errors?.length) throw e; return `${e.errors[0].text} (line ${e.errors[0].location?.line ?? "?"})`; }
+  finally { await (esbuild.default ?? esbuild).stop?.(); }
+};
 // ~/joshua/.openrouter-off: while this file is there, nothing is sent to OpenRouter (Chris can also switch it by voice)
 const orOff = path.join(here, ".openrouter-off");
 globalThis.__joshuaOpenRouter = { off: () => fs.existsSync(orOff), set: (on) => { if (on) fs.rmSync(orOff, { force: true }); else fs.writeFileSync(orOff, ""); } };
-const stopAll = () => { stopWhisper(); localAI.wanted = false; if (localAI.child) localAI.child.kill("SIGTERM"); };
+const stopAll = () => { stopWhisper(); coderAI.stop(); localAI.wanted = false; if (localAI.child) localAI.child.kill("SIGTERM"); };
 process.on("exit", stopAll);
 process.on("SIGTERM", () => { stopAll(); process.exit(0); });
 process.on("SIGINT", () => { stopAll(); process.exit(0); });
