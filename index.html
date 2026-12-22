@@ -302,7 +302,9 @@
     html.touch.desk #side-nav button, html.touch.desk #side-foot button { min-height: 2.9rem; }
     html.desk #view-home > header { display: none; }
     html.desk #view-home > .scroll-clean { padding-top: calc(2.75rem + var(--st)); }
-    html.desk #view-chat > header > button:first-child, html.desk #view-voice > header > button:first-child { visibility: hidden; }
+    html.desk #view-chat > header { display: none; }
+    html.desk #view-chat > div { border-radius: 0; box-shadow: none; padding-top: var(--st); }
+    html.desk #view-voice > header > button:first-child { visibility: hidden; }
     html.desk .page > header { padding-top: calc(2.5rem + var(--st)); gap: .9rem; }
     html.desk .page > header > button:first-child { display: none; }
     html.desk #view-files.inside > header > button:first-child { display: flex; }
@@ -1141,13 +1143,13 @@
     function phoneIs(id) { phone.id = id; try { localStorage.setItem(PHONE, id); } catch (e) {} }
     async function loadPhone() {
       clearTimeout(loadPhone.t); const r = await post('/public', { do: 'status' }); if (!r.phones) return; const was = phoneOk(), asked = phone.waiting; phone.list = r.phones;
-      if (asked && r.waiting?.id !== asked) { phone.waiting = ''; if (phone.list.some(p => p.id === asked)) { phoneIs(asked); showToast('This phone is approved'); } else showToast('The request was refused or ran out of time'); }
+      if (asked && r.waiting?.id !== asked) { phone.waiting = ''; if (phone.list.some(p => p.id === asked)) { phoneIs(asked); showToast('This device is approved'); } else showToast('The request was refused or ran out of time'); }
       if (phone.waiting) loadPhone.t = setTimeout(loadPhone, 3000); renderPhone(); if (was !== phoneOk()) renderLogins();
     }
     function renderPhone() {
       const box = $('pw-usb'); box.classList.toggle('hidden', localLink); if (localLink) return; const can = AWAY && window.PublicKeyCredential;
-      const button = '<button onclick="askPhone()" class="mt-3 w-full py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Approve this phone</button>';
-      box.innerHTML = !AWAY ? 'To add or change a password, use your phone on your public page, or open this app on your Mac with the Portal’s USB cable plugged in.' : phoneOk() ? 'This phone is approved. Each save asks for Face ID, and only your Portal can read what you save.' : phone.waiting ? `<span class="block text-white font-semibold text-sm">Finish on your Mac</span><span class="block mt-1.5">With the Portal plugged in, open Settings, then Public link, and approve the request that shows this code:</span><span class="block mt-3 text-center font-display font-bold text-white text-lg tracking-widest">${phone.code.slice(0, 3)} ${phone.code.slice(3)}</span>` : can ? 'Approve this phone once to add passwords from here with Face ID. You’ll need your Mac and the Portal’s USB cable for that first step.' + button : 'This browser can’t use Face ID. Open your public page in Safari or Chrome on your phone.';
+      const button = '<button onclick="askPhone()" class="mt-3 w-full py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Approve this device</button>';
+      box.innerHTML = !AWAY ? 'To add or change a password, use an approved device on your public page, or open this app on your Mac with the Portal’s USB cable plugged in.' : phoneOk() ? 'This device is approved. Each save asks for Face ID or Touch ID, and only your Portal can read what you save.' : phone.waiting ? `<span class="block text-white font-semibold text-sm">Finish on your Mac</span><span class="block mt-1.5">On your Mac, at home, open “Approve a device” and type this code. It works for 15 minutes.</span><span class="block mt-3 text-center font-display font-bold text-white text-lg tracking-widest">${phone.code.slice(0, 3)} ${phone.code.slice(3)}</span>` : can ? 'Approve this device once to add passwords from here with Face ID or Touch ID. You’ll finish on your Mac, on your home Wi-Fi.' + button : 'This browser can’t use Face ID. Open your public page in Safari or Chrome on your phone.';
     }
     async function askPhone() {
       if (phone.busy) return; phone.busy = true;
@@ -1156,7 +1158,7 @@
         const key = new Uint8Array(c.response.getPublicKey()), h = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...utf('joshua-phone|'), ...key]))); let n = 0; for (let i = 0; i < 6; i++) n = n * 256 + h[i];
         const id = url64(c.rawId), ua = navigator.userAgent, r = await post('/secure', { do: 'join', id, key: b64(key), name: /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : /Mac/.test(ua) ? 'Mac or iPad' : 'Phone' });
         if (r.error) showToast(r.error); else { phone.code = String(n % 1e6).padStart(6, '0'); phone.waiting = id; clearTimeout(loadPhone.t); loadPhone.t = setTimeout(loadPhone, 3000); }
-      } catch (e) { if (e.name === 'InvalidStateError') { phoneIs('*'); showToast('This phone is already approved'); } else showToast(e.name === 'NotAllowedError' ? 'Face ID was cancelled' : 'Face ID is not available here'); }
+      } catch (e) { if (e.name === 'InvalidStateError') { phoneIs('*'); showToast('This device is already approved'); } else showToast(e.name === 'NotAllowedError' ? 'Face ID was cancelled' : 'Face ID is not available here'); }
       phone.busy = false; renderPhone(); renderLogins();
     }
     function getReady() { return prepared = { at: Date.now(), r: post('/secure', { do: 'start' }) }; } // fetched early, because Face ID must follow the tap closely
@@ -1418,7 +1420,7 @@
     // ---------- live browser ----------
     const act = b => chain = chain.then(async () => { if (b.do === 'text' && !localLink) { const c = await post('/browser', { do: 'check' }); if (c.error || c.secret) { if (c.secret) askType(b.text); else $('br-err').textContent = c.error; return c; } } const r = await post('/browser', b); $('br-err').textContent = r.error || ''; return r; });
     let secretText = ''; // a password for a site never leaves the phone unscrambled
-    function askType(t) { if (!phoneOk()) { $('br-err').textContent = AWAY ? 'This is a password box. Approve this phone under Passwords first.' : 'This is a password box. Use your phone on your public page, or the Mac over the USB cable.'; return; } secretText += t; $('br-err').textContent = ''; $('br-secret').classList.remove('hidden'); getReady(); }
+    function askType(t) { if (!phoneOk()) { $('br-err').textContent = AWAY ? 'This is a password box. Approve this device under Passwords first.' : 'This is a password box. Use your phone on your public page, or the Mac over the USB cable.'; return; } secretText += t; $('br-err').textContent = ''; $('br-secret').classList.remove('hidden'); getReady(); }
     async function typeSecret() { const text = secretText; secretText = ''; $('br-secret').classList.add('hidden'); if (!text) return; const r = await sendSecret({ kind: 'type', text }); $('br-err').textContent = r.error || ''; if (r.ok) showToast('Password entered'); }
     function updateBrowser(b) {
       if (!b.taken) { secretText = ''; $('br-secret').classList.add('hidden'); }
