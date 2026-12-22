@@ -925,6 +925,7 @@
           <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="nt-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="nt-btn" onclick="togglePush()" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Turn on notifications</button></div>
           <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
           <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
+          <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Google</p><p id="gg-text" class="text-xs text-night-muted mt-1">…</p><button id="gg-off" onclick="googleOff(this)" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80">Disconnect Google</button></div>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
             Save Changes
           </button>
@@ -1398,6 +1399,10 @@
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
 
+    // ---------- Google ----------
+    async function loadGoogle(b = {}) { const r = await post('/google', b), t = $('gg-text'); if (r.error) { t.textContent = r.error; return r; } t.textContent = r.broken ? 'Google stopped accepting the connection. Open “Connect Google” on your Mac again.' : r.on ? `Joshua can use: ${r.parts.join(', ')}` : 'Not connected. Open “Connect Google” on your Mac.'; $('gg-off').classList.toggle('hidden', !r.on); return r; }
+    function googleOff(b) { twice('google', b, 'Disconnect Google', async () => { const r = await loadGoogle({ do: 'off' }); showToast(r.error || (r.left ? 'Disconnected here. Also remove it in your Google account.' : 'Google disconnected')); }); }
+
     // ---------- notifications ----------
     let pushKey = '', pushOn = false, seeing = 0; const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     // Tells Joshua this page is open, so the phone stays quiet. A computer stays "open" behind other windows; a phone or tablet only while it is on screen.
@@ -1576,7 +1581,7 @@
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
-    function openSettings() { renderPush(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
+    function openSettings() { renderPush(); loadGoogle(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); }
     async function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; keepPrefs(); updateGreetingUI(); closeSettings(); renderChatMessages(); const r = await sendPrefs(); showToast(r.error || 'Settings saved'); }
     const sendPrefs = () => post('/prefs', { do: 'save', name: state.userName, speak: state.speakReplies, hidden: state.hidden });
     async function hideIdea(t) { state.hidden = [...state.hidden, t]; keepPrefs(); renderRecentSearches(); const r = await sendPrefs(); showToast(r.error || 'Removed'); }
