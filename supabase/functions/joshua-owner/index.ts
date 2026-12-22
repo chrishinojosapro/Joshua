@@ -2339,7 +2339,7 @@ function localSystem(rows: Memory[]): string {
   const newest = usable.slice(5).sort((a, b) => Date.parse(b.updated_at ?? b.created_at) - Date.parse(a.updated_at ?? a.created_at)).slice(0, 2);
   const about = [...usable.slice(0, 5), ...newest]
     .map((m) => { const t = aboutHim(m.content.replace(/\s+/g, " ").trim()); return t.length > 110 ? `${t.slice(0, 110).replace(/\s+\S*$/, "")}.` : t; });
-  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.${openRouterOff() ? " You live on a Portal at his house. You can read your own code, play Spotify, search the web and remember things when he asks." : ""}
+  return `You are Joshua. You are on the phone with your best friend. Talk to him as "you". Say one or two short, casual sentences. Listen, and answer what he just said. Never invent things that happened. If you don't know, say you don't know.${openRouterOff() ? " You run on a small home device called the Portal. You can read your own code, play Spotify, search the web and remember things when he asks." : ""}
 
 What you know about your friend:
 His name is ${OWNER_NAME}.
@@ -2366,6 +2366,9 @@ const madeUpNumber = (said: string, known: string) => { const ok = new Set(numbe
 const bigWords = (t: string) => new Set((t.toLowerCase().match(/[a-z']{4,}|\d+(?:[:.]\d+)*/g) ?? []).map((w) => w.replace(/'.*$/, "").slice(0, 5)));
 const lostIt = (said: string, note: string) => {
   if (/\?/.test(note) && !/\?/.test(said)) return true;
+  const long = (t: string) => t.trim().split(/\s+/).length;
+  if (long(said) > long(note) * 1.4 + 10) return true; // he went off on his own
+  if (/\bmy (?:own )?(?:code|page|brain|memories|error|database|github)\b/i.test(note) && /\byour (?:own )?(?:code|page|brain|memories|error|database|github)\b/i.test(said)) return true; // whose code is it?
   const want = [...bigWords(note)], got = bigWords(said);
   return want.length > 0 && want.filter((w) => got.has(w)).length < Math.min(want.length, 12) * 0.4;
 };
@@ -2400,7 +2403,13 @@ async function askLocal(messages: ChatMsg[], maxTokens = 60, temperature = 0.4):
   return r;
 }
 /** Has him read his instructions ahead of time, so the first hello after a quiet spell isn't slow. */
+let warming = false;
 async function warmLocal() {
+  if (warming) return;
+  warming = true;
+  try { await warmNow(); } finally { warming = false; }
+}
+async function warmNow() {
   if (mainAI !== "local" || !localEngine()?.ready()) return;
   if (localTalk && Date.now() - localTalk.at < LOCAL_QUIET) return;
   localTalk = null;
@@ -2412,7 +2421,7 @@ async function warmLocal() {
   if (!localTalk && opening.trim()) { warmed = system; warmedOpening = opening; }
 }
 let warmed = "", warmedOpening = "";
-setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 60_000);
+setInterval(() => { warmLocal().catch((e) => console.error("couldn't warm the local brain:", e instanceof Error ? e.message : e)); }, 8_000);
 /** Small-model cleanup before anything is spoken: no emojis or pet names, no trailing half sentence, no rambling. */
 function tidyLocal(sentence: string, already: number, most = 3): string {
   if (already >= most) return "";
@@ -5202,6 +5211,8 @@ async function instantReply(userText: string): Promise<string | null> {
       `Right now it's ${c.now.temp} out${sky ? `, ${sky}` : ""}${feels}.${range}`,
     ], recent);
   }
+  if (openRouterOff() && localEngine()?.ready() && /^(?:(?:okay|ok|so|and|can|do) )*(?:you )?(?:can )?(?:you )?(?:hear me|are you (?:there|here|up|awake|working|ready|on|back)|you (?:there|here|up|awake|working|back))(?: now| yet| again)?$/i.test(q))
+    return pickLine(["Yeah, I hear you.", "I'm here.", "Yep, I'm here. What's up?", "Loud and clear."], recent);
   const pb = await myPhrasebook().catch(() => null);
   for (const r of INSTANT) {
     if (!r.re.test(q)) continue;
@@ -5506,7 +5517,7 @@ const DATA_TALK = /\b(?:database|pocketbase|tables?|how many (?:memories|message
 const PAST_TALK = /\b(?:remember|recall|told you|did (?:i|we) (?:say|talk)|we talk(?:ed)? about|what do you know|know about|last (?:week|month|time|night)|yesterday)\b/i;
 /** Asking for a change needs a model that can write code; looking doesn't. */
 const EDIT_ASK = /^(?:(?:hey|okay|ok|so|joshua|please|go|can you|could you|will you|i (?:want|need) you to)[, ]+)*(?:change|fix|edit|update|rewrite|improve|add|remove|delete|make|build|write|create)\b/i;
-const NOTE_STOP = new Set("own yours yourself everything whole entire some something now open your you code source work works working how does what where when which that this they them with from about show tell look see can could would joshua chris part file files explain read have has was were the and for are is it its know there inside github function script line lines exactly actually please".split(" "));
+const NOTE_STOP = new Set("help edit change fix make talking talk talked mean said say want like need line just not going thing things stuff part improve better best good right okay yeah let lets give try start use using own yours yourself everything whole entire some something now open your you code source work works working how does what where when which that this they them with from about show tell look see can could would joshua chris part file files explain read have has was were the and for are is it its know there inside github function script line lines exactly actually please".split(" "));
 const root = (w: string) => w.toLowerCase().replace(/(?:ings?|ed|es|s)$/, "").slice(0, 7);
 const topicStems = (t: string) => [...new Set((t.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !NOTE_STOP.has(w)).map(root))];
 /** The comment in his code that best explains what was asked about: they're written in plain words, which a small model can use. */
@@ -5530,9 +5541,19 @@ function codeNotes(files: Record<string, string>, asked: string): { path: string
   const rare = (w: string) => Math.log(1 + blocks.length / (1 + blocks.filter((b) => b.stems.has(w)).length));
   const worth = new Map(want.map((w) => [w, rare(w)]));
   return blocks.map((b) => ({ b, s: want.reduce((n, w) => n + (b.stems.has(w) ? worth.get(w)! : 0) + (b.name.has(w) ? worth.get(w)! * 0.6 : 0), 0) }))
-    .filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.b.text.length - b.b.text.length).slice(0, 2).map((x) => ({ path: x.b.path, line: x.b.line, text: x.b.text }));
+    .filter((x) => want.filter((w) => x.b.stems.has(w) || x.b.name.has(w)).length >= Math.ceil(want.length * 0.6)).sort((a, b) => b.s - a.s || a.b.text.length - b.b.text.length).slice(0, 2).map((x) => ({ path: x.b.path, line: x.b.line, text: x.b.text }));
 }
 const cut = (t: string, n: number) => { const one = t.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n).replace(/\s+\S*$/, "")}...` : one; };
+/** How his main parts work, in plain words. Keep these true when the code changes; anything else is looked up in the comments. */
+const MY_PARTS: [RegExp, string][] = [
+  [/\b(?:voice|talk|speak|sound|speech)\b/i, "In my code, my voice comes from Fish Audio. Each sentence is turned into sound as soon as it's written, so I can start talking before I've finished."],
+  [/\b(?:memory|memories|remember|recall|learn)\b/i, "In my code, memories live in a database on the Portal. When you tell me something lasting, I save it in your own words, and I search them when you ask what I remember."],
+  [/\b(?:music|spotify|songs?)\b/i, "In my code, I work out the song from what you said, find it on Spotify, and play it on whichever device has Spotify open."],
+  [/\balarms?\b/i, "In my code, the page reads the time from what you say and saves the alarm in my database."],
+  [/\b(?:wake word|listen|hear|microphone|mic)\b/i, "In my code, I wait for my name. After that we can talk back and forth until you say stop listening or go quiet."],
+  [/\b(?:model|think|brain|answer)\b/i, "In my code, a small model called LFM does the talking, right on the Portal. My program does the lookups and checks what the model says."],
+];
+let askedWhichPart = 0;
 async function lookAtMyself(userText: string): Promise<Known> {
   if (ERROR_TALK.test(userText) && !/\bcode\b/i.test(userText.replace(/\b(?:bugs?|errors?|glitch\w*) in your code\b/i, ""))) {
     const { data } = await db.from("joshua_events").select("at,source,kind,detail").gte("at", new Date(Date.now() - 864e5).toISOString()).order("at", { ascending: false }).limit(30);
@@ -5545,6 +5566,10 @@ async function lookAtMyself(userText: string): Promise<Known> {
     const files = await codeFiles("").catch(() => null);
     if (!files) return { shown, note: "You tried to open your code on GitHub just now and couldn't reach it." };
     const news = CODE_NEWS.test(userText);
+    const part1 = news ? undefined : MY_PARTS.find(([re]) => re.test(userText.replace(/\b(?:tell me|talking|talk) about\b/gi, "")));
+    if (part1) return { shown, note: `${shown ? `That code is on the screen now, lines ${shown.start} to ${shown.end}. ` : ""}${part1[1]}`, say: true };
+    if (!news && !shown && !topicStems(userText).length) askedWhichPart = Date.now();
+    if (!news && !shown && !topicStems(userText).length) return did("I've got my code open. Which part do you want to hear about: my voice, my memory, music, alarms, or how I listen?");
     const found = news ? [] : codeNotes(files, userText);
     const part = (p: string) => p.endsWith(".html") ? "page" : "brain";
     const up = shown ? `Your ${part(shown.path)} code is on the screen now, lines ${shown.start} to ${shown.end}. ` : "";
@@ -5578,7 +5603,7 @@ function musicPlan(q: string): SpotifyCmd | "now" | null {
   if (/\bvolume\b|^(?:louder|quieter)\b|^turn (?:it|the music|that) (?:up|down)\b/i.test(q)) return c("volume", (m = /\b(\d{1,3})\b/.exec(q)) ? m[1] : /\b(?:up|louder|raise)\b/i.test(q) ? "up" : "down");
   if (/\bshuffle\b/i.test(q) && q.split(" ").length <= 6) return c("shuffle", /\boff\b|\bstop\b/i.test(q) ? "off" : "on");
   if ((m = /^queue(?: up)? (.+)$/i.exec(q)) || (m = /^(?:add|put) (.+?) (?:to|in|on) (?:the |my )?queue$/i.exec(q))) return c("queue", m[1]);
-  if (/^(?:resume|unpause|play)(?: (?:the |some |my )?(?:music|song|spotify|it))?$/i.test(q)) return c("play");
+  if (/^(?:resume|unpause|play)(?: (?:the |some |my |a |any )?(?:music|song|songs|spotify|it|something|anything))?(?: on spotify)?$/i.test(q)) return c("play");
   if ((m = /^(?:play|put on|throw on) (?:me |us )?(?:some |the song |a song called )?(.+?)(?: on spotify)?$/i.exec(q))) {
     const kind = /\bplaylist\b/i.test(m[1]) ? "playlist" : /\balbum\b/i.test(m[1]) ? "album" : "";
     return c("play", kind ? m[1].replace(/\b(?:my|the|playlist|album|called)\b/gi, " ").replace(/\s+/g, " ").trim() : m[1], kind);
@@ -5589,7 +5614,7 @@ function musicPlan(q: string): SpotifyCmd | "now" | null {
 function cantAlone(userText: string): string | null {
   const q = plainAsk(userText);
   if (/\?\s*$/.test(userText) && !/^(?:hey |okay |ok |joshua |can |could |will |would )/i.test(userText.trim())) return null;
-  if (EDIT_ASK.test(q) && CODE_THING.test(q)) return "Writing code takes a bigger model than the one on the Portal. I can read my code to you, though.";
+  if (EDIT_ASK.test(q.replace(/^(?:help me|let'?s|let me|i want to|we should|help)(?: to)? /i, "")) && CODE_THING.test(q)) return "Writing code takes a bigger model than the one on the Portal. I can read my code to you, though.";
   if (/^(?:send|publish|deploy|schedule|forget|text|book|order|buy|cancel|delete)\b/i.test(q)) return "I don't have a way to do that one with just the Portal.";
   return null;
 }
@@ -5619,6 +5644,7 @@ const did = (note: string): Known => ({ note: /[.!?…]$/.test(note) ? note : `$
 function localPlan(userText: string): (() => Promise<Known>) | null {
   const q = plainAsk(userText);
   let m: RegExpExecArray | null;
+  if (Date.now() - askedWhichPart < 90_000 && q.split(" ").length <= 6 && MY_PARTS.some(([re]) => re.test(q))) return () => { askedWhichPart = 0; return lookAtMyself(`how does your ${q} code work`); };
   const able = abilityPlan(q);
   if (able) return able;
   const music = musicPlan(q);
@@ -5668,7 +5694,7 @@ function localPlan(userText: string): (() => Promise<Known>) | null {
     return { shown: null, note: at < 0 ? cut(lines[0], 200) : `You checked your GitHub just now. Latest changes: ${commits.join("; ")}.${lines[at + 1] ? ` Latest run: ${clean(lines[at + 1])}.` : ""}` };
   };
   const his = /\b(?:you|your|yours|yourself|own|joshua'?s?)\b/i.test(q), mineToo = /\b(?:my|me|i|i'm)\b/i.test(q);
-  if ((ERROR_TALK.test(q) && (his || !mineToo)) || ((CODE_TALK.test(q) || SHOW_CODE_ASK.test(q)) && his) || DATA_TALK.test(q)) return () => lookAtMyself(userText);
+  if ((ERROR_TALK.test(q) && (his || !mineToo)) || ((CODE_TALK.test(q) || SHOW_CODE_ASK.test(q)) && (/\b(?:your|yours|yourself|own|joshua'?s)\b/i.test(q) || /\bhow (?:do|does|did|are|were) you\b/i.test(q))) || DATA_TALK.test(q)) return () => lookAtMyself(userText);
   if (/\b(?:weather|forecast|temperature|raining|going to rain|snowing)\b/i.test(q)) return async () => {
     m = /\b(?:in|for|at) ([a-z][a-z .,'-]+?)(?: (?:right now|now|today|tonight|tomorrow|this week|this weekend))?$/i.exec(q);
     const place = m && !/^(?:the|this|today|tomorrow|tonight)\b/i.test(m[1]) ? m[1] : HOME_PLACE;
@@ -5706,7 +5732,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
   const frames = announce || alone ? [] : readFrames(body);
   if (!announce && !frames.length) {
     const instant = (await switchBrain(userText).catch(() => null)) ?? await instantReply(userText).catch(() => null)
-      ?? (!alone || localPlan(userText) && localEngine()?.ready() ? null : cantAlone(userText) ?? (localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute."));
+      ?? (!alone ? null : cantAlone(userText) ?? (localPlan(userText) && localEngine()?.ready() ? null : localEngine()?.ready() ? null : "My brain on the Portal is still loading. Give me a minute."));
     if (instant) {
       await addTurn("user", userText);
       await addTurn("assistant", instant);

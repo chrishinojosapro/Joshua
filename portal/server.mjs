@@ -83,7 +83,7 @@ const localAI = {
       console.error(`local brain: only ${Math.round(memFree())} MB left, so it's resting for 5 minutes`);
       restUntil = Date.now() + 5 * 60_000; localAI.up = false; localAI.child.kill("SIGKILL"); localAI.child = null; return;
     }
-    if (!localAI.child && (process.uptime() < 45 || Date.now() < restUntil || memFree() < 950)) return;
+    if (!localAI.child && (process.uptime() < 22 || Date.now() < restUntil || memFree() < 950)) return;
     if (!localAI.child) {
       try { spawnSync("pkill", ["-x", "llama-server"]); } catch { /* none running */ }
       // One conversation at a time, no thinking out loud. --no-repack matters: llama.cpp's repacked in-memory copy is faster

@@ -26,6 +26,6 @@ Files here: `pbclient.mjs` (supabase-js style client on PocketBase, plus `db.sch
 
 ## The local brain
 
-`server.mjs` runs LFM2.5 1.2B with llama.cpp when local mode is on ("switch to the local brain"). It loads 45 seconds after a
+`server.mjs` runs LFM2.5 1.2B with llama.cpp when local mode is on ("switch to the local brain"). It loads about 20 seconds after a
 start, only with 950 MB available, and rests for 5 minutes if less than 350 MB is left; OpenRouter's free models answer meanwhile.
 `touch ~/joshua/.local-ai-off` keeps it from loading at all. The Portal's other apps are turned off to make room for it.
