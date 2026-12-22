@@ -1383,8 +1383,9 @@
     })();
     let voiceUnlocked = false, voiceBlocked = false, voiceTurn = 0, swallowClickUntil = 0;
     function voiceDone(turn) { if (turn !== voiceTurn) return; voiceTurn++; playing = false; voiceBlocked = false; playNext(); }
+    let nowTalking = null;
     function startVoice(turn) {
-      voiceEl.play().then(() => { if (turn === voiceTurn) { voiceUnlocked = true; voiceBlocked = false; } }).catch((e) => {
+      voiceEl.play().then(() => { if (turn === voiceTurn) { if (playing) showWho(nowTalking, 'talking'); voiceUnlocked = true; voiceBlocked = false; } }).catch((e) => {
         if (turn !== voiceTurn) return; // stopped or replaced meanwhile
         if (e && e.name === 'NotAllowedError') { voiceBlocked = true; voiceUnlocked = false; setOrbState('speaking', 'Tap anywhere to hear Joshua'); } // keep it: the tap plays it
         else voiceDone(turn);
@@ -1393,12 +1394,13 @@
     function playNext() {
       if (playing) return;
       const next = audioQueue.shift();
-      if (!next) { if (streamDone) setOrbState('idle'); return; }
+      if (!next) { showWho(nowTalking, streamDone ? 'last' : 'waiting'); if (streamDone) setOrbState('idle'); return; }
       playing = true;
+      nowTalking = next.who || null;
       setOrbState('speaking');
       const turn = ++voiceTurn;
       voiceEl.onended = voiceEl.onerror = () => voiceDone(turn);
-      voiceEl.src = `data:audio/mpeg;base64,${next}`;
+      voiceEl.src = `data:audio/mpeg;base64,${next.audio}`;
       startVoice(turn);
     }
     function unlockVoice(e) {
@@ -1422,7 +1424,7 @@
     }, true);
     function stopSpeaking() {
       audioQueue.length = 0;
-      if (playing) { voiceTurn++; try { voiceEl.pause(); } catch {} }
+      if (playing) { voiceTurn++; try { voiceEl.pause(); } catch {} showWho(nowTalking, 'last'); }
       playing = false; voiceBlocked = false;
       if (replyAbort) { replyAbort.abort(); replyAbort = null; }
       if (orbState === 'speaking') setOrbState('idle');
@@ -1510,7 +1512,7 @@
             const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
             if (!line) continue;
             let ev; try { ev = JSON.parse(line); } catch { continue; }
-            if (ev.t === 'audio') { got = true; audioQueue.push(ev.audio); playNext(); }
+            if (ev.t === 'audio') { got = true; audioQueue.push(ev); playNext(); }
           }
         }
       } catch { /* the toast already said it */ }
@@ -1746,6 +1748,8 @@
       replyAbort = controller;
       streamDone = false;
       let musicChanged = false;
+      let written = null, silent = false; // silent: his voice failed, so the label follows the text
+      helping = null; nowTalking = null; showWho(null);
       try {
         const r = look
           ? await api('look', { frames, voice: true }, 45000, controller.signal)
@@ -1769,11 +1773,11 @@
             const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
             if (!line) continue;
             let ev; try { ev = JSON.parse(line); } catch { continue; }
-            if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
-            else if (ev.t === 'by') showModel(ev);
-            else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
-            else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
-            else if (ev.t === 'done') { if (ev.by) showModel(ev.by); lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; if (ev.alarms) refreshAll().then(() => { syncNativeAlarm(); if (activeCardType !== 'alarms') openSmartCard('alarms'); else renderActiveCard(); }); }
+            if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; written = ev.who; if (silent) showWho(written, 'last'); paintAnswer(); }
+            else if (ev.t === 'working') { if (!playing) showWho(ev, 'working'); helping = ev; }
+            else if (ev.t === 'audio') { audioQueue.push(ev); playNext(); }
+            else if (ev.t === 'voice_error') { silent = true; if (!playing && !audioQueue.length) showWho(written, 'last'); showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.'); }
+            else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; if (ev.alarms) refreshAll().then(() => { syncNativeAlarm(); if (activeCardType !== 'alarms') openSmartCard('alarms'); else renderActiveCard(); }); }
             else if (ev.t === 'error') throw new Error(ev.error || 'Joshua could not reply.');
           }
         }
@@ -1787,18 +1791,23 @@
         streamDone = true;
         if (replyAbort === controller) replyAbort = null;
         paintAnswer();
-        if (!playing && !audioQueue.length) setOrbState('idle');
+        if (!playing && !audioQueue.length) { setOrbState('idle'); showWho(nowTalking || (silent ? written : null), 'last'); }
         if (musicChanged) setTimeout(refreshMusic, 800);
         setTimeout(refreshAll, 1500); // he may have changed something
       }
     }
-    // which model wrote this reply: green is the Portal's own, blue is OpenRouter, amber is Claude
-    function showModel(by) {
-      const where = { portal: ['Portal', 'text-emerald-300'], openrouter: ['OpenRouter', 'text-sky-300'], claude: ['Anthropic', 'text-amber-300'], none: ['no AI', 'text-slate-400'] }[by.where];
+    // Who is talking right now: it changes with each sentence, as that sentence starts playing.
+    // Green is the Portal's own model, blue is OpenRouter, amber is Claude, gray is a ready-made line (no AI).
+    let helping = null;
+    function showWho(who, when) {
       const el = $('modelTag');
-      if (!where || !el) return;
-      el.className = `text-xs font-medium mt-2 ${where[1]}`;
-      el.textContent = `● ${by.model} · ${where[0]}${by.helper ? ` (helped by ${by.helper})` : ''}`;
+      if (!el) return;
+      if (when === 'waiting') { if (helping) { who = helping; when = 'working'; } else when = 'last'; } // between "one sec" and the answer
+      const [place, color] = { portal: ['Portal', 'text-emerald-300'], openrouter: ['OpenRouter', 'text-sky-300'], claude: ['Anthropic', 'text-amber-300'], none: ['no AI', 'text-slate-400'] }[who && who.where] || [];
+      if (!place) { el.textContent = ''; return; }
+      el.className = `text-xs font-medium mt-2 ${color}${when === 'last' ? ' opacity-60' : ''}`;
+      const name = `${who.model} · ${place}`;
+      el.textContent = when === 'working' ? `○ Working on it: ${name}` : when === 'last' ? `Last talking: ${name}` : `● Talking now: ${name}${who.helper ? ` (helped by ${who.helper})` : ''}`;
     }
     function paintAnswer() {
       if (activeCardType !== 'answer') return;

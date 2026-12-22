@@ -2255,6 +2255,7 @@ function wroteBy(id: string): WroteBy {
   const name = id.replace(/^~?[^/]*\//, "").replace(/:free$/, "").split("-").filter((w) => !/^(?:it|instruct|vl|reasoning|\d+b|a\d+b)$/i.test(w)).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
   return { model: name || "a free model", where: "openrouter" };
 }
+const READY_MADE: WroteBy = { model: "Ready-made line", where: "none" };
 const sayWho = (w: WroteBy) => w.where === "portal" ? `${w.model}, right here on the Portal${w.helper ? `, with help from ${w.helper}` : ""}` : w.where === "openrouter" ? `${w.model}, through OpenRouter` : w.where === "claude" ? w.model : "a ready-made answer, no AI at all";
 const WHICH_BRAIN = /^(?:hey |okay |ok |so |wait )?(?:joshua )?(?:(?:what|which|who|what's|whats) (?:ai |language )?(?:brain|model|ai|one)?(?: are you| is this| is that| was that| do you| am i| did you| just| answered| wrote| said| that| is)?(?: running| using| use| on| run| talking| just| answer| answered| wrote| said| that| this| me| to| with| right now| now)*|(?:are you|is this|is that|was that|am i talking to|do you know (?:that )?you(?:'?re| are)|did you know (?:that )?you(?:'?re| are)) (?:still )?(?:running |using |on |in |from )*(?:a |the |your )?(?:local|offline|claude|on ?device|lfm|l f m|portal|open ?router|nemotron|gemma)(?: ?ly)?(?: brain| model| ai| mode| one)?(?: or (?:the |on |from )*(?:local|offline|claude|lfm|l f m|portal|open ?router)(?: brain| model| ai| one)?)?(?: right now| now)?)(?: joshua)?$/i;
 const ASKS_MODEL = /\b(?:brain|model|ai|lfm|l f m|local|offline|claude|on ?device|portal|open ?router|nemotron|gemma)\b|\bwho (?:am i talking to|answered|said that|wrote that|is this|just)\b/i;
@@ -4948,7 +4949,7 @@ async function withVisionModel<T>(run: (models: string[]) => Promise<T>): Promis
 
 
 /** The text reply, spoken sentence by sentence: the same ndjson events as a streamed chat reply. */
-function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: Record<string, unknown> = {}): Response {
+function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: Record<string, unknown> = {}, who: WroteBy = READY_MADE): Response {
   const encoder = new TextEncoder();
   let stopped = false;
   const stream = new ReadableStream<Uint8Array>({
@@ -4966,10 +4967,10 @@ function speakAsStream(req: Request, reply: string, wantVoice: boolean, extra: R
       let voiceOk = wantVoice;
       for (let i = 0; i < sentences.length; i++) {
         if (stopped) break; // Chris started speaking: yield the floor mid-sentence
-        send({ t: "text", text: sentences[i], i });
+        send({ t: "text", text: sentences[i], i, who });
         if (!voiceOk) continue;
         const v = await voices[i];
-        if (v.audio) send({ t: "audio", audio: v.audio, i });
+        if (v.audio) send({ t: "audio", audio: v.audio, i, who });
         else {
           voiceOk = false;
           send({ t: "voice_error", message: v.voiceError });
@@ -5007,7 +5008,7 @@ async function handleLook(req: Request, body: Body, ctx: Promise<Prepared>): Pro
   if (!text || /\(?\s*nothing\s*\)?\.?$/i.test(text) && text.length < 40) throw new HttpError(409, "nothing_new", "Nothing to say.");
   await addTurn("assistant", text);
   console.log(`spoke up about what the camera saw: "${text.slice(0, 80)}"`);
-  return speakAsStream(req, text, body.voice === true);
+  return speakAsStream(req, text, body.voice === true, {}, mainAI === "local" ? { model: "A free model", where: "openrouter" } : { model: "Claude", where: "claude" });
 }
 
 // ---------------------------------------------------------------------------
@@ -5046,7 +5047,7 @@ async function handleGreet(req: Request, body: Body, ctx: Promise<Prepared>): Pr
   const text = splitReply(raw).text.trim();
   if (!text) throw new HttpError(502, "empty_text_reply", "Joshua did not return a reply.");
   await addTurn("assistant", text);
-  return speakAsStream(req, text, body.voice === true);
+  return speakAsStream(req, text, body.voice === true, {}, mainAI === "local" ? { model: "A free model", where: "openrouter" } : { model: "Claude", where: "claude" });
 }
 
 // ----- Speed and language: instant replies (no AI), a quick model for small talk, and his night study.
@@ -5470,8 +5471,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       await addTurn("user", userText);
       await addTurn("assistant", instant);
       console.log(`instant reply (no AI) in ${Date.now() - t0} ms: "${instant}"`);
-      if (!asksWhichModel(userText)) lastWroteBy = { model: "Instant answer", where: "none" };
-      return speakAsStream(req, instant, wantVoice, { by: { model: "Instant answer", where: "none" } });
+      if (!asksWhichModel(userText)) lastWroteBy = READY_MADE;
+      return speakAsStream(req, instant, wantVoice, { by: READY_MADE });
     }
   }
   // short everyday questions: skip the long lookups and use the quick model
@@ -5564,9 +5565,12 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       let stayedQuiet = false;
       const helperSaid: string[] = []; // OpenRouter's note, never spoken as is
       let passing = false, held = 0;
+      // who wrote the sentence being sent: the page shows it exactly while that sentence is heard
+      let by: WroteBy | null = null, ready = false;
+      const canned = (line: string) => { ready = true; onSentence(line); ready = false; };
       const holdOn = () => { // the handoff takes a few seconds, so he isn't left in silence
         if (!relay || announce || !wantVoice || held || listenerGone) return;
-        passing = true; onSentence(HOLD_ON[Math.floor(Math.random() * HOLD_ON.length)]); passing = false;
+        passing = true; canned(HOLD_ON[Math.floor(Math.random() * HOLD_ON.length)]); passing = false;
         held = 1;
       };
       const onSentence = (sentence: string) => {
@@ -5576,12 +5580,13 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         if (local) { sentence = tidyLocal(sentence, spoken.length); if (!sentence) return; }
         spoken.push(sentence);
         const index = spoken.length - 1;
-        send({ t: "text", text: sentence, i: index });
+        const who = ready || !by ? READY_MADE : by;
+        send({ t: "text", text: sentence, i: index, who });
         if (!voiceOk || listenerGone) return;
         const tts = speak(sentence); // start right away; deliver in order
         audioInOrder = audioInOrder.then(async () => {
           const result = await tts;
-          if (result.audio) send({ t: "audio", audio: result.audio, i: index });
+          if (result.audio) send({ t: "audio", audio: result.audio, i: index, who });
           else if (voiceOk) {
             voiceOk = false;
             logGlitch("voice_failed", `Alok's voice didn't work, so the reply was text only: ${result.voiceError ?? "unknown reason"}`);
@@ -5599,12 +5604,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         let lookups = 0;
         let retried = false;
         let nudged = false;
-        let by: WroteBy | null = null;
         let handedTo = "";
         for (;;) {
           const start = splitter.raw.length;
           let q: ToolCall | null = null;
-          for await (const piece of streamDeltas(up, (id) => { by = wroteBy(id); if (!relay) send({ t: "by", ...by }); })) {
+          for await (const piece of streamDeltas(up, (id) => { by = wroteBy(id); if (relay) send({ t: "working", ...by }); })) {
             if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
             splitter.push(piece);
             if (lookups < 3 && (q = pendingTool(splitter.raw, lookups))) break; // stop and look it up
@@ -5645,10 +5649,10 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           splitter.end();
           // only hidden commands (like starting a code change): say a short line instead of nothing
           const nothingYet = () => !(relay ? helperSaid : spoken).join("").trim();
-          if (nothingYet() && splitter.blocks.length) onSentence("It's up on your canvas.");
+          if (nothingYet() && splitter.blocks.length) canned("It's up on your canvas.");
           if (nothingYet()) {
             const fallback = silentReplyFallback(splitter.raw);
-            if (fallback) onSentence(fallback);
+            if (fallback) canned(fallback);
           }
           if (relay && helperSaid.length) {
             const note = helperSaid.join(" ").replace(/\s+/g, " ").trim();
@@ -5660,7 +5664,7 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
               let wrong = false;
               const lines: string[] = [];
               const mouth = new SentenceSplitter((s) => { const t = tidyLocal(s, lines.length, 6); if (t) lines.push(t); });
-              for await (const piece of streamDeltas(await askLocal(localMessages(handoff(asked, note), prepared, 1200), 160, 0.2), (id) => { by = { ...wroteBy(id), helper: helper.model }; send({ t: "by", ...by }); })) {
+              for await (const piece of streamDeltas(await askLocal(localMessages(handoff(asked, note), prepared, 1200), 160, 0.2), (id) => { by = { ...wroteBy(id), helper: helper.model }; })) {
                 if (listenerGone) break;
                 mouth.push(piece);
               }
@@ -5676,7 +5680,6 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
             }
             if (!ok) { // the exact note is better than a wrong number or silence (and if he was cut off, his commands still run)
               by = helper;
-              if (helper) send({ t: "by", ...helper });
               if (localTalk?.msgs.at(-1)?.role === "user") localTalk.msgs.pop();
               for (const s of helperSaid) onSentence(s);
             }
