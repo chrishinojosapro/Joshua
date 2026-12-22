@@ -7,7 +7,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=2" />
   <link rel="apple-touch-icon" href="icon-180.png?v=2" />
   <link rel="icon" href="icon-192.png?v=2" />
-  <meta name="theme-color" content="#0b0d14" />
+  <meta name="theme-color" content="#000000" />
   <title>Joshua — AI Assistant</title>
   <style>
     html, body {
@@ -340,6 +340,80 @@
     html.desk #view-chat > div { border-top: 0; }
     html.wide #home-ask { background: #1a1d27; border: 1px solid rgba(255, 255, 255, .14); } #home-ask input { color: #fff; color-scheme: dark; } #home-ask input::placeholder { color: #a3aabb; }
     .j-logo { background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); overflow: hidden; } .j-logo svg { display: block; width: 100%; height: 100%; }
+    /* All black: page, cards and lines. */
+    .studio-backdrop, #app-shell, .bg-night-bg, .bg-\[\#131620\] { background: #000 !important; }
+    .bg-night-card, .bg-\[\#161924\], .bg-\[\#1e2230\], html.wide #home-ask { background-color: #0f0f0f !important; }
+    .hover\:bg-night-cardHover:hover { background-color: #1c1c1c !important; }
+    .border-night-border { border-color: rgba(255, 255, 255, .14) !important; }
+    .text-night-muted { color: #a3a3a3 !important; }
+    .top-wave-glow, .chat-header-glow { background: #000 !important; }
+    .top-wave-glow ~ svg, .top-wave-glow svg { filter: grayscale(1); }
+    .voice-bento-card { background: #0f0f0f !important; border: 1px solid rgba(255, 255, 255, .14); box-shadow: none !important; }
+    .mic-gradient-btn { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+    .mic-gradient-btn svg { color: #000 !important; }
+    .text-teal-300, .text-indigo-200, .text-indigo-500 { color: #fff !important; }
+    .bg-indigo-500, .bg-purple-500, .bg-teal-400 { background-color: #fff !important; }
+    .bg-indigo-500\/20 { background-color: rgba(255, 255, 255, .12) !important; }
+    .accent-indigo-500 { accent-color: #fff !important; }
+    .border-indigo-400, .focus\:border-indigo-400:focus, .focus-within\:border-indigo-400:focus-within { border-color: #fff !important; }
+    .from-slate-700 { background: #1f1f1f !important; }
+    :focus-visible { outline-color: #fff !important; }
+    html.wide #home-ask:focus-within { box-shadow: 0 0 0 2px rgba(255, 255, 255, .6) !important; }
+    #view-files.dropping::after { border-color: #fff; background: rgba(0, 0, 0, .88); }
+    #view-chat { --sheet: #000; --card: #0f0f0f; --line: rgba(255, 255, 255, .14); --words: #ededed; --quiet: #a3a3a3; }
+    #view-chat > div .border-indigo-400, #view-chat > div .border-indigo-200, #view-chat > div .focus-within\:border-indigo-400:focus-within { border-color: rgba(255, 255, 255, .6) !important; }
+    #view-chat > div .text-indigo-600, #view-chat .prose-light a { color: #fff !important; }
+    #view-chat .prose-light code:not(pre code) { background: rgba(255, 255, 255, .14); color: #fff; }
+    #chat-messages-scroll > .flex > .bg-\[\#1b1e26\] { background-color: #262626 !important; }
+    #chat-messages-scroll pre { background: #000; }
+    [class*="text-sky-"], [class*="text-cyan-"], [class*="text-blue-"] { color: #fff !important; } [class*="bg-sky-"], [class*="bg-cyan-"] { background-color: rgba(255, 255, 255, .12) !important; } [class*="border-sky-"] { border-color: rgba(255, 255, 255, .5) !important; }
+    #view-voice { filter: grayscale(1); }
+    /* The black look with Gemini's own colors (read from gemini.google.com). Goes after app-black.css. */
+    :root { --g1: #4285f4; --g2: #9b72cb; --g3: #d96570; --gem: linear-gradient(100deg, var(--g1) 0%, var(--g2) 50%, var(--g3) 100%); }
+    .bg-night-card, .bg-\[\#161924\], .bg-\[\#1e2230\] { background-color: #161617 !important; }
+    html.wide #home-ask { background-color: #1e1f20 !important; }
+    .hover\:bg-night-cardHover:hover { background-color: #1e1f20 !important; }
+    .text-night-muted { color: #a2a9b0 !important; }
+    .top-wave-glow { background: radial-gradient(ellipse 60% 60% at 25% -15%, rgba(66, 133, 244, .24) 0%, transparent 70%), radial-gradient(ellipse 55% 55% at 80% -15%, rgba(217, 101, 112, .13) 0%, transparent 70%) !important; }
+    .top-wave-glow ~ svg, .top-wave-glow svg { filter: none; }
+    .chat-header-glow { background: radial-gradient(ellipse 70% 110% at 30% -30%, rgba(66, 133, 244, .22) 0%, transparent 70%), radial-gradient(ellipse 60% 100% at 80% -30%, rgba(217, 101, 112, .12) 0%, transparent 70%), #000 !important; }
+    .voice-bento-card { background: radial-gradient(circle at 0% 0%, rgba(66, 133, 244, .42) 0%, transparent 58%), radial-gradient(circle at 60% 110%, rgba(155, 114, 203, .30) 0%, transparent 55%), radial-gradient(circle at 100% 90%, rgba(217, 101, 112, .34) 0%, transparent 50%), #161617 !important; }
+    .mic-gradient-btn { background: linear-gradient(135deg, var(--g1) 0%, var(--g2) 55%, var(--g3) 100%) !important; color: #fff !important; }
+    .mic-gradient-btn svg { color: #fff !important; }
+    #home-ask .mic-gradient-btn { background: #a8c7fa !important; color: #062e6f !important; }
+    .bg-indigo-500 { background-color: var(--g1) !important; } .bg-purple-500 { background-color: var(--g2) !important; } .bg-teal-400 { background-color: var(--g3) !important; }
+    .accent-indigo-500 { accent-color: var(--g1) !important; }
+    .border-indigo-400, .focus\:border-indigo-400:focus, .focus-within\:border-indigo-400:focus-within { border-color: var(--g1) !important; }
+    #view-chat > div .border-indigo-400, #view-chat > div .border-indigo-200, #view-chat > div .focus-within\:border-indigo-400:focus-within { border-color: rgba(66, 133, 244, .8) !important; }
+    html.wide #home-ask:focus-within { box-shadow: 0 0 0 2px rgba(66, 133, 244, .7) !important; }
+    #view-chat { --card: #161617; --quiet: #a2a9b0; }
+    #chat-messages-scroll > .flex > .bg-\[\#1b1e26\] { background-color: #333537 !important; }
+    #view-chat > div .text-indigo-600, #view-chat .prose-light a { color: #a8c7fa !important; }
+    #view-chat .prose-light code:not(pre code) { background: rgba(66, 133, 244, .2); color: #d3e3fd; }
+    #view-voice { filter: none; }
+    #greeting-name { background: var(--gem); -webkit-background-clip: text; background-clip: text; color: transparent !important; width: fit-content; font-size: 15px !important; font-weight: 600; }
+      /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
+    #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
+    #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
+    #composer textarea { display: block; width: 100%; resize: none; background: transparent; border: 0; outline: 0; color: #e3e3e3; font-size: 16px; line-height: 24px; height: 44px; max-height: 192px; padding: 10px 14px; overflow-y: auto; scrollbar-width: none; }
+    #composer .c-row { display: flex; align-items: center; justify-content: space-between; }
+    #composer .c-row button { width: 44px; height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    #composer .c-add { color: #c4c7c5; } #composer .c-add:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+    #composer #send-btn { display: none; background: #a8c7fa; color: #062e6f; } #composer #send-btn .text-red-600 { color: #062e6f !important; }
+    #composer.has #send-btn, #composer.busy #send-btn, #pending-image-bar:not(.hidden) ~ #chat-bar #send-btn { display: flex; }
+    #composer.has .c-mic, #composer.busy .c-mic, #pending-image-bar:not(.hidden) ~ #chat-bar .c-mic { display: none; }
+    .u-msg { display: flex; flex-direction: column; align-items: flex-end; }
+    .u-bub { background: #333537; color: #e3e3e3; border-radius: 24px 4px 24px 24px; padding: 12px 18px; max-width: min(82%, 560px); }
+    .u-bub p { font-size: 15px; line-height: 1.55; }
+    .m-act { display: flex; align-items: center; gap: 2px; margin-top: 2px; color: #a2a9b0; font-size: 11px; }
+    .m-act button { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; } .m-act button:hover { background: rgba(255, 255, 255, .08); color: #fff; } .m-act svg { width: 17px; height: 17px; }
+    @media (hover: hover) { .u-msg .m-act { opacity: 0; transition: opacity .15s; } .u-msg:hover .m-act, .u-msg:focus-within .m-act { opacity: 1; } }
+    .a-msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 14px; } .a-msg > .j-logo { width: 30px; height: 30px; border-radius: 9px; }
+    .a-msg .m-act { margin-left: -9px; } .a-msg .prose-light { padding-top: 3px; } #view-chat .a-msg .prose-light > :first-child { margin-top: 0; }
+    #view-chat .a-msg .prose-light p, #view-chat .a-msg .prose-light li { font-size: 15px; line-height: 1.65; }
+    .a-dots { display: flex; align-items: center; gap: 7px; height: 30px; }
+    .g-hello { font-family: inherit; font-size: clamp(30px, 6vw, 42px); font-weight: 600; letter-spacing: -.02em; line-height: 1.25; background: linear-gradient(100deg, #4285f4 0%, #9b72cb 50%, #d96570 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    html:not(.wide) .a-msg { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -452,14 +526,14 @@
           <path d="M-20 90 C 125 50, 210 145, 340 90 C 380 72, 405 55, 430 70" stroke="url(#homeWave2)" stroke-width="0.9"/>
           <defs>
             <linearGradient id="homeWave1" x1="0" y1="0" x2="400" y2="0" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#818cf8" stop-opacity="0.1"/>
-              <stop offset="0.5" stop-color="#a855f7" stop-opacity="0.7"/>
-              <stop offset="1" stop-color="#38bdf8" stop-opacity="0.1"/>
+              <stop stop-color="#4285f4" stop-opacity="0.1"/>
+              <stop offset="0.5" stop-color="#9b72cb" stop-opacity="0.7"/>
+              <stop offset="1" stop-color="#d96570" stop-opacity="0.1"/>
             </linearGradient>
             <linearGradient id="homeWave2" x1="0" y1="0" x2="400" y2="0" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#38bdf8" stop-opacity="0.1"/>
-              <stop offset="0.5" stop-color="#6366f1" stop-opacity="0.5"/>
-              <stop offset="1" stop-color="#2dd4bf" stop-opacity="0.1"/>
+              <stop stop-color="#d96570" stop-opacity="0.1"/>
+              <stop offset="0.5" stop-color="#4285f4" stop-opacity="0.5"/>
+              <stop offset="1" stop-color="#9b72cb" stop-opacity="0.1"/>
             </linearGradient>
           </defs>
         </svg>
@@ -586,7 +660,7 @@
          ====================================================================== -->
     <section id="view-voice" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <!-- Subtle radial aura behind orb -->
-      <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 42%, rgba(99, 102, 241, 0.20) 0%, rgba(56, 189, 248, 0.08) 32%, transparent 66%);"></div>
+      <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 42%, rgba(66, 133, 244, 0.20) 0%, rgba(155, 114, 203, 0.09) 32%, transparent 66%);"></div>
 
       <!-- Top Bar -->
       <header class="relative z-10 px-5 pt-6 pb-2 flex items-center justify-between">
@@ -705,39 +779,21 @@
 
         <!-- Bottom Composer Bar -->
         <div id="chat-bar" class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0">
-          <div class="flex items-center gap-2.5">
-            <!-- White Pill Input -->
-            <div class="flex-1 bg-white rounded-full border border-gray-200/80 shadow-sm flex items-center pl-4 pr-2 py-1.5 focus-within:border-indigo-400 transition-colors">
-              <button onclick="triggerImageSearch()" title="Attach image" class="p-1.5 mr-1 text-gray-400 hover:text-indigo-500 transition-colors shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z" />
-                </svg>
-              </button>
-              <input
-                id="chat-input"
-                type="text"
-                placeholder="Write anything here ..."
-                class="flex-1 bg-transparent text-[13.5px] text-gray-800 placeholder-gray-400 focus:outline-none min-w-0 py-1.5"
-              />
-              <button id="send-btn" onclick="handleSend()" aria-label="Send message" class="p-2 text-gray-500 hover:text-indigo-600 disabled:opacity-35 transition-colors shrink-0 active:scale-90">
-                <svg id="send-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <div id="composer">
+            <textarea id="chat-input" rows="1" aria-label="Message Joshua" placeholder="Ask Joshua"></textarea>
+            <div class="c-row"><button onclick="triggerImageSearch()" title="Attach image" aria-label="Attach image" class="c-add"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button>
+              <span class="flex items-center"><button id="send-btn" onclick="handleSend()" aria-label="Send message"><svg id="send-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
                 </svg>
                 <svg id="stop-icon" class="w-5 h-5 hidden text-red-600" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>
                 <svg id="send-spinner" class="w-4 h-4 animate-spin hidden text-indigo-500" fill="none" viewBox="0 0 24 24">
                   <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
                   <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                </svg>
-              </button>
-            </div>
-
-            <!-- Vibrant Gradient Mic Button -->
-            <button onclick="openVoiceMode(true)" aria-label="Voice input" class="w-11 h-11 rounded-full mic-gradient-btn flex items-center justify-center text-white shrink-0 transition-transform active:scale-90">
-              <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                </svg></button><button onclick="openVoiceMode(true)" aria-label="Voice input" class="c-mic mic-gradient-btn"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M12 14a3 3 0 003-3V6a3 3 0 10-6 0v5a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 11-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z"/>
-              </svg>
-            </button>
+              </svg></button></span></div>
           </div>
+          
         </div>
       </div>
     </section>
@@ -1074,7 +1130,7 @@
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
         const first = !live, old = status.waiting?.id; live = true; status = e; state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
         if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on) switchView('chat'); }
-        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Write anything here ...'; renderChatMessages(); talkCheck(); return;
+        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
       events.push(e); if (!live) return;
       if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') $('voice-status-text').textContent = e.text; talkCheck(); } else if (e.type === 'answer' && state.speakReplies) speakText(e.text);
@@ -1099,17 +1155,16 @@
     function toggleStep(id) { openSteps.has(id) ? openSteps.delete(id) : openSteps.add(id); renderChatMessages(); }
     function renderChatMessages() {
       const box = els.chatScroll, low = box.scrollHeight - box.scrollTop - box.clientHeight < 140 || !shown, { messages } = getActiveChat();
-      if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><div class="w-12 h-12 rounded-2xl mb-3 j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><h3 class="font-display font-semibold text-gray-800 text-base">Ask Joshua anything</h3><p class="text-xs text-gray-500 mt-1 max-w-[240px]">Type a message below, attach an image, or tap the mic to speak.</p></div>`; shown = 0; return; }
-      const initial = escapeHtml((state.userName ? state.userName[0] : 'U').toUpperCase());
+      if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><h3 class="g-hello">Hello${state.userName ? `, ${escapeHtml(state.userName)}` : ''}</h3><p class="text-sm text-gray-500 mt-2">What can I help you with?</p></div>`; shown = 0; return; }
       let html = messages.map((m, i) => {
         const pop = i >= shown ? 'msg-pop' : '';
-        if (m.role === 'user') return `<div class="${pop} flex items-start gap-2.5"><div class="flex-1 min-w-0 bg-[#1b1e26] text-white rounded-2xl rounded-tr-md px-4 py-3.5 shadow-md">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-white/95">${escapeHtml(m.text)}</p><div class="mt-2.5 pt-1 flex items-center gap-4 text-[11px] text-white/60"><button onclick="editUserMessage(${i})" class="hover:text-white transition-colors">Edit</button><button onclick="copyMessage(${i})" class="hover:text-white transition-colors">Copy</button></div></div><div class="w-8 h-8 rounded-full bg-gradient-to-tr from-slate-700 to-slate-900 border-2 border-white shadow-sm flex items-center justify-center text-[11px] font-semibold text-white shrink-0">${initial}</div></div>`;
+        if (m.role === 'user') return `<div class="${pop} u-msg"><div class="u-bub">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</p></div><div class="m-act"><button onclick="editUserMessage(${i})" title="Edit" aria-label="Edit"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button></div></div>`;
         if (m.role === 'steps') return `<div class="${pop} pl-3 border-l-2 border-indigo-200 space-y-1">${m.steps.map(s => `<div><button onclick="toggleStep(${s.id})" aria-expanded="${openSteps.has(s.id)}" class="w-full text-left text-xs py-1 break-words ${s.error ? 'text-red-600' : 'text-gray-500'} hover:text-gray-800">${escapeHtml(s.text)}${s.decision ? ` · ${escapeHtml(s.decision)}` : ''}</button>${openSteps.has(s.id) ? `<pre class="bg-[#141720] text-gray-200 rounded-xl p-3 text-[11px] font-mono whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml((s.command || '') + (s.out ? '\n\n' + s.out : ''))}</pre>` : ''}</div>`).join('')}${m.cost ? `<p class="text-[11px] text-gray-500">${escapeHtml(m.cost)}</p>` : ''}</div>`;
-        return `<div class="${pop} bg-white rounded-2xl px-4 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.05)] border border-gray-100"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="mt-2.5 flex items-center justify-between text-[11px] text-gray-500"><span>${escapeHtml(m.cost || '')}</span><span class="flex gap-3"><button onclick="listenTo(${i})" class="hover:text-gray-800 transition-colors">${speaking === m.text ? 'Stop' : 'Listen'}</button><button onclick="copyMessage(${i})" class="hover:text-gray-800 transition-colors">Copy</button></span></div></div>`;
+        return `<div class="${pop} a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="m-act"><button onclick="listenTo(${i})" title="${speaking === m.text ? 'Stop' : 'Listen'}" aria-label="${speaking === m.text ? 'Stop' : 'Listen'}">${speaking === m.text ? `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>` : `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg>`}</button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button><span class="ml-2">${escapeHtml(m.cost || '')}</span></div></div></div>`;
       }).join('');
       const w = status.waiting;
       if (w?.command) html += `<div role="group" aria-label="Approval" class="bg-white rounded-2xl px-4 py-4 shadow-md border-2 border-indigo-400"><p class="font-display font-semibold text-gray-900 text-sm">${escapeHtml(w.question)}</p><p class="mt-2 text-[13.5px] text-gray-700 whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml(w.command)}</p><div class="mt-3.5 grid grid-cols-2 gap-2.5"><button onclick="answerAsk('no')" class="py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Don't allow</button><button onclick="answerAsk('yes')" class="py-2.5 rounded-full bg-[#1b1e26] text-white text-xs font-semibold active:scale-95">Allow</button></div></div>`;
-      else if (state.isGenerating && !w) html += taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="bg-white rounded-2xl px-4 py-4 shadow-xs border border-gray-100 flex items-center gap-2 w-24" role="status" aria-label="Joshua is working"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div>`;
+      else if (state.isGenerating && !w) html += taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div>`;
       else if (!w && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
       box.innerHTML = html; shown = messages.length; if (low) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     }
@@ -1117,19 +1172,20 @@
     async function handleSend(over) {
       stopSpeaking(); unlockSound();
       const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage;
-      if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = ''; } return; }
+      if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = '', grow(); } return; }
       if (state.isGenerating) { if (!typed) post('/stop'); else showToast('Joshua is still working'); return; }
       if (!text && !img) return;
       const r = await post('/job', { text: text || 'Describe this image.', ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) });
-      if (r.error) { showToast(r.error); if (typed) els.chatInput.value = text; return; }
-      if (!typed) els.chatInput.value = ''; clearPendingImage(); refreshChats();
+      if (r.error) { showToast(r.error); if (typed) { els.chatInput.value = text; grow(); } return; }
+      if (!typed) els.chatInput.value = '', grow(); clearPendingImage(); refreshChats();
     }
     function updateSendState() {
       const stop = state.isGenerating && !(status.waiting && !status.waiting.command); els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
-      els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop);
+      els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop); $('composer').classList.toggle('busy', stop);
     }
     function reloadLastResponse() { const m = getActiveChat().messages.filter(x => x.role === 'user').pop(); if (m) handleSend(m.text); }
-    function editUserMessage(i) { els.chatInput.value = getActiveChat().messages[i].text; els.chatInput.focus(); }
+    function editUserMessage(i) { els.chatInput.value = getActiveChat().messages[i].text; grow(); els.chatInput.focus(); }
+    function grow() { const t = els.chatInput; t.style.height = '44px'; t.style.height = Math.min(192, t.scrollHeight) + 'px'; $('composer').classList.toggle('has', !!t.value.trim()); }
     function openOrStartChat() { switchView('chat'); }
     async function startNewChatAndOpen() { clearPendingImage(); const r = await refreshChats({ do: 'new' }); if (r.error) return false; switchView('chat'); return true; }
     async function openExistingChat(id) { closeDrawer(); clearPendingImage(); if (id !== state.activeChatId) { const r = await refreshChats({ do: 'open', id }); if (r.error) return; } switchView('chat'); }
@@ -1488,7 +1544,7 @@
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
       document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
-      els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
+      els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
         try { const im = new Image(); im.src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }); await im.decode();
@@ -1668,8 +1724,8 @@
 
         // Soft inner atmospheric glow
         const innerGrad = ctx.createRadialGradient(cx, cy, baseRadius * 0.15, cx, cy, baseRadius * 1.15);
-        innerGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
-        innerGrad.addColorStop(0.55, 'rgba(99, 102, 241, 0.22)');
+        innerGrad.addColorStop(0, 'rgba(155, 114, 203, 0.34)');
+        innerGrad.addColorStop(0.55, 'rgba(66, 133, 244, 0.26)');
         innerGrad.addColorStop(1, 'rgba(14, 16, 23, 0)');
         ctx.fillStyle = innerGrad;
         ctx.beginPath();
@@ -1698,8 +1754,8 @@
           ctx.closePath();
 
           const waveGrad = ctx.createLinearGradient(cx - baseRadius, cy - baseRadius, cx + baseRadius, cy + baseRadius);
-          waveGrad.addColorStop(0, wIdx % 2 === 0 ? 'rgba(56, 189, 248, 0.16)' : 'rgba(129, 140, 248, 0.14)');
-          waveGrad.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
+          waveGrad.addColorStop(0, wIdx % 2 === 0 ? 'rgba(66, 133, 244, 0.34)' : 'rgba(155, 114, 203, 0.30)');
+          waveGrad.addColorStop(1, 'rgba(217, 101, 112, 0.26)');
           ctx.fillStyle = waveGrad;
           ctx.fill();
           ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
@@ -1717,9 +1773,9 @@
           const rx = baseRadius + Math.sin(t * 2.2 + rIdx * 2) * (3.5 * orbEnergy);
           const ry = baseRadius - Math.cos(t * 1.9 + rIdx * 1.7) * (4.0 * orbEnergy);
 
-          ctx.shadowColor = rIdx === 0 ? 'rgba(255, 255, 255, 0.95)' : 'rgba(125, 211, 252, 0.85)';
+          ctx.shadowColor = rIdx === 0 ? 'rgba(255, 255, 255, 0.95)' : rIdx === 1 ? 'rgba(66, 133, 244, 0.95)' : 'rgba(217, 101, 112, 0.95)';
           ctx.shadowBlur = rIdx === 0 ? 18 : 12;
-          ctx.strokeStyle = rIdx === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(224, 242, 254, 0.55)';
+          ctx.strokeStyle = rIdx === 0 ? 'rgba(255, 255, 255, 0.92)' : rIdx === 1 ? 'rgba(66, 133, 244, 0.8)' : 'rgba(217, 101, 112, 0.8)';
           ctx.lineWidth = rIdx === 0 ? 2.4 : 1.3;
 
           ctx.beginPath();
