@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
   <title>Joshua — AI Assistant</title>
   <style>
     html, body {
@@ -173,6 +173,29 @@
     #app-shell input { color-scheme: dark; }
     :focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    /* Touch screens fill the display. An open iPhone Duo (951 x 669) shows home and chat side by side, with the fold between them. */
+    html.touch .studio-backdrop { padding: 0; }
+    html.touch .studio-backdrop > div:first-of-type { display: none; }
+    html.touch #app-shell { width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+    @media (min-width: 840px) {
+      html.touch #app-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      html.touch #busy { grid-column: 1 / -1; grid-row: 1; }
+      html.touch .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
+      html.touch .view-panel.view-hidden { position: absolute; }
+      html.touch #view-home, html.touch #app-shell:has(#view-home.view-active) #view-chat { visibility: visible; opacity: 1; pointer-events: auto; transform: none; position: relative; inset: auto; }
+      html.touch #view-home { grid-column: 1; border-right: 1px solid rgba(255, 255, 255, 0.1); }
+      html.touch #view-chat > header > button:first-child { visibility: hidden; }
+      html.touch [role="dialog"], html.touch #settings-modal { padding-left: calc(50% + 1px); }
+    }
+    @media (max-height: 520px) {
+      html.touch .view-panel > header { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+      html.touch #view-voice { overflow-y: auto; }
+      html.touch #view-voice div:has(> canvas) { min-height: 0; }
+      html.touch #view-voice div:has(> #voice-transcript) { min-height: 0; }
+      html.touch #view-voice #voice-mic-btn { width: 4.5rem; height: 4.5rem; }
+      html.touch #view-voice canvas { width: 120px !important; height: 120px !important; }
+      html.touch #view-voice > * { padding-top: 0.4rem; padding-bottom: 0.4rem; margin-top: 0; margin-bottom: 0; }
+    }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -674,6 +697,7 @@
             <span class="text-xs text-white/90">Speak Joshua's replies aloud</span>
             <input id="settings-tts-toggle" type="checkbox" class="accent-indigo-500 w-4 h-4 rounded" />
           </label>
+          <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
           <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
             Save Changes
@@ -697,6 +721,21 @@
       </a>
     </div>
 
+    <!-- JOSHUA'S VOICE -->
+    <div id="voice-modal" role="dialog" aria-modal="true" aria-labelledby="vo-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
+      <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between"><h3 id="vo-title" class="font-display font-semibold text-white text-base">Joshua’s voice</h3><button type="button" onclick="closeVoiceSettings()" aria-label="Close" class="p-2 rounded-full text-night-muted hover:text-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>
+        <div role="status" class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="vo-state" class="text-sm font-semibold text-white">Checking…</p><p id="vo-note" class="text-xs text-night-muted mt-1.5 leading-relaxed"></p></div>
+        <form id="vo-form" onsubmit="saveVoice(event)" class="hidden space-y-3">
+          <div><label for="vo-key" class="block text-xs text-night-muted mb-1.5">Fish Audio key</label><input id="vo-key" type="password" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <div><label for="vo-id" class="block text-xs text-night-muted mb-1.5">Voice ID</label><input id="vo-id" autocomplete="off" spellcheck="false" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <button id="vo-save" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Save and play a sample</button>
+        </form>
+        <p id="vo-err" role="alert" class="text-xs text-red-300"></p>
+        <button type="button" id="vo-try" onclick="tryVoice()" class="hidden w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Hear a sample</button>
+        <button type="button" id="vo-off" onclick="voiceOff(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-red-300 font-medium text-xs">Remove the voice</button>
+      </div>
+    </div>
     <!-- PUBLIC LINK -->
     <div id="public-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
       <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
@@ -857,7 +896,7 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadVoice(); };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
@@ -871,7 +910,7 @@
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Write anything here ...'; renderChatMessages(); return;
       }
       events.push(e); if (!live) return;
-      if (e.type === 'answer' && state.speakReplies && 'speechSynthesis' in window) speakText(e.text);
+      if (e.type === 'answer' && (state.speakReplies || askedAloud)) { askedAloud = false; speakText(e.text); }
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
     }
     async function refreshChats(b = { do: 'list' }) { const r = await post('/chats', b); if (r.error) { showToast(r.error); return r; } state.chats = r.chats; state.activeChatId = r.current; renderRecentSearches(); renderDrawerList(); return r; }
@@ -899,7 +938,7 @@
         const pop = i >= shown ? 'msg-pop' : '';
         if (m.role === 'user') return `<div class="${pop} flex items-start gap-2.5"><div class="flex-1 min-w-0 bg-[#1b1e26] text-white rounded-2xl rounded-tr-md px-4 py-3.5 shadow-md">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-white/95">${escapeHtml(m.text)}</p><div class="mt-2.5 pt-1 flex items-center gap-4 text-[11px] text-white/60"><button onclick="editUserMessage(${i})" class="hover:text-white transition-colors">Edit</button><button onclick="copyMessage(${i})" class="hover:text-white transition-colors">Copy</button></div></div><div class="w-8 h-8 rounded-full bg-gradient-to-tr from-slate-700 to-slate-900 border-2 border-white shadow-sm flex items-center justify-center text-[11px] font-semibold text-white shrink-0">${initial}</div></div>`;
         if (m.role === 'steps') return `<div class="${pop} pl-3 border-l-2 border-indigo-200 space-y-1">${m.steps.map(s => `<div><button onclick="toggleStep(${s.id})" aria-expanded="${openSteps.has(s.id)}" class="w-full text-left text-xs py-1 break-words ${s.error ? 'text-red-600' : 'text-gray-500'} hover:text-gray-800">${escapeHtml(s.text)}${s.decision ? ` · ${escapeHtml(s.decision)}` : ''}</button>${openSteps.has(s.id) ? `<pre class="bg-[#141720] text-gray-200 rounded-xl p-3 text-[11px] font-mono whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml((s.command || '') + (s.out ? '\n\n' + s.out : ''))}</pre>` : ''}</div>`).join('')}${m.cost ? `<p class="text-[11px] text-gray-500">${escapeHtml(m.cost)}</p>` : ''}</div>`;
-        return `<div class="${pop} bg-white rounded-2xl px-4 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.05)] border border-gray-100"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="mt-2.5 flex items-center justify-between text-[11px] text-gray-500"><span>${escapeHtml(m.cost || '')}</span><button onclick="copyMessage(${i})" class="hover:text-gray-800 transition-colors">Copy</button></div></div>`;
+        return `<div class="${pop} bg-white rounded-2xl px-4 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.05)] border border-gray-100"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="mt-2.5 flex items-center justify-between text-[11px] text-gray-500"><span>${escapeHtml(m.cost || '')}</span><span class="flex gap-3"><button onclick="listenTo(${i})" class="hover:text-gray-800 transition-colors">${speaking === m.text ? 'Stop' : 'Listen'}</button><button onclick="copyMessage(${i})" class="hover:text-gray-800 transition-colors">Copy</button></span></div></div>`;
       }).join('');
       const w = status.waiting;
       if (w?.command) html += `<div role="group" aria-label="Approval" class="bg-white rounded-2xl px-4 py-4 shadow-md border-2 border-indigo-400"><p class="font-display font-semibold text-gray-900 text-sm">${escapeHtml(w.question)}</p><p class="mt-2 text-[13.5px] text-gray-700 whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml(w.command)}</p><div class="mt-3.5 grid grid-cols-2 gap-2.5"><button onclick="answerAsk('no')" class="py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Don't allow</button><button onclick="answerAsk('yes')" class="py-2.5 rounded-full bg-[#1b1e26] text-white text-xs font-semibold active:scale-95">Allow</button></div></div>`;
@@ -909,6 +948,7 @@
     }
     const answerAsk = text => status.waiting && post('/answer', { id: status.waiting.id, text });
     async function handleSend(over) {
+      stopSpeaking(); unlockSound();
       const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage;
       if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = ''; } return; }
       if (state.isGenerating) { if (!typed) post('/stop'); else showToast('Joshua is still working'); return; }
@@ -939,7 +979,7 @@
       row.append(btn, x); return row;
     }
     function clearAllHistory() { twice('chats', els.clearRecentBtn, 'Clear all', async () => { const r = await refreshChats({ do: 'clear' }); if (!r.error) showToast('History cleared'); }); }
-    function sendVoiceTranscriptToChat(t) { switchView('chat'); handleSend(t); }
+    function sendVoiceTranscriptToChat(t) { askedAloud = true; switchView('chat'); handleSend(t); }
     function switchToChatFromVoice() { const t = (state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim(); stopListening(false); switchView('chat'); if (t) els.chatInput.value = t; }
 
     // ---------- passwords ----------
@@ -973,6 +1013,43 @@
     async function savePublic(e) { e.preventDefault(); $('pl-err').textContent = ''; const r = await loadPublic({ do: 'save', password: $('pl-pass').value, key: $('pl-key').value }); if (r.ok) $('pl-pass').value = $('pl-key').value = ''; else loadPublic(); }
     function publicOff(b) { twice('publicoff', b, 'Turn off the public link', async () => { const r = await loadPublic({ do: 'off' }); showToast(r.error || 'The public link is off'); }); }
     function publicOut(b) { twice('publicout', b, 'Sign out all public devices', async () => { const r = await loadPublic({ do: 'signout' }); showToast(r.error || 'Signed out'); }); }
+
+    // ---------- Joshua's voice ----------
+    let voiceSet = false, askedAloud = false, speaking = null, speakRun = 0, player = null, soundReady = false;
+    const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==';
+    function unlockSound() { player ??= new Audio(); if (soundReady || speaking) return; player.src = SILENCE; player.play().then(() => { soundReady = true; }).catch(() => {}); } // phones only allow sound that began with a tap
+    async function loadVoice(b = { do: 'status' }) { const r = await post('/voice', b); if (r.ok) voiceSet = r.set; return r; }
+    function stopSpeaking() { speakRun++; const was = speaking; speaking = null; if (player && was) player.pause(); try { speechSynthesis.cancel(); } catch (e) {} if (was) renderChatMessages(); }
+    function listenTo(i) { const t = getActiveChat()?.messages[i]?.text; if (!t) return; if (speaking === t) { stopSpeaking(); return; } unlockSound(); speakText(t); }
+    // Short pieces, so the first words start quickly. The next piece loads while one plays.
+    function speechParts(text) {
+      const plain = text.replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, 'a link').replace(/[#*`_>|]/g, '').replace(/^\s*[-•]\s+/gm, '').replace(/\n+/g, '. ').replace(/([.!?:])\s*\./g, '$1').replace(/\s+/g, ' ').trim().slice(0, 1800);
+      const out = []; for (const s of plain.match(/[^.!?]+(?:[.!?]+(?=\s|$)|[.!?](?=\S)|$)/g) || []) { const last = out.length - 1; if (last >= 0 && (/[.!?]$/.test(out[last]) === false || !/^\s/.test(s) || out[last].length + s.length < (last ? 260 : 60))) out[last] += s; else out.push(s); }
+      return out.flatMap(s => s.match(/.{1,560}(?:\s|$)|.{1,560}/g) || []).map(s => s.trim()).filter(s => /[\p{L}\p{N}]/u.test(s));
+    }
+    async function speakText(text) {
+      stopSpeaking(); const run = ++speakRun, parts = speechParts(text); if (!parts.length) return; speaking = text; renderChatMessages();
+      const get = i => i < parts.length ? post('/voice', { do: 'speak', text: parts[i] }) : null; let i = 0, problem = '';
+      if (voiceSet) {
+        player ??= new Audio(); let next = get(0);
+        for (; i < parts.length; i++) {
+          const r = await next; if (run !== speakRun) return; if (!r.audio) { problem = r.error; break; } next = get(i + 1);
+          player.src = 'data:audio/mpeg;base64,' + r.audio; const played = await new Promise(ok => { player.onended = () => ok(true); player.onerror = player.onpause = () => { if (!player.ended) ok(false); }; player.play().catch(() => ok(null)); });
+          if (run !== speakRun) return; if (played === null) { problem = 'Tap Listen to hear Joshua'; i = parts.length; } else if (!played) break;
+        }
+        if (problem) showToast(problem);
+      }
+      if (i < parts.length && (!voiceSet || problem) && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(parts.slice(i).join(' ')); u.onend = u.onerror = () => { if (run === speakRun) stopSpeaking(); }; speechSynthesis.speak(u); return; }
+      if (run === speakRun) { speaking = null; renderChatMessages(); }
+    }
+    async function openVoiceSettings() {
+      closeSettings(); $('vo-key').value = $('vo-err').textContent = ''; $('voice-modal').classList.remove('hidden'); const r = await loadVoice(); $('vo-form').classList.toggle('hidden', !r.local); $('vo-id').value = r.voice || ''; showVoice(r);
+    }
+    function showVoice(r) { $('vo-state').textContent = r.set ? 'Joshua uses your Fish Audio voice' : 'Joshua uses this device’s own voice'; $('vo-note').textContent = r.set ? 'What he says aloud is sent to Fish Audio to be turned into speech.' : r.local ? 'Add your Fish Audio key to bring your voice back.' : 'To set it up, open Joshua from the Mac over the USB cable.'; $('vo-key').placeholder = r.set ? 'Leave empty to keep it' : 'Paste the key'; $('vo-off').classList.toggle('hidden', !r.set || !r.local); $('vo-try').classList.toggle('hidden', !r.set); }
+    function closeVoiceSettings() { $('voice-modal').classList.add('hidden'); $('vo-key').value = ''; }
+    async function saveVoice(e) { e.preventDefault(); unlockSound(); $('vo-err').textContent = ''; $('vo-save').disabled = true; const r = await loadVoice({ do: 'save', key: $('vo-key').value, voice: $('vo-id').value }); $('vo-save').disabled = false; if (r.error) { $('vo-err').textContent = r.error; return; } $('vo-key').value = ''; showVoice(r); player.src = 'data:audio/mpeg;base64,' + r.audio; player.play().catch(() => {}); showToast('Voice saved'); }
+    function tryVoice() { unlockSound(); speakText('Hey, it’s Joshua. This is my voice.'); }
+    function voiceOff(b) { twice('voiceoff', b, 'Remove the voice', async () => { const r = await loadVoice({ do: 'off' }); if (r.error) $('vo-err').textContent = r.error; else { showVoice(r); showToast('Voice removed'); } }); }
 
     // ---------- memory ----------
     let busyId = null, memories = [], autos = [], editAuto = null, plan = {};
@@ -1030,6 +1107,7 @@
     function init() {
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
+      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home') switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -1037,7 +1115,7 @@
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
           const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeSettings(); closeDrawer(); closeLightbox(); } });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeSettings(); closeDrawer(); closeLightbox(); } });
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
@@ -1183,6 +1261,7 @@
       }
 
       try {
+        stopSpeaking(); unlockSound();
         recognition = new SpeechRecognition();
         recognition.continuous = false;
         recognition.interimResults = true;
@@ -1412,16 +1491,6 @@
       state.pendingImage = null;
       els.pendingImageBar.classList.add('hidden');
       els.pendingImageThumb.src = '';
-    }
-
-    function speakText(text) {
-      try {
-        window.speechSynthesis.cancel();
-        const plain = text.replace(/[#*`_>]/g, '');
-        const utter = new SpeechSynthesisUtterance(plain.slice(0, 400));
-        utter.rate = 1.02;
-        window.speechSynthesis.speak(utter);
-      } catch (e) {}
     }
 
     function copyMessage(index) {
