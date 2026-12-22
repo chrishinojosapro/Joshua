@@ -1131,14 +1131,14 @@
     function onEvent(e) {
       if (e.type === 'reset') { events = []; live = false; shown = 0; openSteps.clear(); return; }
       if (e.type === 'automations') { loadAutos(); return; }
-      if (e.type === 'nudge') { showToast(e.text); refreshChats(); return; }
+      if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
         const first = !live, old = status.waiting?.id; live = true; status = e; state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
-        if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on) switchView('chat'); }
+        if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
-      events.push(e); if (!live) return;
+      events.push(e); if (!live) return; if (e.type === 'answer') mark();
       if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') $('voice-status-text').textContent = e.text; talkCheck(); } else if (e.type === 'answer' && state.speakReplies) speakText(e.text);
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
     }
@@ -1153,7 +1153,7 @@
         else if (e.type === 'step') { const s = { id: e.id, text: e.text, command: e.command, out: '' }; last?.role === 'steps' ? last.steps.push(s) : out.push({ role: 'steps', steps: [s] }); }
         else if (e.type === 'output') { const s = last?.role === 'steps' && last.steps[last.steps.length - 1]; if (s) { s.out = e.text; s.error = e.error; } }
         else if (e.type === 'decision') { if (last?.role === 'steps') last.steps[last.steps.length - 1].decision = e.text; else out.push({ role: 'steps', steps: [{ id: e.id, text: e.text, out: '' }] }); }
-        else if (e.type === 'cost') { if (last) last.cost = `${e.seconds} s · $${e.usd.toFixed(4)}`; }
+        else if (e.type === 'cost') { if (last) last.cost = `${e.seconds} s`; }
         else if (['answer', 'note', 'ask', 'end', 'reminder'].includes(e.type)) out.push({ role: 'model', text: e.text, kind: e.type });
       }
       return { messages: out };
@@ -1400,8 +1400,15 @@
 
     // ---------- notifications ----------
     let pushKey = '', pushOn = false, seeing = 0; const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-    function sayHere() { clearInterval(seeing); if (!document.hidden) seeing = setInterval(() => post('/push', { do: 'here', on: true }), 25000); post('/push', { do: 'here', on: !document.hidden }); } // so the phone stays quiet while you are looking
-    document.addEventListener('visibilitychange', () => { if (es) sayHere(); });
+    // Tells Joshua this page is open, so the phone stays quiet. A computer stays "open" behind other windows; a phone or tablet only while it is on screen.
+    const PAGE = Math.random().toString(36).slice(2), STAYS = !IOS && !navigator.maxTouchPoints; let touched = Date.now(), told = 0;
+    function sayHere() {
+      clearInterval(seeing); const on = !document.hidden || STAYS, say = () => { told = Date.now(); post('/push', { do: 'here', id: PAGE, on, look: !document.hidden, idle: Date.now() - touched }); };
+      if (on) seeing = setInterval(say, 25000); say();
+    }
+    for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(t, () => { touched = Date.now(); if (es && touched - told > 20000) sayHere(); }, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); document.title = TITLE; } if (es) sayHere(); });
+    const TITLE = document.title; function mark() { if (document.hidden) document.title = '● ' + TITLE; } // a dot on the tab when something new is waiting
     const pushWorker = () => navigator.serviceWorker.register('sw.js'), pushBox = s => { const j = s.toJSON(); return { endpoint: s.endpoint, key: j.keys.p256dh, auth: j.keys.auth }; };
     async function loadPush() {
       const can = 'serviceWorker' in navigator && 'PushManager' in window; pushOn = false;
