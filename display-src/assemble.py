@@ -71,6 +71,15 @@ s = one(s, '  <div class="bg-vignette"></div>\n', '''  <div class="bg-vignette">
 # status bar
 s = one(s, '''        <svg class="w-3.5 h-3.5 text-emerald-400" fill="none"''', '''        <svg id="connDot" class="w-3.5 h-3.5 text-emerald-400" fill="none"''')
 s = one(s, '<span class="hidden sm:inline">Connected</span>', '<span id="connLabel" class="hidden sm:inline">Connected</span>')
+# which model wrote the last reply
+s = one(s, '''        <p id="orbSubHint" class="text-xs text-slate-500 mt-1">
+          Try "Weather", "Play music", or "Set a 5 minute timer"
+        </p>
+''', '''        <p id="orbSubHint" class="text-xs text-slate-500 mt-1">
+          Try "Weather", "Play music", or "Set a 5 minute timer"
+        </p>
+        <p id="modelTag" class="text-xs font-medium mt-2 text-slate-500" aria-live="off"></p>
+''')
 # weather glance
 s = one(s, '<span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Peoria, AZ</span>', '<span id="glanceWxPlace" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Weather</span>')
 s = one(s, '<span class="text-3xl font-semibold text-white">54°</span>', '<span id="glanceWxTemp" class="text-3xl font-semibold text-white">--°</span>')

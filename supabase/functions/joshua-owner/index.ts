@@ -847,7 +847,7 @@ async function askClaude(messages: WireMsg[], opts: LlmOpts, timeoutMs: number):
             for await (const ev of events) {
               if (ev.type === "content_block_delta" && ev.delta.type === "text_delta" && ev.delta.text) {
                 said = true;
-                controller.enqueue(line({ choices: [{ delta: { content: ev.delta.text } }] }));
+                controller.enqueue(line({ model: params.model, choices: [{ delta: { content: ev.delta.text } }] }));
               } else if (ev.type === "message_delta" && ev.delta.stop_reason === "refusal" && !said) {
                 logGlitch("ai_declined", "Claude declined to answer this one");
               }
@@ -1136,7 +1136,7 @@ async function selfAwareness(userText: string, turns: Turn[]): Promise<string> {
   return lines.join("\n");
 }
 /** Yields text pieces from an OpenRouter streaming response as they arrive. */
-async function* streamDeltas(res: Response): AsyncGenerator<string> {
+async function* streamDeltas(res: Response, onModel?: (id: string) => void): AsyncGenerator<string> {
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   try {
@@ -1151,13 +1151,14 @@ async function* streamDeltas(res: Response): AsyncGenerator<string> {
         if (!line.startsWith("data:")) continue; // keep-alive comments
         const payload = line.slice(5).trim();
         if (payload === "[DONE]") return;
-        let event: { error?: { message?: string }; choices?: { delta?: { content?: unknown } }[] };
+        let event: { model?: string; error?: { message?: string }; choices?: { delta?: { content?: unknown } }[] };
         try {
           event = JSON.parse(payload);
         } catch {
           continue;
         }
         if (event.error) throw new Error(event.error.message || "stream error");
+        if (event.model && onModel) { onModel(event.model); onModel = undefined; }
         const piece = event.choices?.[0]?.delta?.content;
         if (typeof piece === "string" && piece) yield piece;
       }
@@ -2245,13 +2246,27 @@ setTimeout(async () => {
 }, 1500);
 const TO_CLAUDE = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)(?: the| using)? (?:claude|cloud|clawed|claud)(?: brain| ai| model| api)?(?: please)?$/i;
 const TO_LOCAL = /^(?:hey |okay |ok )?(?:joshua )?(?:please |can you |could you )?(?:switch|change|go|move)(?: yourself| your brain| him)?(?: back| over)*(?: to| on)?(?: the| your| using)? (?:local|offline|on ?device|portal)(?: one| brain| ai| model| mode)?(?: please)?$/i;
-const WHICH_BRAIN = /^(?:hey |okay |ok |so )?(?:joshua )?(?:(?:what|which) (?:ai |language )?(?:brain|model|ai)(?: are you| is this| do you)?(?: running| using| use| on| run)*(?: right now| now)?|(?:are you|do you know (?:that )?you(?:'?re| are)|did you know (?:that )?you(?:'?re| are)) (?:still )?(?:running |using |on |in )*(?:a |the |your )?(?:local|offline|claude|on ?device)(?: ?ly)?(?: brain| model| ai| mode)?(?: right now| now)?)(?: joshua)?$/i;
+// Which model wrote each reply: shown on the page, and he can say it when Chris asks.
+type WroteBy = { model: string; where: "portal" | "openrouter" | "claude" | "none" };
+let lastWroteBy: WroteBy | null = null;
+function wroteBy(id: string): WroteBy {
+  if (id.startsWith("claude-")) return { model: `Claude ${id.split("-").slice(1).join(" ").replace(/\b(\d+) (\d+)\b/, "$1.$2").replace(/\b[a-z]/g, (c) => c.toUpperCase())}`, where: "claude" };
+  if (/\.gguf$/i.test(id) || (mainAI === "local" && id && !id.includes("/"))) return { model: /lfm/i.test(id) ? "LFM2.5" : /qwen/i.test(id) ? "Qwen3.5" : "the local model", where: "portal" };
+  const name = id.replace(/^~?[^/]*\//, "").replace(/:free$/, "").split("-").filter((w) => !/^(?:it|instruct|vl|reasoning|\d+b|a\d+b)$/i.test(w)).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  return { model: name || "a free model", where: "openrouter" };
+}
+const sayWho = (w: WroteBy) => w.where === "portal" ? `${w.model}, right here on the Portal` : w.where === "openrouter" ? `${w.model}, through OpenRouter` : w.where === "claude" ? w.model : "a ready-made answer, no AI at all";
+const WHICH_BRAIN = /^(?:hey |okay |ok |so |wait )?(?:joshua )?(?:(?:what|which|who|what's|whats) (?:ai |language )?(?:brain|model|ai|one)?(?: are you| is this| is that| was that| do you| am i| did you| just| answered| wrote| said| that| is)?(?: running| using| use| on| run| talking| just| answer| answered| wrote| said| that| this| me| to| with| right now| now)*|(?:are you|is this|is that|was that|am i talking to|do you know (?:that )?you(?:'?re| are)|did you know (?:that )?you(?:'?re| are)) (?:still )?(?:running |using |on |in |from )*(?:a |the |your )?(?:local|offline|claude|on ?device|lfm|l f m|portal|open ?router|nemotron|gemma)(?: ?ly)?(?: brain| model| ai| mode| one)?(?: or (?:the |on |from )*(?:local|offline|claude|lfm|l f m|portal|open ?router)(?: brain| model| ai| one)?)?(?: right now| now)?)(?: joshua)?$/i;
+const ASKS_MODEL = /\b(?:brain|model|ai|lfm|l f m|local|offline|claude|on ?device|portal|open ?router|nemotron|gemma)\b|\bwho (?:am i talking to|answered|said that|wrote that|is this|just)\b/i;
+const WHO_ANSWERED = /^(?:hey |okay |ok |so |wait )?(?:joshua )?who (?:am i talking to|(?:just )?(?:answered|wrote|said) (?:that|this|me))(?: right now| now| just now)?(?: joshua)?$/i;
+const asksWhichModel = (text: string) => { const q = text.replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim(); return WHO_ANSWERED.test(q) || (WHICH_BRAIN.test(q) && ASKS_MODEL.test(q)); };
 async function switchBrain(userText: string): Promise<string | null> {
   const q = userText.replace(/[.!?,]+/g, " ").replace(/\s+/g, " ").trim();
-  if (WHICH_BRAIN.test(q)) {
-    return mainAI === "local"
-      ? "I'm on my local brain, a small model running right here on the Portal. Harder stuff goes to OpenRouter's free models."
-      : "I'm on Claude right now. You can switch me to the local brain anytime.";
+  if (asksWhichModel(q)) {
+    const last = lastWroteBy ? `My last reply came from ${sayWho(lastWroteBy)}. ` : "";
+    return last + (mainAI === "local"
+      ? "Everyday chat is LFM on the Portal, and harder stuff goes to OpenRouter."
+      : "I'm on Claude right now.");
   }
   if (TO_CLAUDE.test(q)) {
     if (!CLAUDE) return "I can't, Claude isn't set up on the Portal.";
@@ -5437,7 +5452,8 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
       await addTurn("user", userText);
       await addTurn("assistant", instant);
       console.log(`instant reply (no AI) in ${Date.now() - t0} ms: "${instant}"`);
-      return speakAsStream(req, instant, wantVoice);
+      if (!asksWhichModel(userText)) lastWroteBy = { model: "Instant answer", where: "none" };
+      return speakAsStream(req, instant, wantVoice, { by: { model: "Instant answer", where: "none" } });
     }
   }
   // short everyday questions: skip the long lookups and use the quick model
@@ -5555,10 +5571,11 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
         let lookups = 0;
         let retried = false;
         let nudged = false;
+        let by: WroteBy | null = null;
         for (;;) {
           const start = splitter.raw.length;
           let q: ToolCall | null = null;
-          for await (const piece of streamDeltas(up)) {
+          for await (const piece of streamDeltas(up, (id) => { by = wroteBy(id); send({ t: "by", ...by }); })) {
             if (listenerGone) break; // Chris started speaking: stop generating at once, mid-sentence
             splitter.push(piece);
             if (lookups < 3 && (q = pendingTool(splitter.raw, lookups))) break; // stop and look it up
@@ -5627,7 +5644,9 @@ async function handleChatStream(req: Request, body: Body, ctx: Promise<Prepared>
           if (!interrupted) {
             if (visionFailed) logGlitch("vision_failed", "no free vision model could describe the camera this time");
             if (visionFailed) send({ t: "vision_error", message: "Joshua couldn't see the video this time (no free vision model answered). He'll keep trying." });
-            send({ t: "done", reply, alarms: alarmCmds.length > 0, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
+            if (by) lastWroteBy = by;
+            console.log(`answered by ${by ? sayWho(by) : "nobody (the free models failed)"}`);
+            send({ t: "done", reply, by, alarms: alarmCmds.length > 0, music: SPOTIFY_OK && (splitReply(splitter.raw).spotify.length > 0 || (!announce && MUSIC_ASK.test(userText))) });
             if (!announce) afterReply(userText, reply, splitter.raw, mem, turns, prepared);
             if (!announce) background(markShared(reply));
             background(markTold(agent.newIds));

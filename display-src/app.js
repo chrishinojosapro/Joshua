@@ -840,9 +840,10 @@
             if (!line) continue;
             let ev; try { ev = JSON.parse(line); } catch { continue; }
             if (ev.t === 'text') { lastAnswer.text = lastAnswer.text ? `${lastAnswer.text} ${ev.text}` : ev.text; paintAnswer(); }
+            else if (ev.t === 'by') showModel(ev);
             else if (ev.t === 'audio') { audioQueue.push(ev.audio); playNext(); }
             else if (ev.t === 'voice_error') showToast(ev.message || 'His voice is unavailable, so Joshua replied in text.');
-            else if (ev.t === 'done') { lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; if (ev.alarms) refreshAll().then(() => { syncNativeAlarm(); if (activeCardType !== 'alarms') openSmartCard('alarms'); else renderActiveCard(); }); }
+            else if (ev.t === 'done') { if (ev.by) showModel(ev.by); lastAnswer.text = ev.reply || lastAnswer.text; musicChanged = !!ev.music; if (ev.alarms) refreshAll().then(() => { syncNativeAlarm(); if (activeCardType !== 'alarms') openSmartCard('alarms'); else renderActiveCard(); }); }
             else if (ev.t === 'error') throw new Error(ev.error || 'Joshua could not reply.');
           }
         }
@@ -860,6 +861,14 @@
         if (musicChanged) setTimeout(refreshMusic, 800);
         setTimeout(refreshAll, 1500); // he may have changed something
       }
+    }
+    // which model wrote this reply: green is the Portal's own, blue is OpenRouter, amber is Claude
+    function showModel(by) {
+      const where = { portal: ['Portal', 'text-emerald-300'], openrouter: ['OpenRouter', 'text-sky-300'], claude: ['Anthropic', 'text-amber-300'], none: ['no AI', 'text-slate-400'] }[by.where];
+      const el = $('modelTag');
+      if (!where || !el) return;
+      el.className = `text-xs font-medium mt-2 ${where[1]}`;
+      el.textContent = `● ${by.model} · ${where[0]}`;
     }
     function paintAnswer() {
       if (activeCardType !== 'answer') return;
