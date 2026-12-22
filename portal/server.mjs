@@ -50,7 +50,10 @@ startWhisper();
 const localModels = ["LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf", "Qwen3.5-0.8B-Q4_0.gguf"].map((f) => path.join(process.env.HOME || "", "models", f)); // best first
 const localModel = process.env.JOSHUA_LOCAL_MODEL || localModels.find((f) => fs.existsSync(f)) || localModels[0];
 const pauseFile = path.join(here, ".local-ai-pause");
-const paused = () => { try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
+// ~/joshua/.local-ai-off keeps it from loading at all: in local mode everything then goes to OpenRouter's free models, never
+// Claude. It's there since December 21, 2026: loading LFM2.5 ran the Portal out of memory and Android closed everything.
+const offFile = path.join(here, ".local-ai-off");
+const paused = () => { if (fs.existsSync(offFile)) return true; try { return Date.now() - fs.statSync(pauseFile).mtimeMs < 10 * 60_000; } catch { return false; } };
 const localAI = {
   url: "http://127.0.0.1:8182", wanted: false, up: false, child: null, timer: null,
   installed: () => !testRun && fs.existsSync(localModel),

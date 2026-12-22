@@ -2265,7 +2265,7 @@ async function switchBrain(userText: string): Promise<string | null> {
   if (asksWhichModel(q)) {
     const last = lastWroteBy ? `My last reply came from ${sayWho(lastWroteBy)}. ` : "";
     return last + (mainAI === "local"
-      ? "Everyday chat is LFM on the Portal, and harder stuff goes to OpenRouter."
+      ? (localEngine()?.ready() ? "Everyday chat is LFM on the Portal, and harder stuff goes to OpenRouter." : "The Portal's own model is off right now, so everything goes to OpenRouter's free models.")
       : "I'm on Claude right now.");
   }
   if (TO_CLAUDE.test(q)) {
