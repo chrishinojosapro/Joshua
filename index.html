@@ -403,6 +403,24 @@
     #signin form > .j-logo { width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 22px; }
     #signin form h1 { margin-bottom: 26px; }
     #signin form input { text-align: center; }
+
+    /* voice display: the voice page alone, for an iPad that is always on */
+    html.display body, html.display #app-shell, html.display #view-voice { background: #000; }
+    html.display .studio-backdrop { padding: 0; } html.display .studio-backdrop > div:first-of-type { display: none; }
+    html.display #app-shell { display: block; width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+    html.display #history-drawer, html.display #drawer-backdrop, html.display #busy, html.display #voice-buttons, html.display #view-voice > header > button { display: none; }
+    html.display .view-panel:not(#view-voice) { display: none; }
+    html.display #view-voice { position: absolute; inset: 0; width: 100%; height: 100%; padding: env(safe-area-inset-top, 0px) 1.5rem calc(env(safe-area-inset-bottom, 0px) + 5vh); cursor: default; }
+    html.display #view-voice > header { justify-content: center; padding-top: 4vh; }
+    html.display #view-voice > header > span { font-size: 18px; }
+    html.display #view-voice #voice-status-text { font-size: 17px; margin-top: 0; }
+    html.display #view-voice > :not(:first-child):not(header) { width: 100%; max-width: 900px; margin-left: auto; margin-right: auto; }
+    html.display #view-voice canvas { width: min(52vh, 68vw) !important; height: min(52vh, 68vw) !important; transition: opacity 1.2s; }
+    html.display #view-voice div:has(> #voice-transcript) { display: block; min-height: 5.5rem; max-height: 32vh; overflow-y: auto; margin-bottom: 0; flex: none; }
+    html.display #voice-transcript { text-align: center; font-size: clamp(22px, 3.4vh, 34px); }
+    html.display #view-voice.standby canvas { opacity: .62; }
+    html.display #voice-approve { max-width: 560px !important; } html.display #voice-approve p { font-size: 15px; } html.display #voice-approve button { font-size: 16px; padding: .9rem; }
+    #display-exit { display: none; } html.display.awake #view-voice > #display-exit { display: block; width: auto; max-width: none; margin: 0; left: auto; position: absolute; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 1.25rem); right: 1.25rem; padding: .7rem 1.2rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); background: #16171a; color: #fff; font-size: 14px; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -713,8 +731,9 @@
       </div>
 
       <div id="voice-approve" class="hidden relative z-10 mx-5 mb-4 rounded-[24px] bg-night-card border border-night-border p-4"><p id="voice-approve-text" class="text-xs text-white/90 leading-relaxed break-words whitespace-pre-wrap max-h-44 overflow-y-auto scroll-clean"></p><div class="mt-3 grid grid-cols-2 gap-2"><button onclick="voiceOk('no')" class="py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Don’t allow</button><button onclick="voiceOk('yes')" class="py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Allow</button></div></div>
+      <button type="button" id="display-exit" onclick="showDisplay(false)">Close the display</button>
       <!-- Bottom Voice Controls -->
-      <div class="relative z-10 px-8 pb-8 pt-2 flex items-center justify-between">
+      <div id="voice-buttons" class="relative z-10 px-8 pb-8 pt-2 flex items-center justify-between">
         <!-- Switch to Keyboard / Chat -->
         <button onclick="switchToChatFromVoice()" title="Show the chat" aria-label="Show the chat" class="w-12 h-12 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/85 transition-all active:scale-95">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
@@ -933,6 +952,7 @@
           </label>
           <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="nt-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="nt-btn" onclick="togglePush()" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Turn on notifications</button></div>
           <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
+          <button onclick="showDisplay(true)" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Use this device as a voice display</button>
           <button onclick="openHelper()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Free helper AI</button>
           <button onclick="openPublic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Public link</button>
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Google</p><div id="gg-list" class="text-xs text-night-muted">…</div></div>
@@ -1184,11 +1204,11 @@
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
         const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
-        if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on) switchView('chat'); }
+        if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
       events.push(e); if (!live) return; if (e.type === 'answer') mark();
-      if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') $('voice-status-text').textContent = e.text; talkCheck(); } else if (e.type === 'answer' && state.speakReplies) speakText(e.text);
+      if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') { $('voice-status-text').textContent = e.text; if (display.on) followAlong(e); } talkCheck(); } else if (e.type === 'answer' && state.speakReplies && !display.on) speakText(e.text);
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
     }
     async function refreshChats(b = { do: 'list' }) { const r = await post('/chats', b); if (r.error) { showToast(r.error); return r; } state.chats = r.chats; state.folders = r.folders || []; state.activeChatId = r.current; renderRecentSearches(); renderDrawerList(); return r; }
@@ -1427,9 +1447,10 @@
 
     // ---------- live conversation: listen, answer aloud, listen again ----------
     const talk = { on: false, phase: 'idle', after: 0, quiet: 0, turn: 0, ready: null, said: false };
-    const PHASES = { idle: ['Tap the mic to talk', 0.25], listening: ['I’m listening', 1], thinking: ['Thinking…', 0.55], speaking: ['Tap the mic to interrupt', 1.2], approve: ['Joshua needs your OK', 0.35] };
+    const PHASES = { standby: ['Say “Joshua”', 0.12], idle: ['Tap the mic to talk', 0.25], listening: ['I’m listening', 1], thinking: ['Thinking…', 0.55], speaking: ['Tap the mic to interrupt', 1.2], approve: ['Joshua needs your OK', 0.35] };
     function setPhase(p, note, text) {
-      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || PHASES[p][0]; els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
+      if (display.on) displayPhase(p, note);
+      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? 'Tap the circle to interrupt' : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
       $('voice-mic-btn').setAttribute('aria-label', { listening: 'Send now', speaking: 'Interrupt Joshua', thinking: 'Stop Joshua' }[p] || 'Start talking'); if (text !== undefined) els.voiceTranscript.textContent = text;
     }
     function openVoiceMode() { // from a chat it carries on in that chat; from anywhere else it starts a new one
@@ -1437,7 +1458,7 @@
       Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'new' }) });
       talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
-    function dropMic() { const r = recognition; recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; try { r.abort(); } catch (e) {} } }
+    function dropMic() { const r = recognition; clearTimeout(talk.back); recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; try { r.abort(); } catch (e) {} } }
     function listen() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on) return;
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
@@ -1445,7 +1466,7 @@
       state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; setPhase('listening'); updateVoiceTranscriptUI();
       let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => r.onend?.(), 1200); }; // some phones never say they have stopped
       // iPhones sometimes hand back a microphone that hears nothing and reports nothing, so a silent one is replaced.
-      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > 40) return setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
+      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
       watch(3500); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; talk.dead = 0; watch(8000); } }; r.onsoundstart = r.onspeechstart = () => { alive = true; watch(8000); };
       r.onresult = e => {
         alive = true; talk.dead = 0; clearTimeout(talk.dog);
@@ -1458,37 +1479,102 @@
         if (text) { talk.quiet = 0; heard(text); return; }
         if (error === 'not-allowed' || error === 'service-not-allowed') return setPhase('idle', 'Allow the microphone for this page, then tap the mic', '');
         if (error === 'audio-capture') return setPhase('idle', 'No microphone was found', ''); if (error === 'network') return setPhase('idle', 'Speech recognition is offline. Tap the mic to try again', '');
-        talk.quiet += Math.max(1, (Date.now() - began) / 1000); if (talk.quiet > 40) return setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 250);
+        talk.quiet += Math.max(1, (Date.now() - began) / 1000); if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 250);
       };
       try { r.start(); } catch (e) { recognition = null; setPhase('idle', 'Tap the mic to talk'); }
     }
     async function heard(text) {
+      if (display.on && displayCommand(text)) return;
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
       if (start?.error) return setPhase('idle', start.error); talk.after = events.at(-1)?.id || 0; talk.sending = true;
-      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true }); talk.sending = false; if (!live()) return;
-      if (r?.error) return setPhase('idle', r.error); talk.said = true; refreshChats(); talkCheck();
+      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; if (!live()) return;
+      if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (display.on && live() && talk.phase === 'thinking') ear(true);
     }
     function talkCheck() { // called whenever something new arrives from the Portal
       if (!talk.on || talk.sending || !['thinking', 'approve'].includes(talk.phase)) return;
       const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end')).at(-1);
       if (out) { talk.after = out.id; return say(out.text); }
-      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); speakText('I need your OK for this one. Please check the screen.'); } return; }
+      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) dropMic(); speakText('I need your OK for this one. Please check the screen.'); } return; }
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
-      if (!w && talk.phase === 'approve') setPhase('thinking');
+      if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
     }
-    async function say(text) { const turn = ++talk.turn; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await speakText(text); const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (mine()) listen(); }
+    async function say(text) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await speakText(text); const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
     async function freeMic() { try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await new Promise(ok => setTimeout(ok, 250)); } // lets the phone switch from speaker to microphone
-    async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) setPhase('idle', r.error); }
+    async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
     function toggleListening() {
-      if (!talk.on) return openVoiceMode(); talk.quiet = 0; talk.dead = 0;
-      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
+      if (!talk.on) { if (!display.on) openVoiceMode(); return; } talk.quiet = 0; if (display.on && talk.phase === 'standby') return listen(); talk.dead = 0;
+      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
       else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
     function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
-    document.addEventListener('visibilitychange', () => { if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
+    document.addEventListener('visibilitychange', () => { if (display.on) return displaySeen(); if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
+
+    // ---------- voice display: the voice page alone, woken by his name ----------
+    // On: this device only shows the voice page. It waits for "Joshua", answers, and goes back to waiting unless he asked something.
+    const display = { on: false, chat: '', at: 0, last: '', misses: 0 }, NAME = /\b(joshua|joshuah|joshwa|joshuwa|jashua|yoshua|joshu a)\b(?!['’]s)/gi, ABOUT = /\b(to|with|about|for|from|of|by|than|like|told|tell|tells|ask|asked|named|called|is|was)\s*$/i;
+    const HUSH = /^(please )?(stop|cancel|never ?mind|forget (it|that)|quiet|be quiet|shut up|nothing|go to sleep)( (it|that|this|please|now|talking|working|everything))*[.!]?$/i, FRESH = /^(please )?(start (a )?|open (a )?)?(new (chat|conversation)|start over)[.!]?$/i, AGAIN = /^(please )?(say|repeat) (that|it)( again)?( please)?[.!?]?$|^what did you say[.?]?$/i;
+    const HINT = '<span class="text-white/40">Say “Joshua”, then what you need</span>';
+    // What came after his name, or null if he was not being called. "I was talking to Joshua" does not count.
+    function called(t) { for (const m of t.matchAll(NAME)) if (!ABOUT.test(t.slice(0, m.index))) return t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); return null; }
+    // Is he waiting for an answer? A question in his last two sentences, or a request to tell him something.
+    function expects(text) { if (status.waiting) return true; const end = text.replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[*_`#>]/g, '').trim().split(/(?<=[.!?])\s+|\n+/).filter(Boolean).slice(-2); return end.some(s => /\?["”')]*$/.test(s.trim())) || /\b(let me know (which|what|when|where|who|how|if|whether)|tell me (which|what|when|where|who|how|if|whether|the)|which one|say (yes|no)\b)/i.test(end.at(-1) || ''); }
+    function displayPhase(p, note) {
+      clearTimeout(talk.back); clearTimeout(display.fade); const was = talk.phase, asleep = x => x === 'standby' || x === 'idle'; $('view-voice').classList.toggle('standby', p === 'standby');
+      if (p === 'idle' && talk.on && !/microphone|can’t hear/i.test(note || '')) talk.back = setTimeout(() => { if (talk.on && talk.phase === 'idle') ear(); }, 6000); // say what went wrong, then wait for his name again
+      if (asleep(was) !== asleep(p)) { if (!asleep(p)) touched = Date.now(); setTimeout(() => { if (es) sayHere(); }); }
+    }
+    // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
+    function ear(working = false, keepText = false) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on || document.hidden) return;
+      if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
+      if (!working) { setPhase('standby'); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
+      const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+      const mine = () => recognition === r && talk.on, again = ms => { if (!mine() || ended) return; ended = true; dropMic(); talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === (working ? 'thinking' : 'standby')) ear(working, true); }, ms); };
+      const lull = (f, ms) => { clearTimeout(talk.hush); talk.hush = setTimeout(() => { if (mine()) f(); }, ms); }, watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
+      const act = () => { if (ended) return; ended = true; const t = rest; dropMic(); if (working) { if (HUSH.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
+      watch(6000); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; display.misses = 0; watch(25000); } }; // a fresh microphone now and then: an iPad can hand back one that hears nothing
+      r.onresult = e => {
+        alive = true; let from = Math.max(0, woke), t = ''; if (woke < 0) from = Math.max(e.resultIndex || 0, 0); for (let i = from; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
+        const c = called(t); if (woke < 0 && c === null) { chars = [...e.results].reduce((n, x) => n + x[0].transcript.length, 0); watch(25000); if (chars > 240) lull(() => again(150), 2500); return; } // talk that is not for him is dropped, never shown or sent
+        if (woke < 0) { woke = from; clearTimeout(talk.dog); touched = Date.now(); if (!working) setPhase('listening'); } rest = c === null ? t.trim() : c;
+        if (!working) { state.voiceTranscriptFinal = rest; state.voiceTranscriptInterim = ''; updateVoiceTranscriptUI(); } lull(act, rest ? 1700 : 2200);
+      };
+      r.onerror = e => { error = e.error; };
+      r.onend = () => { if (!mine() || ended) return; if (woke >= 0) return act(); if (error === 'not-allowed' || error === 'service-not-allowed') { ended = true; dropMic(); return setPhase('idle', 'Allow the microphone for this page, then tap the screen', ''); } if (error === 'audio-capture') { ended = true; dropMic(); return setPhase('idle', 'No microphone was found. Tap the screen to try again', ''); } if (error === 'network') display.misses++; again(error === 'network' ? Math.min(30000, 1000 * 2 ** display.misses) : 200); };
+      try { r.start(); } catch (e) { again(1500); }
+    }
+    // Things said to the display itself. True means it was handled here.
+    function displayCommand(text) {
+      if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); ear(); return true; }
+      if (FRESH.test(text)) { display.chat = ''; setPhase('idle', 'New conversation', ''); return true; }
+      if (AGAIN.test(text) && display.last) { say(display.last); return true; }
+      if (!status.waiting) { display.told = false; display.began = Date.now(); } talk.ready = displayChat(); return false;
+    }
+    // Work in the browser or on code, or anything long, can be watched, but not here. He says so once per job.
+    async function followAlong(e) {
+      const c = String(e.command || ''), web = /^(navigate|left_click|double_click|triple_click|screenshot|zoom|read_page|get_page_text|page_source|find|type|key|form_input|scroll|new_tab|paste_rows|fill_login)\b|^1\. /.test(c), code = /^(my_code|propose_change)\b/.test(c);
+      if (display.told || !(web || code || Date.now() - display.began > 20000)) return; display.told = true; const turn = talk.turn, still = () => talk.on && turn === talk.turn && talk.phase === 'thinking';
+      dropMic(); await speakText(`${web ? 'I’m on it, in the browser.' : code ? 'I’m on it, working on the code.' : 'I’m still working on it.'} To follow along, open Joshua on one of your approved devices.`); if (!still()) return; await freeMic(); if (still()) ear(true);
+    }
+    // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
+    async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; return display.chat && display.chat === r.current && Date.now() - display.at < 18e5 ? {} : refreshChats({ do: 'new' }); }
+    function startDisplay() { // from a tap: only then may a page speak and listen
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake();
+    }
+    function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
+    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
+    function showDisplay(on) {
+      try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) stopListening(); display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
+      if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
+    }
+    let orbTick = 0; const orbRest = () => display.on && talk.phase === 'standby' && ++orbTick % 2, orbDpr = () => display.on ? Math.min(5, (devicePixelRatio || 1) * Math.max(1, els.voiceCanvas.clientWidth / 270)) : devicePixelRatio || 1; // waiting is drawn at half speed, to keep the iPad cool
+    function bindDisplay() {
+      $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
+      let on = location.hash === '#display'; try { on ||= localStorage.getItem('joshua_display') === '1'; } catch (e) {} if (on) showDisplay(true);
+    }
 
     // ---------- Google ----------
     async function loadGoogle(b = {}) {
@@ -1519,7 +1605,8 @@
     // Tells Joshua this page is open, so the phone stays quiet. A computer stays "open" behind other windows; a phone or tablet only while it is on screen.
     const PAGE = Math.random().toString(36).slice(2), STAYS = !IOS && !navigator.maxTouchPoints; let touched = Date.now(), told = 0;
     function sayHere() {
-      clearInterval(seeing); const on = !document.hidden || STAYS, say = () => { told = Date.now(); post('/push', { do: 'here', id: PAGE, on, look: !document.hidden, idle: Date.now() - touched }); };
+      clearInterval(seeing); const on = display.on ? !document.hidden && talk.on && !['standby', 'idle'].includes(talk.phase) : !document.hidden || STAYS, // a display on the wall is not the owner looking
+        say = () => { told = Date.now(); post('/push', { do: 'here', id: PAGE, on, look: !document.hidden, idle: Date.now() - touched }); };
       if (on) seeing = setInterval(say, 25000); say();
     }
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(t, () => { touched = Date.now(); if (es && touched - told > 20000) sayHere(); }, { passive: true, capture: true });
@@ -1688,7 +1775,7 @@
     function init() {
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
-      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
+      document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); bindDisplay(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -1827,11 +1914,11 @@
 
       function draw() {
         orbAnimId = requestAnimationFrame(draw);
-        if (state.currentView !== 'voice') return;
+        if (state.currentView !== 'voice' || orbRest()) return;
 
         const canvas = els.voiceCanvas;
         const ctx = canvas.getContext('2d');
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = orbDpr();
         const w = canvas.width / dpr;
         const h = canvas.height / dpr;
         const cx = w / 2;
@@ -1920,7 +2007,7 @@
 
     function resizeOrbCanvas() {
       const canvas = els.voiceCanvas;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = orbDpr();
       const size = 270;
       canvas.width = size * dpr;
       canvas.height = size * dpr;
