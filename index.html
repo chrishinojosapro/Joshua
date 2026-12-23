@@ -1414,7 +1414,7 @@
     function unlockSound() { player ??= new Audio(); if (soundReady || speaking) return; player.src = SILENCE; player.play().then(() => { soundReady = true; }).catch(() => {}); } // phones only allow sound that began with a tap
     // During a live conversation his voice plays through Web Audio: on iPhones, an audio element leaves the microphone deaf.
     let sound = null, clip = null; const within = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(ok, ms))]), micMode = t => { try { navigator.audioSession.type = t; } catch (e) {} };
-    function talkSound() { if (player) { player.pause(); player.removeAttribute('src'); player.load(); player = null; soundReady = false; } micMode('play-and-record'); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { sound ??= new C(); sound.resume().catch(() => {}); const s = sound.createBufferSource(); s.buffer = sound.createBuffer(1, 1, 22050); s.connect(sound.destination); s.start(); sound.suspend().catch(() => {}); } catch (e) {} } // allowed by this tap, then asleep until he speaks
+    function talkSound() { if (player) { player.pause(); player.removeAttribute('src'); player.load(); player = null; soundReady = false; } micMode('play-and-record'); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { sound ??= new C(); sound.resume().catch(() => {}); const s = sound.createBufferSource(); s.buffer = sound.createBuffer(1, 1, 22050); s.connect(sound.destination); s.start(); if (!ears.stream) sound.suspend().catch(() => {}); } catch (e) {} } // allowed by this tap, then asleep until he speaks
     async function playClip(b64text, run) { // true: finished, false: stopped, null: the phone did not allow it
       if (talk.on && sound) try {
         await within(sound.resume(), 1000);
@@ -1476,6 +1476,61 @@
       Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'new' }) });
       talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
+    // ---------- his own ears ----------
+    // Safari on iOS 27 goes deaf after the first thing it hears (WebKit bug 321436). So the iPad display keeps one microphone open and turns speech into words itself, on the iPad.
+    // OwnEar looks like the browser's own recognizer, so everything that listens works with either.
+    const ears = { on: false, failed: '', now: null, busy: 0, talking: false, gen: 0, floor: 0.004, pre: [], seg: [], hot: 0, cold: 0, run: 0, until: 0, last: 0, loudest: 0, dead: 0, wait: {}, id: 0, bytes: 0, want() { try { return display.on && !this.failed && (IOS || localStorage.getItem('joshua_ears') === '1'); } catch (e) { return display.on && !this.failed && IOS; } } };
+    class OwnEar {
+      constructor() { this.own = true; this.results = []; }
+      start() { ears.now = this; setTimeout(() => { if (ears.now === this) { this.onstart?.(); this.onaudiostart?.(); if (ears.talking) this.onspeechstart?.(); const l = ears.late; ears.late = null; if (l && l.gen === ears.gen && Date.now() - l.t < 1500) this.got(l.text); } }); }
+      got(text) { if (!text) return; const x = [{ transcript: text }]; x.isFinal = true; this.results.push(x); this.onresult?.({ resultIndex: this.results.length - 1, results: this.results }); }
+      stop() { if (ears.now !== this) return; if (ears.talking) endPhrase(); const go = () => { if (ears.now !== this) return; if (ears.busy) return setTimeout(go, 60); ears.now = null; this.onend?.(); }; go(); }
+      abort() { if (ears.now === this) ears.now = null; setTimeout(() => this.onend?.()); }
+    }
+    const recognizer = () => ears.on ? OwnEar : window.SpeechRecognition || window.webkitSpeechRecognition, midway = r => r.own && (ears.talking || ears.busy > 0);
+    function settle(r, f, ms) { clearTimeout(talk.hush); const go = () => { if (midway(r)) talk.hush = setTimeout(go, 150); else f(); }; talk.hush = setTimeout(go, r.own && ms <= 2200 ? 500 : ms); } // his own ears already waited for the pause
+    async function startEars() { // from a tap
+      const turn = ears.turn = (ears.turn || 0) + 1, still = () => talk.on && display.on && ears.turn === turn, show = t => { if (still() && !ears.on) { clearTimeout(talk.back); setPhase('idle', t, ''); clearTimeout(talk.back); } }; show('Getting ready to listen…');
+      try {
+        const mic = openEars(); ears.ready ??= new Promise((ok, no) => {
+          const w = ears.worker = new Worker('ears/worker.js', { type: 'module' }); w.onerror = e => no(new Error(e.message || 'could not start'));
+          w.onmessage = e => { const d = e.data; if (d.loaded) { const p = Math.min(99, Math.round(d.loaded / 749e3)); if (p !== ears.shown) { ears.shown = p; ears.show?.(`Getting ready to listen… ${p}%`); } } else if (d.ready) ok(); else if (d.failed) no(new Error(d.failed)); else if (d.id) { const f = ears.wait[d.id]; delete ears.wait[d.id]; f?.(d); } };
+        }); ears.show = show; await mic; await ears.ready; if (!still()) return; ears.on = true; micNote('ears ready'); ear();
+      } catch (e) {
+        if (!still()) return; micNote('ears failed ' + (e.name || '') + ' ' + String(e.message || '').slice(0, 50)); if (e?.name === 'NotAllowedError') { stopListening(); return setPhase('idle', 'Allow the microphone for this page, then tap the screen', ''); }
+        closeEars(); ears.worker?.terminate(); ears.worker = ears.ready = null; ears.failed = 'yes'; ear(); // Safari's own listening is better than none
+      }
+    }
+    async function openEars() {
+      closeEars(true); micMode('play-and-record'); sound?.resume().catch(() => {}); const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); if (!talk.on) { s.getTracks().forEach(t => t.stop()); return; }
+      await within(sound.resume(), 1500); const rate = sound.sampleRate / 16000, src = sound.createMediaStreamSource(s), n = sound.createScriptProcessor(4096, 1, 1), off = sound.createGain(); off.gain.value = 0; let at = 0;
+      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0), out = []; for (; at < x.length; at += rate) { let a = 0, c = 0; for (let k = Math.floor(at); k < Math.min(x.length, at + rate); k++) { a += x[k]; c++; } out.push(c ? a / c : 0); } at -= x.length; hearBlock(Float32Array.from(out)); };
+      src.connect(n); n.connect(off); off.connect(sound.destination); ears.parts = [src, n, off]; ears.stream = s; ears.last = Date.now(); ears.zero = 0; micNote('mic open ' + sound.state);
+      clearInterval(ears.check); ears.check = setInterval(checkEars, 5000);
+    }
+    function closeEars(keep) { clearInterval(ears.check); for (const p of ears.parts || []) { p.onaudioprocess = null; try { p.disconnect(); } catch (e) {} } ears.parts = null; ears.stream?.getTracks().forEach(t => t.stop()); ears.stream = null; ears.talking = false; ears.seg = []; ears.pre = []; if (!keep) { ears.on = false; ears.now = null; ears.turn = (ears.turn || 0) + 1; } }
+    // A microphone that stopped sending sound, or sends only zeros, is opened again.
+    async function checkEars() {
+      if (!talk.on || document.hidden || ears.opening) return; if (++ears.told % 4 === 0) { micNote(`level floor=${ears.floor.toFixed(4)} top=${ears.loudest.toFixed(3)}`); ears.loudest = 0; } const t = ears.stream?.getAudioTracks()[0];
+      if (t?.readyState === 'live' && !t.muted && sound?.state === 'running' && Date.now() - ears.last < 4000 && ears.zero < 120) { ears.dead = 0; return; }
+      micNote(`mic lost ${t?.readyState} muted=${t?.muted} ${sound?.state} zero=${ears.zero}`); ears.opening = true; try { await openEars(); } catch (e) { micNote('mic refused ' + e.name); } ears.opening = false;
+      if (++ears.dead >= 4 && talk.on) { closeEars(); ears.dead = 0; talk.on = false; dropMic(); setPhase('idle', 'The microphone stopped. Tap the screen to turn it back on', ''); }
+    }
+    ears.told = 0;
+    function hearBlock(x) { // about a twelfth of a second of sound
+      const now = Date.now(); let e = 0; for (const v of x) e += v * v; e = Math.sqrt(e / (x.length || 1)); ears.last = now; ears.zero = e === 0 ? ears.zero + 1 : 0; if (speaking !== null && talk.phase !== 'listening') ears.until = now + 350; // not to his own voice
+      if (now < ears.until) { if (ears.talking || ears.seg.length) ears.gen++; ears.talking = false; ears.seg = []; ears.pre = []; ears.hot = ears.cold = 0; return; }
+      ears.loudest = Math.max(ears.loudest, e); const loud = e > Math.max(0.006, ears.floor * 2.5); if (guard.on) roomSound(e);
+      ears.floor = e < ears.floor ? ears.floor * 0.7 + e * 0.3 : ears.floor + (e - ears.floor) * (loud ? 0.002 : 0.02);
+      if (!ears.talking) { ears.pre.push([x, e]); if (ears.pre.length > 6) ears.pre.shift(); ears.hot = loud ? ears.hot + 1 : Math.max(0, ears.hot - 0.5); if (ears.hot >= 2) { ears.talking = true; ears.seg = ears.pre; ears.pre = []; ears.run = 2; ears.cold = 0; ears.now?.onspeechstart?.(); } return; }
+      ears.seg.push([x, e]); if (loud) { ears.run++; ears.cold = 0; } else ears.cold++; const secs = ears.seg.length * x.length / 16000; if (ears.cold * x.length / 16000 >= 0.7) endPhrase(); else if (secs > 9.3) { const l = ears.seg.map(b => b[1]).sort((a, b) => a - b); ears.floor = Math.max(ears.floor, l[Math.floor(l.length * 0.15)]); endPhrase(); } // steady noise becomes the new quiet
+    }
+    function endPhrase() { // the words may arrive while one listener hands over to the next, so they are kept a moment for it
+      const seg = ears.seg, run = ears.run; ears.talking = false; ears.seg = []; ears.hot = ears.cold = ears.run = 0; if (run < 3 || !talk.on || !['standby', 'listening', 'thinking'].includes(talk.phase) || ears.busy > 3) return; const n = seg.reduce((a, b) => a + b[0].length, 0), pcm = new Float32Array(Math.min(n, 159000)); let at = 0; for (const [b] of seg) { if (at + b.length > pcm.length) break; pcm.set(b, at); at += b.length; }
+      let top = 0; for (const v of pcm) top = Math.max(top, Math.abs(v)); if (top > 0 && top < 0.5) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.5 / top; const id = ++ears.id, gen = ears.gen; ears.busy++;
+      ears.wait[id] = d => { ears.busy = Math.max(0, ears.busy - 1); const t = cleanHeard(d.text); micNote(`phrase ${(n / 16000).toFixed(1)}s took=${d.ms} heard=${t.length}${d.error ? ' error' : ''}`); if (gen !== ears.gen || !t) return; if (ears.now) ears.now.got(t); else ears.late = { text: t, gen, t: Date.now() }; }; ears.worker.postMessage({ id, pcm }, [pcm.buffer]);
+    }
+    function cleanHeard(t) { t = String(t || '').replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+/g, ' ').replace(/\b(security|sensory|century|sentry) (motive|mowed|mood|moat|mod|note)\b/gi, '$1 mode').replace(/\bmode of\b/gi, 'mode off').replace(/\s+/g, ' ').trim(); return /[a-z0-9]/i.test(t) && !/^(you|thanks for watching|thank you for watching)[.!]*$/i.test(t) ? t : ''; } // what it writes for noise
     // Only one microphone at a time: a new one opened before the last has really closed hears nothing on an iPad.
     let micGone = Promise.resolve(), micLines = []; const nap = ms => new Promise(ok => setTimeout(ok, ms)), micNote = t => { if (display.on && micLines.length < 200) micLines.push(`${new Date().toTimeString().slice(0, 8)}.${String(Date.now() % 1000).padStart(3, '0')} ${t}`); };
     function retire(r) { micGone = new Promise(ok => { r.onend = () => { micNote('closed'); ok(); }; setTimeout(ok, 1500); }).then(() => nap(150)); try { r.abort(); } catch (e) {} }
@@ -1483,18 +1538,18 @@
     function showHeard() { updateVoiceTranscriptUI(); if (guard.on) els.voiceTranscript.innerHTML = '<span class="text-white/60">Listening…</span>'; } // a code is not shown on the screen
     function dropMic() { const r = recognition; clearTimeout(talk.back); stopMeter(); recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; retire(r); } }
     function listen() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on) return;
+      const SR = recognizer(); dropMic(); if (!talk.on) return;
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       const r = recognition = new SR(); let done = '', now = '', error = ''; const began = Date.now(); r.continuous = false; r.interimResults = true; r.lang = 'en-US';
       state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; setPhase('listening'); showHeard();
-      let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => { if (recognition === r) r.onend?.(true); }, 1200); }; // some phones never say they have stopped
+      let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => { if (recognition === r) r.onend?.(true); }, r.own ? 6000 : 1200); }; // some phones never say they have stopped
       // iPhones sometimes hand back a microphone that hears nothing and reports nothing, so a silent one is replaced.
-      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
+      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; if (midway(r)) return watch(1000); dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
       watch(3500); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; talk.dead = 0; watch(8000); } }; r.onsoundstart = r.onspeechstart = () => { alive = true; watch(8000); };
       r.onresult = e => {
         alive = true; talk.dead = 0; clearTimeout(talk.dog);
         done = now = ''; for (let i = 0; i < e.results.length; i++) if (e.results[i].isFinal) done += e.results[i][0].transcript + ' '; else now += e.results[i][0].transcript;
-        state.voiceTranscriptFinal = done; state.voiceTranscriptInterim = now; showHeard(); clearTimeout(talk.hush); talk.hush = setTimeout(finish, 1700); // some phones never notice the pause themselves
+        state.voiceTranscriptFinal = done; state.voiceTranscriptInterim = now; showHeard(); settle(r, finish, 1700); // some phones never notice the pause themselves
       };
       r.onerror = e => { error = e.error; };
       r.onend = x => {
@@ -1523,22 +1578,22 @@
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
     }
     async function say(text) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); await speakText(text); micNote('spoke'); const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
-    async function freeMic() { try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await nap(display.on ? 450 : 250); } // lets the phone switch from speaker to microphone
+    async function freeMic() { if (ears.on) return nap(100); try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await nap(display.on ? 450 : 250); } // lets the phone switch from speaker to microphone
     async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
     function toggleListening() {
       if (!talk.on) { if (!display.on) openVoiceMode(); return; } talk.quiet = 0; if (display.on && talk.phase === 'standby') return listen(); talk.dead = 0;
       if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
       else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
-    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
+    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); closeEars(); stopSpeaking(); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (display.on) return displaySeen(); if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
 
     // ---------- voice display: the voice page alone, woken by his name ----------
     // On: this device only shows the voice page. It waits for "Joshua", answers, and goes back to waiting unless he asked something.
-    const display = { on: false, chat: '', at: 0, last: '', misses: 0 }, NAME = /\b(joshua|joshuah|joshwa|joshuwa|jashua|yoshua|joshu a)\b(?!['’]s)/gi, ABOUT = /\b(to|with|about|for|from|of|by|than|like|told|tell|tells|ask|asked|named|called|is|was)\s*$/i;
-    const HUSH = /^(please )?(stop|cancel|never ?mind|forget (it|that)|quiet|be quiet|shut up|nothing|go to sleep)( (it|that|this|please|now|talking|working|everything))*[.!]?$/i, FRESH = /^(please )?(start (a )?|open (a )?)?(new (chat|conversation)|start over)[.!]?$/i, AGAIN = /^(please )?(say|repeat) (that|it)( again)?( please)?[.!?]?$|^what did you say[.?]?$/i;
+    const display = { on: false, chat: '', at: 0, last: '', misses: 0 }, NAME = /\b(josh[\s-]?(?:you|u|oo|yu)[\s-]?(?:a|ah|wa|are|were)|josh you['’]re|joshua|joshuah|joshwa|joshuwa|jashua|yoshua|joshu a)\b(?!['’]s)/gi, ABOUT = /\b(to|with|about|for|from|of|by|than|like|told|tell|tells|ask|asked|named|called|is|was)\s*$/i;
+    const HUSH = /^(please )?(stop|stopped|stock|cancel|never ?mind|forget (it|that)|quiet|be quiet|shut up|nothing|go to sleep)( (it|that|this|please|now|talking|working|everything))*[.!]?$/i, FRESH = /^(please )?(start (a )?|open (a )?)?(new (chat|conversation)|start over)[.!]?$/i, AGAIN = /^(please )?(say|repeat) (that|it)( again)?( please)?[.!?]?$|^what did you say[.?]?$/i;
     const HINT = '<span class="text-white/40">Say “Joshua”, then what you need</span>';
     // What came after his name, or null if he was not being called. "I was talking to Joshua" does not count.
     function called(t) { const s = /\bhey[\s,]+((?:turn (?:on|off) )?(?:security|sentry|sensory|century) mode\b.*)$/i.exec(t); if (s) return s[1].trim(); for (const m of t.matchAll(NAME)) if (!ABOUT.test(t.slice(0, m.index))) return t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); return null; }
@@ -1551,13 +1606,13 @@
     }
     // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on || document.hidden) return; if (guard.on && !working && Date.now() > guard.hear) return meter(keepText);
+      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ears.want() && !ears.on) return; if (guard.on && !ears.on && !working && Date.now() > guard.hear) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       if (!working) { guard.asking = false; setPhase('standby', guard.on ? 'Security mode is on. Say “Joshua, security mode off”' : ''); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
       const mine = () => recognition === r && talk.on, again = ms => { if (!mine() || ended) return; ended = true; dropMic(); talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === (working ? 'thinking' : 'standby')) ear(working, true); }, ms); };
-      const lull = (f, ms) => { clearTimeout(talk.hush); talk.hush = setTimeout(() => { if (mine()) f(); }, ms); }, watch = ms => { if (guard.on && !working) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
-      const act = () => { if (ended) return; ended = true; const t = rest; micNote('heard ' + t.length); dropMic(); if (working) { if (HUSH.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
+      const lull = (f, ms) => settle(r, () => { if (mine()) f(); }, ms), watch = ms => { if (guard.on && !working && !r.own) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (midway(r)) return watch(1000); if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
+      const act = () => { if (ended) return; ended = true; const t = rest; micNote('heard ' + t.length); dropMic(); if (working) { if (HUSH.test(t) || /^st[aou]\w{0,4}[.!]*$/i.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
       watch(6000); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; display.misses = 0; watch(15000); micNote('hearing'); } }; // a fresh microphone now and then: an iPad can hand back one that hears nothing
       r.onresult = e => {
         alive = true; let from = Math.max(0, woke), t = ''; if (woke < 0) from = Math.max(e.resultIndex || 0, 0); for (let i = from; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
@@ -1586,10 +1641,10 @@
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; return display.chat && display.chat === r.current && Date.now() - display.at < 18e5 ? {} : refreshChats({ do: 'new' }); }
     function startDisplay() { // from a tap: only then may a page speak and listen
-      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); if (status.camera?.on && !guard.on) startGuard(true);
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); if (ears.want()) startEars(); else ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); if (status.camera?.on && !guard.on) startGuard(true);
     }
     function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
-    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
+    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (ears.on) checkEars(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
     function showDisplay(on) {
       if (!on && (guard.on || status.camera?.locked)) { showToast('Security mode is on. Say the code first'); return; }
       try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) stopListening(); display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
@@ -1604,7 +1659,7 @@
       guard.stream = s; const v = guard.video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true }); v.setAttribute('playsinline', ''); v.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none'; if (!v.isConnected) document.body.append(v); v.srcObject = s; await v.play(); guard.back = null; guard.warm = 0;
     }
     async function startGuard(quiet) {
-      if (guard.on) return; if (status.camera && !status.camera.code) return say('First set a four digit code. Open the Camera page on your phone or laptop.'); Object.assign(guard, { on: true, hear: 0, from: Date.now() + ARM, seen: 0, sent: 0, moving: 0, last: -1, stuck: 0 }); dropMic(); setPhase('thinking', 'Turning on the camera…', '');
+      if (guard.on) return; if (status.camera && !status.camera.code) return say('First set a four digit code. Open the Camera page on your phone or laptop.'); Object.assign(guard, { on: true, hear: 0, from: Date.now() + ARM, seen: 0, sent: 0, moving: 0, last: -1, stuck: 0, room: null }); dropMic(); setPhase('thinking', 'Turning on the camera…', '');
       try { await openEye(); } catch (e) { guard.on = false; return say(/NotAllowed/.test(e?.name) ? 'I need your OK to use the camera. Allow it for this page, then say security mode again.' : 'I could not turn on the camera on this device.'); }
       const r = await post('/camera', { do: 'set', on: true, page: PAGE }); if (r.error) { shutEye(); return say(r.error); }
       clearInterval(guard.look); clearInterval(guard.live); clearInterval(guard.beat); guard.look = setInterval(watchRoom, 250); guard.live = setInterval(sendLive, 700); guard.beat = setInterval(guardBeat, 10000);
@@ -1622,7 +1677,7 @@
     // "four eight two one", "48 21", "forty-eight twenty-one" and "for ate to won" are all 4821.
     function digits(text) {
       const N = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 }, T = { twenty: 2, thirty: 3, forty: 4, fourty: 4, fifty: 5, sixty: 6, seventy: 7, eighty: 8, ninety: 9 }, LIKE = { oh: 0, o: 0, won: 1, to: 2, too: 2, tree: 3, free: 3, for: 4, fore: 4, sex: 6, sicks: 6, ate: 8 };
-      const read = like => { const w = text.replace(/^.*\bmode\b/i, ' ').toLowerCase().replace(/(\d)[,.:$](?=\d)/g, '$1').split(/[^a-z0-9]+/).filter(Boolean); let out = ''; for (let i = 0; i < w.length; i++) { const x = w[i], twice = w[i - 1] === 'double' ? 2 : 1; if (/^\d+$/.test(x)) out += x.repeat(twice); else if (x in N) out += String(N[x]).repeat(twice); else if (x in T) { const n = N[w[i + 1]]; if (n > 0 && n < 10) { out += T[x] + '' + n; i++; } else out += T[x] + '0'; } else if (x === 'hundred') out += '00'; else if (like && x in LIKE) out += LIKE[x]; } return out; };
+      const read = like => { const w = text.replace(/^.*\bmode\b/i, ' ').toLowerCase().replace(/[a-z]*\d[a-z\d]*/g, x => like ? x.replace(/[aobilsz]/g, c => ({ a: 8, o: 0, b: 8, i: 1, l: 1, s: 5, z: 2 })[c]) : x).replace(/(\d)[,.:$](?=\d)/g, '$1').split(/[^a-z0-9]+/).filter(Boolean); let out = ''; for (let i = 0; i < w.length; i++) { const x = w[i], twice = w[i - 1] === 'double' ? 2 : 1; if (/^\d+$/.test(x)) out += x.repeat(twice); else if (x in N) out += String(N[x]).repeat(twice); else if (x in T) { const n = N[w[i + 1]]; if (n > 0 && n < 10) { out += T[x] + '' + n; i++; } else out += T[x] + '0'; } else if (x === 'hundred') out += '00'; else if (like && x in LIKE) out += LIKE[x]; } return out; };
       const a = read(false); return a.length === 4 ? a : read(true);
     }
     function guardBeat() { // only says it is watching while pictures really arrive
@@ -1644,7 +1699,8 @@
       const r = await post('/camera', { do: 'caught', page: PAGE, kind, jpeg: shoot(0.8) }); if (r.error && guard.on) { guard.sent = guard.seen = 0; return; } if (r.on === false && !r.error) return; if (r.id) setTimeout(() => { const jpeg = guard.on && shoot(0.8); if (jpeg) post('/camera', { do: 'more', page: PAGE, id: r.id, jpeg }); }, 1500);
     }
     // Something is going on, so listen for his name for a while: it may be the owner coming home.
-    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
+    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (ears.on || open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
+    function roomSound(e) { const m = guard.room ??= { usual: 0.01, loud: 0, n: 0 }, hit = ++m.n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }
     function stopMeter() { const m = guard.meter; guard.meter = null; if (!m) return; clearInterval(m.t); try { m.node?.disconnect(); } catch (e) {} m.stream?.getTracks().forEach(t => t.stop()); }
     // Loudness against how the room usually sounds. The words are not recorded or sent.
     async function meter(keepText) {
