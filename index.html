@@ -2064,7 +2064,7 @@
     // Tells Joshua this page is open, so the phone stays quiet. A computer stays "open" behind other windows; a phone or tablet only while it is on screen.
     const PAGE = Math.random().toString(36).slice(2), STAYS = !IOS && !navigator.maxTouchPoints; let touched = Date.now(), told = 0;
     function sayHere() {
-      clearInterval(seeing); const on = display.on ? !document.hidden && talk.on && !['standby', 'idle'].includes(talk.phase) : !document.hidden || STAYS, // a display on the wall is not the owner looking
+      clearInterval(seeing); const on = !display.on && (!document.hidden || STAYS), // the voice display never counts, also not while it rings or talks
         say = () => { told = Date.now(); post('/push', { do: 'here', id: PAGE, on, look: !document.hidden, idle: Date.now() - touched }); };
       if (on) seeing = setInterval(say, 25000); say();
     }
