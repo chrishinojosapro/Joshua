@@ -451,6 +451,8 @@
     #tm-quick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; } #tm-quick button { padding: .7rem 0; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .15); color: #fff; font-size: 14px; font-weight: 500; } #tm-quick button:active { background: #fff; color: #11131a; } #tm-min, #tm-label { height: 42px; }
 
 .level{display:grid;grid-template-columns:1fr auto;align-items:center;padding:8px 0}.level label{font-size:13px;color:#fff}.level output{font-size:12px;color:#a9adba;font-variant-numeric:tabular-nums}.level input{grid-column:1/-1;width:100%;height:32px;accent-color:#fff;margin:0}
+
+    #pn-all.hidden { display: none !important; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -1013,6 +1015,7 @@
           </label>
           <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="nt-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="nt-btn" onclick="togglePush()" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Turn on notifications</button></div>
           <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
+          <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="pn-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="pn-open" onclick="setPin()" class="mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Set a PIN</button></div>
           <button onclick="showDisplay(true)" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Use this device as a voice display</button>
           <button onclick="openHelper()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Free helper AI</button>
           <button onclick="openMusic()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Spotify</button>
@@ -1056,6 +1059,19 @@
         <p id="vo-err" role="alert" class="text-xs text-red-300"></p>
         <button type="button" id="vo-try" onclick="tryVoice()" class="hidden w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Hear a sample</button>
         <button type="button" id="vo-off" onclick="voiceOff(this)" class="hidden w-full py-2.5 rounded-full border border-white/15 text-red-300 font-medium text-xs">Remove the voice</button>
+      </div>
+    </div>
+    <div id="pin-modal" role="dialog" aria-modal="true" aria-labelledby="pn-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
+      <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between"><h3 id="pn-title" class="font-display font-semibold text-white text-base">Enter your PIN</h3><button type="button" onclick="closePin()" aria-label="Close" class="p-2 rounded-full text-night-muted hover:text-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>
+        <p id="pn-what" class="text-xs text-white/90 leading-relaxed break-words whitespace-pre-wrap max-h-44 overflow-y-auto scroll-clean"></p>
+        <form id="pn-form" onsubmit="savePin(event)" class="space-y-3">
+          <div><label for="pn-pin" class="block text-xs text-night-muted mb-1.5">PIN</label><input id="pn-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <div id="pn-two"><label for="pn-again" class="block text-xs text-night-muted mb-1.5">PIN again</label><input id="pn-again" type="password" inputmode="numeric" maxlength="12" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <label id="pn-all" class="text-xs text-white/90" style="display:block;padding:6px 0"><input id="pn-whole" type="checkbox" style="margin-right:8px" />Allow Portal commands for this whole job. Deleting and other risky steps still ask, and it ends when he reads anything from the web.</label>
+          <button id="pn-save" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Allow</button>
+        </form>
+        <p id="pn-err" role="alert" class="text-xs text-red-300"></p>
       </div>
     </div>
     <div id="helper-modal" role="dialog" aria-modal="true" aria-labelledby="hp-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
@@ -1286,7 +1302,7 @@
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
-        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
+        const first = !live, old = status.waiting?.id; live = true; status = e; if (pinFor && e.waiting?.id !== pinFor) closePin(); applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
@@ -1326,7 +1342,7 @@
       else if (!w && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
       box.innerHTML = html; shown = messages.length; if (low) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     }
-    const answerAsk = text => status.waiting && post('/answer', { id: status.waiting.id, text });
+    const answerAsk = text => status.waiting && status.waiting.pin && text !== 'no' ? openPin() : status.waiting && post('/answer', { id: status.waiting.id, text });
     async function handleSend(over) {
       stopSpeaking(); unlockSound();
       const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage;
@@ -1638,7 +1654,7 @@
       r.onend = () => { if (recognition !== r) return; micGone = nap(250); if (from >= 0) return act(); recognition = null; }; openMic(r, 'cut-in', () => { if (recognition === r) recognition = null; }); return r;
     }
     async function freeMic() { try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await nap(display.on ? 450 : 250); } // lets the phone switch from speaker to microphone
-    async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
+    async function voiceOk(v) { if (v !== 'no' && status.waiting?.pin) return display.on ? askOk(status.waiting) : openPin(); stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
     function toggleListening() {
       if (!talk.on) { if (!display.on) openVoiceMode(); return; } talk.quiet = 0; if (display.on && talk.phase === 'standby') return listen(); talk.dead = 0;
       if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
@@ -1829,6 +1845,7 @@
       const c = String(w.command || ''), at = events.findLastIndex(e => e.type === 'approval'), st = at > 0 ? events.slice(0, at).findLast(e => e.type === 'step')?.text : '', line = c.split('\n').map(x => x.trim()).find(x => x && !/^(Google account:|(GET|POST|PUT|PATCH|DELETE) )/.test(x)) || '';
       const what = (/^Allow this command/.test(w.question) ? st || 'run a command' : line).replace(/https?:\/\/\S+/g, 'a link').replace(/\s+/g, ' ').slice(0, 200).replace(/[.:\s]+$/, ''), big = /delete|trash|erase|\b(remove|rm|clear)\w*\b/i.test(c) ? 'This deletes something.' : /messages\/send|drafts\/send|\bsend/i.test(c) ? 'This sends something.' : /change himself/i.test(w.question) ? 'This changes my own code.' : /\b(pay|buy|order|checkout|purchase)\w*\b/i.test(c) ? 'This may spend money.' : '';
       const n = /^(\d+) emails?:$/m.exec(c), from = [...new Set([...c.matchAll(/^• (.+?): /gm)].map(m => m[1]))], few = from.slice(0, 4), more = from.length > few.length || (n && +n[1] > 8), who = n ? `${n[1]} email${n[1] === '1' ? '' : 's'}${few.length ? ` from ${more ? few.join(', ') + ' and others' : few.length > 1 ? few.slice(0, -1).join(', ') + ' and ' + few.at(-1) : few[0]}` : ''}.` : '';
+      if (w.pin) return { say: `${what}. This needs your PIN. Open Joshua on your phone or laptop to enter it, or say no.`, show: `${what}. Enter your PIN on your phone or laptop.`, big: true };
       return { say: `I need your OK. ${what}. ${who} ${big} Yes or no?`.replace(/\s+/g, ' '), show: `${what}. ${who}`.trim(), big: !!big };
     }
     // yes, no, always, again, or '' when it was not meant as an answer. Only a short, clear answer counts; later on only with his name, so a television cannot say yes.
@@ -1839,11 +1856,11 @@
       return /^(yes|yeah|yep|yup)( (yes|please|sir|ok|okay|sure|do it|do that|go ahead|go for it|allow it|allow that|that's fine|that's ok|that's okay|you can|delete it|delete them|send it))*$/.test(x) || /^(go ahead|do it|allow it|allow|approve|approved|approve it|you have my (ok|okay|permission))( please)?$/.test(x) || (!big && /^(ok|okay|sure|that's fine)( (do it|go ahead|please))?$/.test(x)) ? 'yes' : '';
     }
     async function askOk(w) {
-      const turn = ++talk.turn, here = () => talk.on && display.on && talk.turn === turn && talk.phase === 'approve' && status.waiting?.id === w.id, q = okText(w), hint = `Say “yes”${w.always ? ', “always allow”' : ''} or “no”`; dropMic(); await micGone; if (!here()) return; await speakText(q.say); if (!here()) return; await freeMic(); if (!here()) return; els.voiceStatusText.textContent = hint; const since = Date.now();
+      const turn = ++talk.turn, here = () => talk.on && display.on && talk.turn === turn && talk.phase === 'approve' && status.waiting?.id === w.id, q = okText(w), hint = w.pin ? 'Enter your PIN on your phone, or say “no”' : `Say “yes”${w.always ? ', “always allow”' : ''} or “no”`; dropMic(); await micGone; if (!here()) return; await speakText(q.say); if (!here()) return; await freeMic(); if (!here()) return; els.voiceStatusText.textContent = hint; const since = Date.now();
       const open = () => { const SR = recognizer(); if (!SR || !here() || recognition) return; const r = recognition = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
-        r.onresult = e => { if (recognition !== r || !here()) return; const x = e.results[e.results.length - 1], t = x[0].transcript, go = () => { if (recognition !== r || !here()) return; const a = okAnswer(t, q.big, Date.now() - since > 25000, w.always); if (!a) return; micNote('ok: ' + a); dropMic(); if (a === 'again') return askOk(w); voiceOk(a); }; clearTimeout(talk.hush); if (x.isFinal) go(); else talk.hush = setTimeout(go, 1100); };
+        r.onresult = e => { if (recognition !== r || !here()) return; const x = e.results[e.results.length - 1], t = x[0].transcript, go = () => { if (recognition !== r || !here()) return; const a = okAnswer(t, q.big, Date.now() - since > 25000, w.always); if (!a || (w.pin && a === 'yes')) return; micNote('ok: ' + a); dropMic(); if (a === 'again') return askOk(w); voiceOk(a); }; clearTimeout(talk.hush); if (x.isFinal) go(); else talk.hush = setTimeout(go, 1100); };
         r.onend = () => { if (recognition === r) { recognition = null; setTimeout(open, 400); } }; openMic(r, 'ok', () => { if (recognition === r) recognition = null; setTimeout(open, 1000); }); };
-      open(); setTimeout(() => { if (here()) els.voiceStatusText.textContent = 'Say “Joshua, yes” or “Joshua, no”'; }, 25000);
+      open(); setTimeout(() => { if (here() && !w.pin) els.voiceStatusText.textContent = 'Say “Joshua, yes” or “Joshua, no”'; }, 25000);
     }
     // ---------- the Alarms page, on phones and laptops ----------
     let alarmDays = []; const ALOPT = { snooze: [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [20, '20 minutes'], [30, '30 minutes']], build: [[0, 'Full right away'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], ring: [[5, '5 minutes'], [10, '10 minutes'], [20, '20 minutes'], [30, '30 minutes'], [60, '1 hour']] }, ALUNIT = { snooze: ' minutes', build: ' seconds', ring: ' minutes' };
@@ -2000,7 +2017,7 @@
     async function googleName(key, old) { const name = prompt('Name for this Google account', old); if (name && name.trim() !== old) await loadGoogle({ do: 'rename', key, name }); }
 
     // ---------- always allowed ----------
-    async function loadAllowed(b = {}) { const r = await post('/allowed', b); $('al-list').innerHTML = r.error ? escapeHtml(r.error) : r.list.length ? r.list.map(x => `<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escapeHtml(x.text)}</span><button onclick="loadAllowed({ do: 'remove', id: '${x.id}' })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Turn off</button></div>`).join('') : 'Nothing yet. Press Always allow when Joshua asks.'; }
+    async function loadAllowed(b = {}) { const r = await post('/allowed', b); if (!r.error) { $('pn-note').textContent = r.pin ? 'Your PIN is on. Joshua needs it for commands on the Portal itself and for changes to protected parts of his code.' : 'Set a PIN and Joshua can work on the Portal itself and on every part of his own code. He asks for it each time.'; $('pn-open').textContent = r.pin ? 'Change the PIN' : 'Set a PIN'; } $('al-list').innerHTML = r.error ? escapeHtml(r.error) : r.list.length ? r.list.map(x => `<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escapeHtml(x.text)}</span><button onclick="loadAllowed({ do: 'remove', id: '${x.id}' })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Turn off</button></div>`).join('') : 'Nothing yet. Press Always allow when Joshua asks.'; }
 
     // ---------- Joshua's own changes: his look and home buttons, and the way back ----------
     let mine = { sig: '', look: '', buttons: [] };
@@ -2198,9 +2215,20 @@
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
           const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closeChatMenu(); closeFolder(); closeSettings(); closeDrawer(); closeLightbox(); } });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closePin(); closeChatMenu(); closeFolder(); closeSettings(); closeDrawer(); closeLightbox(); } });
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
+    }
+    // ---------- the PIN for big changes ----------
+    let pinFor = ''; // the request being allowed, or '' while a new PIN is set
+    function pinBox(ask) { pinFor = ask ? ask.id : ''; $('pn-title').textContent = ask ? 'Enter your PIN' : 'PIN for big changes'; $('pn-what').textContent = ask ? ask.command : phoneOk() ? 'Choose 6 to 12 digits. Saving asks for Face ID or Touch ID. Joshua never sees the PIN, and only ever asks for it in this box.' : 'Open Joshua on your public page, on a device you approved with Face ID, to set the PIN.'; $('pn-form').classList.toggle('hidden', !ask && !phoneOk()); $('pn-two').classList.toggle('hidden', !!ask); $('pn-all').classList.toggle('hidden', ask?.pin !== 'job'); $('pn-whole').checked = false; $('pn-save').textContent = ask ? 'Allow' : 'Save with Face ID'; $('pn-pin').value = $('pn-again').value = $('pn-err').textContent = ''; $('pin-modal').classList.remove('hidden'); if (!$('pn-form').classList.contains('hidden')) $('pn-pin').focus(); }
+    function openPin() { if (status.waiting?.pin) pinBox(status.waiting); }
+    function setPin() { closeSettings(); if (phoneOk()) getReady(); pinBox(null); }
+    function closePin() { $('pin-modal').classList.add('hidden'); $('pn-pin').value = $('pn-again').value = ''; pinFor = ''; }
+    async function savePin(e) {
+      e.preventDefault(); const p = $('pn-pin').value.trim(), asked = pinFor; $('pn-err').textContent = ''; if (!/^\d{6,12}$/.test(p)) { $('pn-err').textContent = 'The PIN is 6 to 12 digits.'; return; } if (!asked && p !== $('pn-again').value.trim()) { $('pn-err').textContent = 'The two PINs are different.'; return; }
+      $('pn-save').disabled = true; const r = asked ? await post('/answer', { id: asked, text: 'yes', pin: p, whole: $('pn-whole').checked }) : await sendSecret({ kind: 'pin', pin: p }); $('pn-save').disabled = false; $('pn-pin').value = '';
+      if (r.error) { $('pn-err').textContent = r.error; if (!asked) $('pn-again').value = ''; return; } closePin(); if (asked) { if (talk.on && talk.phase === 'approve') { stopSpeaking(); setPhase('thinking'); } } else showToast('Your PIN is saved');
     }
     function openSettings() { renderPush(); loadGoogle(); loadAllowed(); loadMine(); els.settingsNameInput.value = state.userName; els.settingsTtsToggle.checked = state.speakReplies; els.settingsModal.classList.remove('hidden'); applyLook(); }
     async function saveSettings() { state.userName = els.settingsNameInput.value.trim(); state.speakReplies = els.settingsTtsToggle.checked; keepPrefs(); updateGreetingUI(); closeSettings(); renderChatMessages(); const r = await sendPrefs(); showToast(r.error || 'Settings saved'); }
