@@ -2601,6 +2601,22 @@
       els.lightboxImg.src = '';
     }
 
+    // ---------- PIN lock for the Camera page and chat history: asks once per browser tab ----------
+    let pinState = null, lockThen = null; // null: not known yet, true: a PIN is set, false: none
+    const lockNeeded = () => pinState !== false && !display.on && sessionStorage.getItem('joshua-unlocked') !== '1';
+    async function lockGate(then) {
+      if (pinState === null) { const r = await post('/allowed', {}); if (!r.error) pinState = !!r.pin; }
+      if (!lockNeeded()) return then();
+      lockThen = then; $('lock-what').textContent = 'The Camera and chat history are locked. Enter your PIN to open them.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
+    }
+    function lockCancel() { $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; lockThen = null; }
+    async function unlockSubmit(e) { e.preventDefault(); const r = await post('/unlock', { pin: $('lock-pin').value.trim() }); if (r.error) { $('lock-err').textContent = r.error; $('lock-pin').value = ''; return; } sessionStorage.setItem('joshua-unlocked', '1'); $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; const then = lockThen; lockThen = null; then?.(); }
+    const origSwitchView = switchView, origOpenDrawer = openDrawer, origOpenExistingChat = openExistingChat;
+    switchView = function (...a) { return (a[0] === 'camera' || a[0] === 'chat') && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
+    openDrawer = function (...a) { return lockNeeded() ? lockGate(() => openDrawer(...a)) : origOpenDrawer.apply(this, a); };
+    openExistingChat = function (...a) { return lockNeeded() ? lockGate(() => openExistingChat(...a)) : origOpenExistingChat.apply(this, a); };
+    post('/allowed', {}).then(r => { if (!r.error) pinState = !!r.pin; }).catch(() => {});
+
     window.addEventListener('DOMContentLoaded', init);
   </script>
 <div id="lock-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(10,11,16,.97);align-items:center;justify-content:center;padding:24px;">
