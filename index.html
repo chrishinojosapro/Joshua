@@ -434,6 +434,10 @@
     #al-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } #al-days button { padding: .6rem 0; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .15); color: #a2a9b0; font-size: 13px; } #al-days button[aria-pressed="true"] { background: #fff; color: #11131a; font-weight: 600; }
     #al-set label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 13.5px; color: rgba(255, 255, 255, .92); } #al-set label + label { border-top: 1px solid rgba(255, 255, 255, .08); } #al-set select { background: #0b0b0c; color: #fff; border: 1px solid rgba(255, 255, 255, .15); border-radius: 10px; padding: .45rem .6rem; font-size: 13px; max-width: 48%; } #al-set input { width: 22px; height: 22px; accent-color: #fff; }
     html.ringing #view-voice #voice-status-text { line-height: 1.35; }
+    /* iPhones draw date and time boxes in their own size, wider and taller than the box beside them */
+    #app-shell input[type="time"], #app-shell input[type="date"], .grid input[type="time"], .grid input[type="date"] { -webkit-appearance: none; appearance: none; box-sizing: border-box !important; display: block; width: 100%; min-width: 0; max-width: 100%; height: 42px; margin: 0; line-height: 1.25rem; text-align: left; color-scheme: dark; }
+    input::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.25rem; }
+    #al-label, #al-time { height: 42px; } .grid > div { min-width: 0; } #al-set select { color-scheme: dark; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
