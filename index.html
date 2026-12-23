@@ -1647,7 +1647,7 @@
       openMic(r, 'reply', () => { recognition = null; setPhase('idle', 'Tap the mic to talk'); });
     }
     async function heard(text) {
-      if (display.on && displayCommand(text)) return;
+      if (display.on) { const quiet = guard.on || SECURE.test(text) || status.camera?.on; own.text = quiet ? '' : text; own.t = Date.now(); if (displayCommand(text)) { clearTimeout(own.nap); own.nap = setTimeout(() => ownSaid(''), 6000); return; } own.text = ''; }
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
       if (!display.on && talk.open && HUSH.test(text)) { setPhase('thinking', 'Stopping…'); return post('/stop'); }
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
@@ -1655,7 +1655,10 @@
       const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!r?.error) { talk.wait = true; if (talk.more && !talk.joined) status = { ...status, running: true }; } talk.stay = talk.joined; // the new job has begun, even when that news is still on its way if (!live()) return;
       if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (live() && talk.phase === 'thinking') talk.back = setTimeout(() => { if (live() && talk.phase === 'thinking' && !recognition) display.on ? ear(true) : beside(); }, 4000); // most answers come sooner, and are spared a change of microphone
     }
-    const unsaid = () => events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end' || (e.aside && talk.joined)));
+    // What the display deals with by itself is written into the voice chat too. Nothing said around security mode is, since that can be the code.
+    const own = { text: '', t: 0 };
+    function ownSaid(said) { if (!own.text) return; const you = own.text; own.text = ''; clearTimeout(own.nap); if (guard.on || Date.now() - own.t > 20000) return; post('/chats', { do: 'local', you, said }); }
+    const unsaid = () => events.filter(e => e.id > talk.after && !e.local && (e.type === 'answer' || e.type === 'end' || (e.aside && talk.joined)));
     function talkCheck() { // called whenever something new arrives from the Portal
       const talking = (state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim(), free = talk.open && (talk.phase === 'idle' || (talk.phase === 'listening' && !talking)); // never cuts the owner off in the middle of a sentence
       if (!talk.on || talk.sending || talk.hold || !(['thinking', 'approve'].includes(talk.phase) || free)) return;
@@ -1666,7 +1669,7 @@
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 2000); }
       if (talk.stay && !w && !status.running) { talk.stay = talk.wait = false; dropMic(); display.on && !expects(display.last || '') ? ear(false, true) : listen(); } // the job ended with nothing more to say
     }
-    async function say(text, stay) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay || !!(talk.wait && status.running && !status.waiting)) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 400); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
+    async function say(text, stay) { ownSaid(text); const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay || !!(talk.wait && status.running && !status.waiting)) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 400); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
     // While the Portal talks, the iPad can go on listening for his name with Apple's recognition too. Everything said after the name is kept.
     function cutEar() {
       const SR = recognizer(); if (!display.on || !SR || !viaPortal() || !voiceSet || !window.isSecureContext) return null; const r = recognition = new SR(); let from = -1, rest = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
