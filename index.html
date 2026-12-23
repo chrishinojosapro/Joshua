@@ -421,6 +421,12 @@
     html.display #view-voice.standby canvas { opacity: .62; }
     html.display #voice-approve { max-width: 560px !important; } html.display #voice-approve p { font-size: 15px; } html.display #voice-approve button { font-size: 16px; padding: .9rem; }
     #display-exit { display: none; } html.display.awake #view-voice > #display-exit { display: block; width: auto; max-width: none; margin: 0; left: auto; position: absolute; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 1.25rem); right: 1.25rem; padding: .7rem 1.2rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); background: #16171a; color: #fff; font-size: 14px; }
+    html.guarding #view-voice > header::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #f2564b; margin-left: .7rem; }
+    html.guarding #view-voice > header { align-items: center; }
+    #cam-box { position: relative; aspect-ratio: 4 / 3; max-width: 760px; margin: 0 auto; border-radius: 24px; overflow: hidden; background: #0b0b0c; border: 1px solid rgba(255, 255, 255, .12); display: grid; place-items: center; color: #a2a9b0; font-size: 13px; }
+    #cam-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } #cam-img:not([src]) { display: none; } #cam-wait.hidden { display: none; } #cam-time { text-align: center; }
+    .cam-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; } .cam-pics:empty { display: none; } .cam-pics img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: #0b0b0c; cursor: pointer; }
+    html.wide #cam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .75rem; } html.wide #cam-list > * { margin: 0; } html.wide #cam-btn { display: block; width: auto; margin-left: auto; margin-right: auto; padding-left: 2rem; padding-right: 2rem; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -884,6 +890,16 @@
         <div id="nt-box" class="hidden"><h2 class="font-display font-semibold text-white text-[15px] mt-6">Memory database</h2><p id="nt-count" class="text-xs text-night-muted mt-1 mb-3 leading-relaxed"></p><input oninput="findNotes(this.value)" maxlength="80" aria-label="Search his memory" placeholder="Search his memory" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><div id="nt-list"></div><button id="nt-more" onclick="noteMore=!noteMore;renderNotes()" class="hidden mt-4 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06]"></button></div>
         <button id="mm-clear" onclick="clearMemory(this)" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Clear memory</button></div>
     </section>
+    <!-- CAMERA -->
+    <section id="view-camera" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+      <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Camera</span><span class="w-10"></span></header>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="cam-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
+        <div id="cam-live" class="hidden"><div id="cam-box"><img id="cam-img" alt="Live view of the room" /><span id="cam-wait">Connecting…</span></div><p id="cam-time" class="text-xs text-night-muted mt-2"></p></div>
+        <button type="button" id="cam-btn" onclick="camSwitch(this)" class="mt-3 w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs">Turn on security mode</button>
+        <h2 id="cam-head" class="hidden font-display font-semibold text-white text-[15px] mt-6 mb-3">What it noticed</h2><div id="cam-list" class="space-y-2.5"></div>
+        <button type="button" id="cam-clear" onclick="twice('camclear', this, 'Delete all pictures', () => loadCamera({ do: 'clear' }))" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06]">Delete all pictures</button></div>
+    </section>
     <section id="view-files" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="filesUp()" aria-label="Back" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide"><span id="fl-title">Files</span></span><button onclick="$('fl-pick').click()" id="fl-add" aria-label="Upload files" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
@@ -918,8 +934,8 @@
           New Chat
         </button>
       </div>
-      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
-      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="col-span-2 py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button></div>
+      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="camera" id="nav-cam" onclick="switchView('camera')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>Camera</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
+      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button><button onclick="closeDrawer(); switchView('camera')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Camera</button></div>
       <div class="flex items-center gap-2" style="padding:4px 12px 4px 16px"><span class="flex-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</span><button type="button" onclick="openFolder()" class="text-xs font-medium text-white/80 hover:text-white" style="padding:8px 6px">New folder</button></div>
       <div id="chat-find-box" class="hidden" style="padding:2px 12px 6px"><input id="chat-find" oninput="renderDrawerList()" maxlength="60" aria-label="Find a chat by name" placeholder="Find a chat" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="padding:8px 14px;font-size:13px" /></div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
@@ -1193,7 +1209,7 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadFiles(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadFiles(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); if (new URLSearchParams(location.search).get('view') === 'camera' && !display.on) { try { history.replaceState(null, '', location.pathname); } catch (e) {} switchView('camera'); } };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
@@ -1203,7 +1219,7 @@
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
-        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {});
+        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews();
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
@@ -1458,7 +1474,7 @@
       Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'new' }) });
       talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
-    function dropMic() { const r = recognition; clearTimeout(talk.back); recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; try { r.abort(); } catch (e) {} } }
+    function dropMic() { const r = recognition; clearTimeout(talk.back); stopMeter(); recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; try { r.abort(); } catch (e) {} } }
     function listen() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on) return;
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
@@ -1518,7 +1534,7 @@
     const HUSH = /^(please )?(stop|cancel|never ?mind|forget (it|that)|quiet|be quiet|shut up|nothing|go to sleep)( (it|that|this|please|now|talking|working|everything))*[.!]?$/i, FRESH = /^(please )?(start (a )?|open (a )?)?(new (chat|conversation)|start over)[.!]?$/i, AGAIN = /^(please )?(say|repeat) (that|it)( again)?( please)?[.!?]?$|^what did you say[.?]?$/i;
     const HINT = '<span class="text-white/40">Say “Joshua”, then what you need</span>';
     // What came after his name, or null if he was not being called. "I was talking to Joshua" does not count.
-    function called(t) { for (const m of t.matchAll(NAME)) if (!ABOUT.test(t.slice(0, m.index))) return t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); return null; }
+    function called(t) { const s = /\bhey[\s,]+((?:turn (?:on|off) )?(?:security|sentry|sensory|century) mode\b.*)$/i.exec(t); if (s) return s[1].trim(); for (const m of t.matchAll(NAME)) if (!ABOUT.test(t.slice(0, m.index))) return t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); return null; }
     // Is he waiting for an answer? A question in his last two sentences, or a request to tell him something.
     function expects(text) { if (status.waiting) return true; const end = text.replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[*_`#>]/g, '').trim().split(/(?<=[.!?])\s+|\n+/).filter(Boolean).slice(-2); return end.some(s => /\?["”')]*$/.test(s.trim())) || /\b(let me know (which|what|when|where|who|how|if|whether)|tell me (which|what|when|where|who|how|if|whether|the)|which one|say (yes|no)\b)/i.test(end.at(-1) || ''); }
     function displayPhase(p, note) {
@@ -1528,12 +1544,12 @@
     }
     // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on || document.hidden) return;
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition; dropMic(); if (!talk.on || document.hidden) return; if (guard.on && !working && Date.now() > guard.hear) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
-      if (!working) { setPhase('standby'); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
+      if (!working) { setPhase('standby', guard.on ? 'Security mode is on. Say “Joshua, security mode off”' : ''); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
       const mine = () => recognition === r && talk.on, again = ms => { if (!mine() || ended) return; ended = true; dropMic(); talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === (working ? 'thinking' : 'standby')) ear(working, true); }, ms); };
-      const lull = (f, ms) => { clearTimeout(talk.hush); talk.hush = setTimeout(() => { if (mine()) f(); }, ms); }, watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
+      const lull = (f, ms) => { clearTimeout(talk.hush); talk.hush = setTimeout(() => { if (mine()) f(); }, ms); }, watch = ms => { if (guard.on && !working) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
       const act = () => { if (ended) return; ended = true; const t = rest; dropMic(); if (working) { if (HUSH.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
       watch(6000); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; display.misses = 0; watch(25000); } }; // a fresh microphone now and then: an iPad can hand back one that hears nothing
       r.onresult = e => {
@@ -1548,6 +1564,7 @@
     }
     // Things said to the display itself. True means it was handled here.
     function displayCommand(text) {
+      if (SECURE.test(text)) { /\b(off|stop|end|disable|cancel|exit|disarm|deactivate|leave)\b/i.test(text) ? stopGuard(true) : startGuard(); return true; }
       if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); ear(); return true; }
       if (FRESH.test(text)) { display.chat = ''; setPhase('idle', 'New conversation', ''); return true; }
       if (AGAIN.test(text) && display.last) { say(display.last); return true; }
@@ -1562,14 +1579,89 @@
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; return display.chat && display.chat === r.current && Date.now() - display.at < 18e5 ? {} : refreshChats({ do: 'new' }); }
     function startDisplay() { // from a tap: only then may a page speak and listen
-      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake();
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); if (status.camera?.on && !guard.on) startGuard(true);
     }
     function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
-    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
+    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
     function showDisplay(on) {
-      try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) stopListening(); display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
+      try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) { if (guard.on) stopGuard(false, true); stopListening(); } display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
       if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
     }
+    // ---------- security mode: this display watches and listens to the room ----------
+    const SECURE = /\b(security|secure|sentry|century|sensory) mode\b/i, guard = { on: false, hear: 0, from: 0, seen: 0, sent: 0, moving: 0 }, small = document.createElement('canvas'), big = document.createElement('canvas'); small.width = 64; small.height = 48;
+    const ARM = 15000, LISTEN = 12000, QUIET = 30000, AGAINMS = 180000;
+    async function openEye() {
+      if (guard.stream?.getVideoTracks()[0]?.readyState === 'live') { guard.video.play().catch(() => {}); return; }
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 12 } } }); if (!guard.on) { s.getTracks().forEach(t => t.stop()); return; }
+      guard.stream = s; const v = guard.video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true }); v.setAttribute('playsinline', ''); v.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none'; if (!v.isConnected) document.body.append(v); v.srcObject = s; await v.play(); guard.back = null; guard.warm = 0;
+    }
+    async function startGuard(quiet) {
+      if (guard.on) return say('Security mode is already on.'); Object.assign(guard, { on: true, hear: 0, from: Date.now() + ARM, seen: 0, sent: 0, moving: 0, last: -1, stuck: 0 }); dropMic(); setPhase('thinking', 'Turning on the camera…', '');
+      try { await openEye(); } catch (e) { guard.on = false; return say(/NotAllowed/.test(e?.name) ? 'I need your OK to use the camera. Allow it for this page, then say security mode again.' : 'I could not turn on the camera on this device.'); }
+      const r = await post('/camera', { do: 'set', on: true, page: PAGE }); if (r.error) { shutEye(); return say(r.error); }
+      clearInterval(guard.look); clearInterval(guard.live); clearInterval(guard.beat); guard.look = setInterval(watchRoom, 250); guard.live = setInterval(sendLive, 700); guard.beat = setInterval(guardBeat, 10000);
+      document.documentElement.classList.add('guarding'); quiet ? ear() : say('Security mode is on. I’ll start watching in fifteen seconds.');
+    }
+    function shutEye() { guard.on = false; for (const t of [guard.look, guard.live, guard.beat]) clearInterval(t); stopMeter(); guard.stream?.getTracks().forEach(t => t.stop()); guard.stream = null; if (guard.video) guard.video.srcObject = null; document.documentElement.classList.remove('guarding'); }
+    async function stopGuard(voice, silent) { const was = guard.on; shutEye(); if (was) post('/camera', { do: 'set', on: false, page: PAGE, voice }); if (!silent) say(was ? 'Security mode is off.' : 'Security mode was not on.'); }
+    function guardBeat() { // only says it is watching while pictures really arrive
+      const v = guard.video, live = guard.stream?.getVideoTracks()[0]?.readyState === 'live' && v && v.currentTime !== guard.last; guard.last = v?.currentTime; if (live && !document.hidden) post('/camera', { do: 'beat', page: PAGE, on: true }); else if (!document.hidden) { guard.stream?.getTracks().forEach(t => t.stop()); guard.stream = null; openEye().catch(() => {}); }
+    }
+    function shoot(q, w = 640) { const v = guard.video; if (!v?.videoWidth) return ''; big.width = w; big.height = Math.round(w * v.videoHeight / v.videoWidth); big.getContext('2d').drawImage(v, 0, 0, big.width, big.height); return big.toDataURL('image/jpeg', q).split(',')[1]; }
+    async function sendLive() { if (!status.camera?.wanted || guard.sending || document.hidden) return; const jpeg = shoot(0.5, 480); if (!jpeg) return; guard.sending = true; await post('/camera', { do: 'frame', page: PAGE, jpeg }); guard.sending = false; }
+    // How much of the picture changed against a slowly learned background, from 0 to 1. A change of the light everywhere is taken out first.
+    function changed(px, back) { const n = px.length; let a = 0, b = 0, c = 0; for (let i = 0; i < n; i++) { a += px[i]; b += back[i]; } a /= n; b /= n; const k = b > 4 ? a / b : 1; for (let i = 0; i < n; i++) if (Math.min(Math.abs(px[i] - back[i]), Math.abs(px[i] - a - (back[i] - b)), Math.abs(px[i] - back[i] * k)) > 20) c++; // unchanged, evenly lighter, or lighter in proportion all count as the same scene
+      return Math.max(c / n, Math.abs(a - b) > 40 ? 1 : 0); }
+    function watchRoom() {
+      const v = guard.video; if (!v?.videoWidth || document.hidden) return; const x = small.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, 64, 48); const d = x.getImageData(0, 0, 64, 48).data, px = new Float32Array(3072); for (let i = 0; i < 3072; i++) px[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+      if (!guard.back || guard.warm < 12) { guard.warm++; guard.back = guard.back ? guard.back.map((y, i) => y * 0.6 + px[i] * 0.4) : px; return; }
+      const f = changed(px, guard.back); guard.back = guard.back.map((y, i) => y * 0.96 + px[i] * 0.04); guard.moving = f > 0.012 ? guard.moving + 1 : 0; if (guard.moving >= 2) noticed('motion');
+    }
+    async function noticed(kind) { // one alert when something starts, and another only after it was quiet, or if it goes on for minutes
+      const now = Date.now(); if (now < guard.from || !guard.on) return; const fresh = now - guard.seen > QUIET || now - guard.sent > AGAINMS; guard.seen = now; hearOut(); if (!fresh) return; guard.sent = now;
+      const r = await post('/camera', { do: 'caught', page: PAGE, kind, jpeg: shoot(0.8) }); if (r.error && guard.on) { guard.sent = guard.seen = 0; return; } if (r.on === false && !r.error) return; if (r.id) setTimeout(() => { const jpeg = guard.on && shoot(0.8); if (jpeg) post('/camera', { do: 'more', page: PAGE, id: r.id, jpeg }); }, 1500);
+    }
+    // Something is going on, so listen for his name for a while: it may be the owner coming home.
+    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (open || talk.phase !== 'standby') return; dropMic(); await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
+    function stopMeter() { const m = guard.meter; guard.meter = null; if (!m) return; clearInterval(m.t); try { m.node?.disconnect(); } catch (e) {} m.stream?.getTracks().forEach(t => t.stop()); }
+    // Loudness against how the room usually sounds. The words are not recorded or sent.
+    async function meter(keepText) {
+      dropMic(); setPhase('standby', 'Security mode is on'); if (!keepText) els.voiceTranscript.innerHTML = '<span class="text-white/40">Watching the room</span>'; const m = guard.meter = { usual: 0.01, loud: 0 };
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); if (guard.meter !== m) { s.getTracks().forEach(t => t.stop()); return; } m.stream = s; await within(sound.resume(), 1000); if (guard.meter !== m) return;
+        m.node = sound.createMediaStreamSource(s); const a = sound.createAnalyser(); a.fftSize = 1024; m.node.connect(a); const w = new Float32Array(1024); let n = 0;
+        m.t = setInterval(() => { a.getFloatTimeDomainData(w); let e = 0; for (const x of w) e += x * x; e = Math.sqrt(e / 1024); const hit = ++n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }, 100);
+      } catch (e) { if (guard.meter === m && guard.on) $('voice-status-text').textContent = 'Security mode is on. It can see but not hear'; }
+    }
+    setInterval(() => { if (display.on && talk.on && !guard.on && es) post('/camera', { do: 'beat', page: PAGE, on: false }); }, 20000); // so the Camera page knows a display is there
+
+    // ---------- the Camera page ----------
+    let camSeen = {}, camNews = '', camAt = 0, camBusy = false;
+    function cameraNews() {
+      const c = status.camera || {}, k = JSON.stringify([c.on, c.lost]); $('nav-cam')?.classList.toggle('on', !!c.on);
+      if (display.on && talk.on && typeof c.ask === 'boolean' && c.ask !== guard.on) { if (c.ask) { if (['standby', 'idle'].includes(talk.phase)) startGuard(); } else stopGuard(false); }
+      if (display.on && guard.on && c.on === false && Date.now() - (guard.from - ARM) > 4000) { shutEye(); if (talk.phase === 'standby') ear(); } // turned off from another device
+      if (state.currentView === 'camera') loadCamera();
+    }
+    async function loadCamera(b = {}) {
+      const r = await post('/camera', b); if (r.error) { showToast(r.error); return r; } if (!r.events) return r; $('cam-note').textContent = r.on ? r.lost ? 'The display stopped answering. It may be closed, asleep or offline.' : 'The display is watching and listening. You get a notification when something moves or makes a sound.' : r.here ? 'Security mode is off. The display is ready.' : 'To use this, open Joshua on the iPad as a voice display and tap it once.';
+      const btn = $('cam-btn'); btn.textContent = r.on ? 'Turn off security mode' : 'Turn on security mode'; btn.dataset.on = r.on ? '1' : ''; btn.disabled = !r.on && !r.here; btn.style.opacity = btn.disabled ? 0.45 : 1; $('cam-live').classList.toggle('hidden', !r.on); if (!r.on || r.lost) { $('cam-img').removeAttribute('src'); $('cam-wait').textContent = r.lost ? 'No picture' : 'Connecting…'; $('cam-wait').classList.remove('hidden'); camAt = 0; }
+      const k = r.events.map(e => e.id + e.pics).join(); if (k !== camNews) { camNews = k; showCaught(r.events); } $('cam-clear').classList.toggle('hidden', !r.events.length); return r;
+    }
+    function showCaught(list) {
+      const box = $('cam-list'); box.textContent = ''; $('cam-head').classList.toggle('hidden', !list.length);
+      for (const e of list) {
+        const card = document.createElement('div'); card.className = 'rounded-[20px] bg-night-card border border-night-border p-3'; const head = document.createElement('div'); head.className = 'flex items-center justify-between'; const t = document.createElement('p'); t.className = 'text-xs text-white/90'; t.textContent = `${e.kind === 'sound' ? 'Sound' : 'Movement'} · ${new Date(e.t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+        const x = document.createElement('button'); x.className = 'text-xs text-night-muted hover:text-white'; x.style.padding = '8px'; x.textContent = 'Delete'; x.onclick = () => twice('cam' + e.id, x, 'Delete', () => loadCamera({ do: 'forget', id: e.id })); head.append(t, x); card.append(head);
+        const row = document.createElement('div'); row.className = 'cam-pics'; for (let n = 0; n < e.pics; n++) { const im = document.createElement('img'); im.alt = n ? 'A moment later' : 'The moment it was noticed'; im.onclick = () => im.src && openLightbox(im.src); row.append(im); const key = e.id + n; if (camSeen[key]) im.src = camSeen[key]; else camEye.observe(Object.assign(im, { pic: [e.id, n] })); } card.append(row); box.append(card);
+      }
+    }
+    const camEye = new IntersectionObserver(es => es.forEach(async ({ isIntersecting, target: im }) => { if (!isIntersecting) return; camEye.unobserve(im); const [id, n] = im.pic, r = await post('/camera', { do: 'pic', id, n }); if (r.jpeg) im.src = camSeen[id + n] = 'data:image/jpeg;base64,' + r.jpeg; }), { rootMargin: '200px' });
+    async function camSwitch(b) { if (b.dataset.on) { const r = await post('/camera', { do: 'set', on: false, force: true }); showToast(r.error || 'Security mode is off'); } else { b.textContent = 'Asking the display…'; b.disabled = true; const r = await post('/camera', { do: 'ask', on: true }); if (r.error) showToast(r.error); setTimeout(() => { if (!status.camera?.on && !r.error) showToast('The display did not start. Check its screen'); loadCamera(); }, 9000); } }
+    setInterval(async () => { // live pictures, only while this page is really on screen
+      if (state.currentView !== 'camera' || document.hidden || camBusy || !status.camera?.on) return; camBusy = true; const r = await post('/camera', { do: 'look', have: camAt }); camBusy = false; if (r.frame) { camAt = r.frame.t; $('cam-img').src = 'data:image/jpeg;base64,' + r.frame.jpeg; $('cam-wait').classList.add('hidden'); } $('cam-time').textContent = camAt ? `Live · ${new Date(camAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : '';
+    }, 700);
+
     let orbTick = 0; const orbRest = () => display.on && talk.phase === 'standby' && ++orbTick % 2, orbDpr = () => display.on ? Math.min(5, (devicePixelRatio || 1) * Math.max(1, els.voiceCanvas.clientWidth / 270)) : devicePixelRatio || 1; // waiting is drawn at half speed, to keep the iPad cool
     function bindDisplay() {
       $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
@@ -1634,7 +1726,7 @@
       b.disabled = false; renderPush();
     }
     function openAsked(id = new URLSearchParams(location.search).get('chat')) { if (!/^[a-f0-9]{12}$/.test(id || '')) return; try { history.replaceState(null, '', location.pathname); } catch (e) {} openExistingChat(id); } // tapped a notification
-    navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chat) openAsked(e.data.chat); });
+    navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chat) openAsked(e.data.chat); else if (e.data?.view === 'camera' && !display.on) switchView('camera'); });
 
     // ---------- files on the storage drive ----------
     let drive = { on: false, items: [], path: '' }, naming = null, ups = [], uploading = false, sureFile = '', sureT = 0, openFile = '';
@@ -1811,7 +1903,8 @@
         browser: $('view-browser'),
         automations: $('view-automations'),
         memory: $('view-memory'),
-        files: $('view-files')
+        files: $('view-files'),
+        camera: $('view-camera')
       };
 
       Object.entries(map).forEach(([key, el]) => {
@@ -1850,6 +1943,8 @@
         loadMemory();
       } else if (viewName === 'files') {
         loadFiles();
+      } else if (viewName === 'camera') {
+        loadCamera();
       }
     }
 
