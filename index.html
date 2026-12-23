@@ -2603,5 +2603,14 @@
 
     window.addEventListener('DOMContentLoaded', init);
   </script>
-</body>
+<div id="lock-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(10,11,16,.97);align-items:center;justify-content:center;padding:24px;">
+  <form id="lock-form" onsubmit="unlockSubmit(event)" style="width:100%;max-width:300px;text-align:center;">
+    <h2 style="color:#fff;font-size:16px;font-weight:600;margin:0 0 6px;">Enter your PIN</h2>
+    <p id="lock-what" style="color:#9ca3af;font-size:12px;margin:0 0 16px;line-height:1.5;"></p>
+    <input id="lock-pin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" style="width:100%;box-sizing:border-box;background:#1a1d27;border:1px solid #333845;border-radius:999px;padding:10px 16px;color:#fff;font-size:14px;text-align:center;letter-spacing:.3em;" />
+    <p id="lock-err" style="color:#f87171;font-size:12px;min-height:16px;margin:8px 0;"></p>
+    <div style="display:flex;gap:8px;"><button type="button" onclick="lockCancel()" style="flex:1;padding:9px;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:none;color:rgba(255,255,255,.8);font-size:12px;">Cancel</button><button id="lock-go" style="flex:1;padding:9px;border-radius:999px;border:0;background:#fff;color:#11131a;font-size:12px;font-weight:600;">Unlock</button></div>
+  </form>
+</div>
+  </body>
 </html>
