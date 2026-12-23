@@ -824,7 +824,7 @@
       <div class="flex-1 bg-[#f3f4f8] rounded-t-[30px] flex flex-col min-h-0 overflow-hidden shadow-[0_-10px_30px_rgba(0,0,0,0.35)]">
         <button id="live-card" onclick="switchView('browser')" class="hidden mx-4 mt-4 shrink-0 flex items-center gap-3 bg-white rounded-2xl border border-gray-200 p-2 pr-3.5 text-left shadow-sm active:scale-[0.99] transition-transform">
           <img id="live-img" alt="" class="w-24 rounded-xl bg-gray-200 object-cover" style="aspect-ratio:1024/720" />
-          <span class="flex-1 min-w-0"><span class="block text-xs font-semibold text-gray-800">Live browser</span><span id="live-url" class="block text-[11px] text-gray-500 truncate"></span></span>
+          <span class="flex-1 min-w-0"><span class="block text-xs font-semibold text-gray-800">Live browser</span><span id="live-url" class="block text-[11px] text-gray-500 truncate"></span><span id="live-where" class="block text-[11px] text-gray-500"></span></span>
           <span class="text-[11px] font-semibold text-indigo-600">Open</span>
         </button>
         <!-- Scrollable Messages -->
@@ -887,7 +887,7 @@
     <section id="view-browser" class="view-panel view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <header class="relative chat-header-glow px-5 pt-6 pb-4 flex items-center justify-between shrink-0 gap-3">
         <button onclick="switchView('chat')" aria-label="Back to chat" class="w-10 h-10 shrink-0 rounded-full border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] flex items-center justify-center text-white/95 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button>
-        <span id="br-url" class="flex-1 min-w-0 truncate text-center text-xs text-white/80"></span>
+        <span class="flex-1 min-w-0 text-center"><span id="br-url" class="block truncate text-xs text-white/80"></span><span id="br-where" class="block text-[11px] text-night-muted mt-0.5"></span></span>
         <button id="br-take" onclick="act({do:taken?'release':'take'})" class="shrink-0 px-4 py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95 transition-all">Take over</button>
       </header>
       <div class="flex-1 overflow-y-auto scroll-clean px-4 pb-6">
@@ -1013,6 +1013,7 @@
             <span class="text-xs text-white/90">Speak Joshua's replies aloud</span>
             <input id="settings-tts-toggle" type="checkbox" class="accent-indigo-500 w-4 h-4 rounded" />
           </label>
+          <div id="mc-card" class="hidden rounded-[20px] bg-night-card border border-night-border p-4 flex items-center gap-3"><span class="flex-1 min-w-0"><span class="block text-[13.5px] font-semibold text-white">Use my Mac for his browser</span><span id="mc-note" class="block text-xs text-night-muted leading-relaxed mt-0.5"></span></span><button type="button" id="mc-sw" role="switch" aria-checked="false" aria-label="Use my Mac for his browser" onclick="useMac()" class="w-12 h-7 shrink-0 rounded-full p-1 transition-colors"><span class="block w-5 h-5 rounded-full bg-white transition-transform"></span></button></div>
           <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="nt-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="nt-btn" onclick="togglePush()" class="hidden mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Turn on notifications</button></div>
           <button onclick="openVoiceSettings()" class="w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Joshua’s voice</button>
           <div class="rounded-[20px] bg-night-card border border-night-border p-4"><p id="pn-note" class="text-xs text-night-muted leading-relaxed"></p><button type="button" id="pn-open" onclick="setPin()" class="mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Set a PIN</button></div>
@@ -2172,11 +2173,17 @@
     async function typeSecret() { const text = secretText; secretText = ''; $('br-secret').classList.add('hidden'); if (!text) return; const r = await sendSecret({ kind: 'type', text }); $('br-err').textContent = r.error || ''; if (r.ok) showToast('Password entered'); }
     function updateBrowser(b) {
       if (!b.taken) { secretText = ''; $('br-secret').classList.add('hidden'); }
-      taken = !!b.taken; $('live-card').classList.toggle('hidden', !b.open); $('live-url').textContent = $('br-url').textContent = b.url === 'about:blank' ? 'New tab' : (b.url || 'The browser is closed');
+      taken = !!b.taken; $('live-card').classList.toggle('hidden', !b.open); $('live-url').textContent = $('br-url').textContent = b.url === 'about:blank' ? 'New tab' : (b.url || 'The browser is closed'); $('br-where').textContent = $('live-where').textContent = !b.open || !b.mac?.paired ? '' : b.where === 'mac' ? 'On your Mac' : 'On the Portal'; showMac(b.mac);
       $('br-take').textContent = taken ? 'Give back' : 'Take over'; $('br-take').classList.toggle('hidden', !b.open); $('br-ctl').classList.toggle('hidden', !taken); $('br-hint').classList.toggle('hidden', taken || !b.open); $('br-img').style.outline = taken ? '3px solid #818cf8' : '';
       if (b.open && !ls) { ls = AWAY ? new Poll('live') : new EventSource('/live'); ls.onmessage = m => { $('br-img').src = $('live-img').src = 'data:image/jpeg;base64,' + m.data; }; }
       if (!b.open && ls) { ls.close(); ls = null; $('br-img').removeAttribute('src'); $('live-img').removeAttribute('src'); if (state.currentView === 'browser') switchView('chat'); }
     }
+    let macOn = false;
+    function showMac(m) {
+      $('mc-card').classList.toggle('hidden', !m?.paired); if (!m?.paired) return; macOn = m.on; const s = $('mc-sw'); s.setAttribute('aria-checked', m.on); s.classList.toggle('bg-indigo-500', m.on); s.classList.toggle('bg-white/15', !m.on); s.firstElementChild.classList.toggle('translate-x-5', m.on);
+      $('mc-note').textContent = !m.on ? 'Off. He uses the Portal’s browser.' : m.state === 'ready' ? 'Your Mac is ready.' : m.state === 'battery' ? 'Your Mac is on battery, so he uses the Portal’s browser until you plug it in.' : 'Your Mac is asleep, off or away, so he uses the Portal’s browser.';
+    }
+    async function useMac() { const r = await post('/browser', { do: 'mac', on: !macOn }); if (r.error) showToast(r.error); }
     async function openBrowser() { closeDrawer(); if (!status.browser?.open) { showToast('Opening the browser…'); const r = await act({ do: 'open' }); if (r.error) { showToast(r.error); return; } } switchView('browser'); }
     function bindBrowser() {
       const im = $('br-img'), at = e => { const r = im.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 1024, y: (e.clientY - r.top) / r.height * 720 }; };
