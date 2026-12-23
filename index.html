@@ -1824,7 +1824,7 @@
     function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking', 'approve', 'ringing'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (ears.on) checkEars(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (talk.phase === 'approve' && status.waiting) askOk(status.waiting); else if (['standby', 'listening', 'idle', 'ringing'].includes(talk.phase)) ear(); }
     function showDisplay(on) {
       if (!on && (guard.on || status.camera?.locked)) { showToast('Security mode is on. Say the code first'); return; }
-      try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) stopListening(); display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
+      try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) { stopListening(); if (location.hash === '#display') try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
       if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', ring.list.length ? 'Tap the screen once to start, so your alarm can ring' : 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
     }
     // ---------- security mode: this display watches and listens to the room ----------
@@ -1923,7 +1923,10 @@
     function bindDisplay() {
       setInterval(checkAlarms, 1000); showAlarms(); $('view-voice').addEventListener('click', e => { if (!ring.on) return; e.stopPropagation(); e.preventDefault(); const z = e.target.closest('#alarm-snooze'); endRing(z ? 'snooze' : 'stop'); if (!talk.on) startDisplay(); }, true);
       $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
-      let on = location.hash === '#display'; try { on ||= localStorage.getItem('joshua_display') === '1'; } catch (e) {} if (on) showDisplay(true);
+      // Only an iPad (or another tablet) opens as the display by itself. Safari shares page addresses between the owner's devices, so an address ending in #display must not turn a phone or laptop into one.
+      const touch = navigator.maxTouchPoints > 0, tablet = navigator.maxTouchPoints > 1 && !/iPhone|iPod/.test(navigator.userAgent) && Math.min(screen.width, screen.height) >= 700; let on = false;
+      try { on = tablet && (location.hash === '#display' || localStorage.getItem('joshua_display') === '1'); if (!tablet) localStorage.removeItem('joshua_display'); if (location.hash === '#display') history.replaceState(null, '', location.pathname + location.search); } catch (e) {} if (on) showDisplay(true);
+      if (!touch) { const c = document.documentElement.classList; let wait; document.addEventListener('mousemove', () => { if (!display.on) return; c.add('awake'); clearTimeout(wait); wait = setTimeout(() => c.remove('awake'), 4000); }); document.addEventListener('keydown', e => { if (e.key === 'Escape' && display.on && !ring.on) showDisplay(false); }); }
     }
 
     // ---------- Google ----------
