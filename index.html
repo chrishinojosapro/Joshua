@@ -1184,8 +1184,13 @@
         return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, bytes(r.sig), new TextEncoder().encode(`joshua|${nonce}|${host}`));
       } catch (e) { return false; }
     }
-    const findPortal = () => finding ??= (async () => {
-      for (const a of ADDRESS) try { const r = await fetch(a, { headers: a.includes('api.github') ? { accept: 'application/vnd.github.raw+json' } : {}, cache: 'no-store', signal: AbortSignal.timeout(12000) }); if (!r.ok) continue; const { url } = await r.json(); if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url) && await isPortal(url)) return base = url; } catch (e) {}
+    // GitHub answers its quick lookup only 60 times an hour for a whole house, so that one is kept for when the others are out of date: first the address that worked last, then the plain file, which can be five minutes old.
+    let lookedUp = 0; const findPortal = () => finding ??= (async () => {
+      const tried = new Set(), works = async url => { if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url || '') || tried.has(url)) return false; tried.add(url); if (!await isPortal(url)) return false; try { localStorage.setItem('joshua_link', url); } catch (e) {} base = url; return true; };
+      let last = ''; try { last = localStorage.getItem('joshua_link') || ''; } catch (e) {} const known = works(last), files = ADDRESS.filter(a => !a.includes('api.github')), quick = ADDRESS.filter(a => a.includes('api.github'));
+      const look = async a => { try { const r = await fetch(a.includes('api.github') ? a : a + '?t=' + Date.now(), { headers: a.includes('api.github') ? { accept: 'application/vnd.github.raw+json' } : {}, cache: 'no-store', signal: AbortSignal.timeout(12000) }); return r.ok ? (await r.json()).url : ''; } catch (e) { return ''; } };
+      for (const a of files) { const url = await look(a); if (url !== last && await works(url)) return base; } if (await known) return base;
+      if (Date.now() - lookedUp > 90000) { lookedUp = Date.now(); for (const a of quick) if (await works(await look(a))) return base; }
       return base = '';
     })().finally(() => { finding = null; });
     class Poll { // stands in for EventSource, which the public link cannot carry
@@ -1206,7 +1211,7 @@
     async function signIn(e) { e.preventDefault(); if (AWAY && !base) { await startAway(); if (!base) return; } const r = await post('/login', { password: $('si-pass').value }); $('si-err').textContent = r.error || ''; if (r.ok) { if (r.token) keep.set(r.token); $('si-pass').value = ''; connect(); } }
     async function startAway() {
       const say = t => { $('si-err').textContent = t; }; $('signin').classList.remove('hidden'); say('Looking for your Portal…'); await findPortal();
-      if (!base) { say('Your Portal isn’t answering. It may be off or restarting. Trying again in a minute.'); clearTimeout(startAway.t); startAway.t = setTimeout(() => { if (!base) startAway(); }, 60000); return; }
+      if (!base) { say('Your Portal isn’t answering. It may be off or restarting. I’ll keep trying.'); clearTimeout(startAway.t); startAway.t = setTimeout(() => { if (!base) startAway(); }, 15000); return; }
       say(''); if (keep.get()) connect(); else showSignIn(true);
     }
     function connect() {
