@@ -2181,7 +2181,7 @@
     let macOn = false;
     function showMac(m) {
       $('mc-card').classList.toggle('hidden', !m?.paired); if (!m?.paired) return; macOn = m.on; const s = $('mc-sw'); s.setAttribute('aria-checked', m.on); s.classList.toggle('bg-indigo-500', m.on); s.classList.toggle('bg-white/15', !m.on); s.firstElementChild.classList.toggle('translate-x-5', m.on);
-      $('mc-note').textContent = !m.on ? 'Off. He uses the Portal’s browser.' : m.state === 'ready' ? 'Your Mac is ready.' : m.state === 'battery' ? 'Your Mac is on battery, so he uses the Portal’s browser until you plug it in.' : 'Your Mac is asleep, off or away, so he uses the Portal’s browser.';
+      $('mc-note').textContent = !m.on ? 'Off. He uses the Portal’s browser.' : m.state === 'ready' ? 'Your Mac is ready.' : m.state === 'battery' ? 'Your Mac’s battery is low, so he uses the Portal’s browser until you plug it in.' : 'Your Mac is asleep, off or away, so he uses the Portal’s browser.';
     }
     async function useMac() { const r = await post('/browser', { do: 'mac', on: !macOn }); if (r.error) showToast(r.error); }
     async function openBrowser() { closeDrawer(); if (!status.browser?.open) { showToast('Opening the browser…'); const r = await act({ do: 'open' }); if (r.error) { showToast(r.error); return; } } switchView('browser'); }
