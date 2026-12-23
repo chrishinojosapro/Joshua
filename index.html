@@ -1906,7 +1906,7 @@
       dropMic(); await micGone; if (!still()) return; await speakText(`${web ? 'I’m on it, in the browser.' : code ? 'I’m on it, working on the code.' : 'I’m still working on it.'} To follow along, open Joshua on one of your approved devices.`); if (!still()) return; await freeMic(); if (still()) ear(true);
     }
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
-    async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; if (display.chat && display.chat === r.current) return {}; if (display.chat) { const o = await refreshChats({ do: 'open', id: display.chat }); if (!o?.error) return o; } return refreshChats({ do: 'new' }); }
+    async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; try { if (!display.chat) display.chat = localStorage.getItem('joshua-display-chat') || ''; if (display.chat) localStorage.setItem('joshua-display-chat', display.chat); } catch (e) {} if (display.chat && display.chat === r.current) return {}; if (display.chat) { const o = await refreshChats({ do: 'open', id: display.chat }); if (!o?.error) return o; } return refreshChats({ do: 'new' }); }
     function startDisplay() { // from a tap: only then may a page speak and listen
       Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
     }
