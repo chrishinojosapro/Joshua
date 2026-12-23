@@ -901,7 +901,8 @@
       </div>
       <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
       <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="col-span-2 py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button></div>
-      <div class="px-4 py-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</div>
+      <div class="flex items-center gap-2" style="padding:4px 12px 4px 16px"><span class="flex-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</span><button type="button" onclick="openFolder()" class="text-xs font-medium text-white/80 hover:text-white" style="padding:8px 6px">New folder</button></div>
+      <div id="chat-find-box" class="hidden" style="padding:2px 12px 6px"><input id="chat-find" oninput="renderDrawerList()" maxlength="60" aria-label="Find a chat by name" placeholder="Find a chat" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="padding:8px 14px;font-size:13px" /></div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
         <!-- Populated dynamically -->
       </div>
@@ -1033,6 +1034,30 @@
     <div id="signin" class="hidden absolute inset-0 z-[60] bg-night-bg flex flex-col justify-center px-7">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <form onsubmit="signIn(event)" class="relative space-y-4"><div class="w-12 h-12 rounded-2xl j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><h1 class="font-display text-[21px] font-semibold text-white">Sign in to Joshua</h1><div><label for="si-pass" class="block text-xs text-night-muted mb-1.5">Your page password</label><input id="si-pass" type="password" autocomplete="current-password" class="w-full bg-night-card border border-white/15 rounded-xl px-3.5 py-3 text-sm text-white focus:outline-none focus:border-indigo-400" /></div><p id="si-err" role="alert" class="text-xs text-red-300"></p><button class="w-full py-3 rounded-full bg-white text-[#11131a] font-semibold text-sm">Sign in</button></form>
+    </div>
+    <div id="chat-menu" role="dialog" aria-modal="true" aria-labelledby="cm-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
+      <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between"><h3 id="cm-title" class="font-display font-semibold text-white text-base">Chat</h3><button type="button" id="cm-close" onclick="closeChatMenu()" aria-label="Close" class="p-2 rounded-full text-night-muted hover:text-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>
+        <form onsubmit="saveChatMenu(event)" class="space-y-3">
+          <div><label for="cm-name" class="block text-xs text-night-muted mb-1.5">Name</label><input id="cm-name" maxlength="80" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <div><label for="cm-folder" class="block text-xs text-night-muted mb-1.5">Folder</label><select id="cm-folder" onchange="pickFolder()" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="color-scheme:dark"></select></div>
+          <div id="cm-new-box" class="hidden"><label for="cm-new" class="block text-xs text-night-muted mb-1.5">Name of the new folder</label><input id="cm-new" maxlength="40" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <p id="cm-err" role="alert" class="text-xs text-red-300"></p>
+          <button class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Save</button>
+        </form>
+        <div class="flex gap-2"><button type="button" id="cm-pin" onclick="pinChat()" class="flex-1 py-2.5 rounded-full border border-white/15 font-medium text-xs text-white/90"></button><button type="button" id="cm-del" onclick="removeChat(this)" class="flex-1 py-2.5 rounded-full border border-white/15 font-medium text-xs text-red-300">Remove chat</button></div>
+      </div>
+    </div>
+    <div id="folder-menu" role="dialog" aria-modal="true" aria-labelledby="fo-title" class="hidden absolute inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end">
+      <div class="w-full max-h-full overflow-y-auto scroll-clean bg-[#161924] border-t border-white/15 rounded-t-[30px] p-5 pb-7 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between"><h3 id="fo-title" class="font-display font-semibold text-white text-base">Folder</h3><button type="button" onclick="closeFolder()" aria-label="Close" class="p-2 rounded-full text-night-muted hover:text-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>
+        <form onsubmit="saveFolder(event)" class="space-y-3">
+          <div><label for="fo-name" class="block text-xs text-night-muted mb-1.5">Name</label><input id="fo-name" maxlength="40" autocomplete="off" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div>
+          <p id="fo-err" role="alert" class="text-xs text-red-300"></p>
+          <button id="fo-save" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">Save</button>
+        </form>
+        <div id="fo-more" class="hidden"><div class="flex"><button type="button" id="fo-del" onclick="removeFolder(this)" class="flex-1 py-2.5 rounded-full border border-white/15 font-medium text-xs text-red-300">Remove folder</button></div><p class="text-xs text-night-muted" style="margin-top:8px">The chats inside are kept and go back to the main list.</p></div>
+      </div>
     </div>
 
     <!-- Toast Notification Container -->
@@ -1166,7 +1191,7 @@
       if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') $('voice-status-text').textContent = e.text; talkCheck(); } else if (e.type === 'answer' && state.speakReplies) speakText(e.text);
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
     }
-    async function refreshChats(b = { do: 'list' }) { const r = await post('/chats', b); if (r.error) { showToast(r.error); return r; } state.chats = r.chats; state.activeChatId = r.current; renderRecentSearches(); renderDrawerList(); return r; }
+    async function refreshChats(b = { do: 'list' }) { const r = await post('/chats', b); if (r.error) { showToast(r.error); return r; } state.chats = r.chats; state.folders = r.folders || []; state.activeChatId = r.current; renderRecentSearches(); renderDrawerList(); return r; }
 
     // ---------- conversation ----------
     function getActiveChat() {
@@ -1231,7 +1256,42 @@
       };
       row.append(btn, x); return row;
     }
-    function clearAllHistory() { twice('chats', els.clearRecentBtn, 'Clear all', async () => { const r = await refreshChats({ do: 'clear' }); if (!r.error) showToast('History cleared'); }); }
+    // ---------- the chat list: folders, pins, names ----------
+    const DOTS = '<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>', FOLD = '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M3.5 7a2 2 0 012-2h3.6l2 2.2h7.4a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>';
+    let shutFolders = new Set(); try { shutFolders = new Set(JSON.parse(localStorage.getItem('joshua-shut') || '[]')); } catch (e) {}
+    function flipFolder(id) { shutFolders.has(id) ? shutFolders.delete(id) : shutFolders.add(id); try { localStorage.setItem('joshua-shut', JSON.stringify([...shutFolders].slice(-60))); } catch (e) {} renderDrawerList(); document.querySelector(`[data-fold="${id}"]`)?.focus(); }
+    function renderDrawerList() {
+      const folders = state.folders || [], find = $('chat-find').value.trim().toLowerCase(), chats = state.chats.filter(c => !find || c.title.toLowerCase().includes(find)); $('chat-find-box').classList.toggle('hidden', state.chats.length < 6 && !find);
+      const dots = (call, label) => `<button type="button" onclick="${call}" aria-label="${escapeHtml(label)}" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center">${DOTS}</button>`;
+      const row = c => `<div class="flex items-center gap-1"><button type="button" onclick="openExistingChat('${escapeHtml(c.id)}')" ${c.id === state.activeChatId ? 'aria-current="true"' : ''} title="${escapeHtml(c.title)}" class="flex-1 min-w-0 text-left px-3 py-2.5 rounded-xl text-xs truncate transition-colors ${c.id === state.activeChatId ? 'bg-indigo-500/20 text-indigo-200 font-medium' : 'text-night-muted hover:bg-white/5 hover:text-white'}">${escapeHtml(c.title)}</button>${dots(`openChatMenu('${escapeHtml(c.id)}')`, 'Options for ' + c.title)}</div>`;
+      const head = t => `<p class="text-[11px] font-medium text-night-muted" style="padding:10px 12px 4px">${t}</p>`, pins = chats.filter(c => c.pin), rest = chats.filter(c => !c.pin && !folders.some(f => f.id === c.folder)); let h = '';
+      if (pins.length) h += head('Pinned') + pins.map(row).join('');
+      const shown = folders.map(f => ({ f, all: state.chats.filter(c => c.folder === f.id), in: chats.filter(c => c.folder === f.id && !c.pin) })).filter(x => !find || x.in.length); if (shown.length) h += head('Folders');
+      for (const { f, all, in: list } of shown) { const open = !!find || !shutFolders.has(f.id); h += `<div class="flex items-center gap-1"><button type="button" data-fold="${escapeHtml(f.id)}" onclick="flipFolder('${escapeHtml(f.id)}')" aria-expanded="${open}" class="flex-1 min-w-0 flex items-center gap-2 text-left px-3 py-2.5 rounded-xl text-xs font-medium text-white/90 hover:bg-white/5">${FOLD}<span class="flex-1 min-w-0 truncate">${escapeHtml(f.name)}</span><span class="text-night-muted">${all.length}</span></button>${dots(`openFolder('${escapeHtml(f.id)}')`, 'Options for the folder ' + f.name)}</div>`; if (open) h += `<div style="margin-left:14px;padding-left:6px;border-left:1px solid rgba(255,255,255,.12)">${list.map(row).join('') || `<p class="text-xs text-night-muted" style="padding:6px 12px">${all.length ? 'Its chats are pinned above.' : 'Empty. Use the dots beside a chat to put it here.'}</p>`}</div>`; }
+      if (rest.length) h += (pins.length || shown.length ? head('Other chats') : '') + rest.map(row).join('');
+      els.drawerChatList.innerHTML = h || `<p class="text-xs text-night-muted px-2 py-3">${find ? 'No chat has that name.' : 'No conversations yet.'}</p>`;
+    }
+    let menuChat = '', menuFolder = '', menuFrom = null;
+    function openChatMenu(id) {
+      const c = state.chats.find(c => c.id === id); if (!c) return; menuChat = id; menuFrom = document.activeElement; $('cm-name').value = c.title; $('cm-err').textContent = ''; $('cm-pin').textContent = c.pin ? 'Unpin' : 'Pin to the top'; $('cm-del').textContent = 'Remove chat'; $('cm-new').value = '';
+      $('cm-folder').innerHTML = `<option value="">No folder</option>${(state.folders || []).map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('')}<option value="new">New folder…</option>`; $('cm-folder').value = (state.folders || []).some(f => f.id === c.folder) ? c.folder : ''; pickFolder(); $('chat-menu').classList.remove('hidden'); if (matchMedia('(hover: hover)').matches) $('cm-name').select(); else $('cm-close').focus();
+    }
+    function closeChatMenu() { if ($('chat-menu').classList.contains('hidden')) return; $('chat-menu').classList.add('hidden'); if (menuFrom?.isConnected) menuFrom.focus(); }
+    function pickFolder() { const n = $('cm-folder').value === 'new'; $('cm-new-box').classList.toggle('hidden', !n); if (n) $('cm-new').focus(); }
+    async function saveChatMenu(e) {
+      e.preventDefault(); const c = state.chats.find(c => c.id === menuChat), say = t => { $('cm-err').textContent = t; }; if (!c) return closeChatMenu(); const name = $('cm-name').value.trim(); let to = $('cm-folder').value, r = {}; if (!name) return say('Type a name first.');
+      if (to === 'new') { const n = $('cm-new').value.trim(), was = new Set((state.folders || []).map(f => f.id)); r = await post('/chats', { do: 'folder', name: n }); if (r.error) return say(r.error); to = r.folders.find(f => !was.has(f.id))?.id || ''; }
+      if (to !== (c.folder || '')) { r = await post('/chats', { do: 'move', id: c.id, folder: to }); if (r.error) return say(r.error); shutFolders.delete(to); }
+      if (name !== c.title) { r = await post('/chats', { do: 'rename', id: c.id, title: name }); if (r.error) return say(r.error); }
+      await refreshChats(); closeChatMenu(); showToast('Saved');
+    }
+    async function pinChat() { const c = state.chats.find(c => c.id === menuChat); if (!c) return closeChatMenu(); const on = !c.pin, r = await refreshChats({ do: 'pin', id: c.id, on }); if (r.error) return; closeChatMenu(); showToast(on ? 'Pinned to the top' : 'Unpinned'); }
+    function removeChat(b) { const id = menuChat; twice('chat-' + id, b, 'Remove chat', async () => { const r = await refreshChats({ do: 'delete', id }); if (r.error) { $('cm-err').textContent = r.error; return; } closeChatMenu(); showToast('Chat removed'); }); }
+    function openFolder(id = '') { const f = (state.folders || []).find(f => f.id === id); menuFolder = f ? id : ''; menuFrom = document.activeElement; $('fo-title').textContent = f ? 'Folder' : 'New folder'; $('fo-name').value = f?.name || ''; $('fo-err').textContent = ''; $('fo-save').textContent = f ? 'Save' : 'Create folder'; $('fo-del').textContent = 'Remove folder'; $('fo-more').classList.toggle('hidden', !f); $('folder-menu').classList.remove('hidden'); $('fo-name').focus(); }
+    function closeFolder() { if ($('folder-menu').classList.contains('hidden')) return; $('folder-menu').classList.add('hidden'); if (menuFrom?.isConnected) menuFrom.focus(); }
+    async function saveFolder(e) { e.preventDefault(); const r = await post('/chats', { do: 'folder', id: menuFolder || undefined, name: $('fo-name').value.trim() }); if (r.error) { $('fo-err').textContent = r.error; return; } const made = !menuFolder; await refreshChats(); closeFolder(); showToast(made ? 'Folder created' : 'Saved'); }
+    function removeFolder(b) { const id = menuFolder; twice('folder-' + id, b, 'Remove folder', async () => { const r = await refreshChats({ do: 'unfolder', id }); if (r.error) return; closeFolder(); showToast('Folder removed. Its chats are still here'); }); }
+    function clearAllHistory() { twice('chats', els.clearRecentBtn, 'Clear all', async () => { const r = await refreshChats({ do: 'clear' }); if (!r.error) showToast(state.chats.length ? 'Cleared. Pinned chats and folders were kept' : 'History cleared'); }); }
 
     // ---------- passwords ----------
     async function loadLogins(b = { do: 'list' }) { const r = await post('/logins', b); if (r.logins) { logins = r.logins.sort((a, c) => a.name.localeCompare(c.name)); localLink = r.local; renderLogins(); } return r; }
@@ -1636,7 +1696,7 @@
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
           const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closeSettings(); closeDrawer(); closeLightbox(); } });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closeChatMenu(); closeFolder(); closeSettings(); closeDrawer(); closeLightbox(); } });
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
     }
@@ -1742,24 +1802,6 @@
           </svg>
         `;
         els.recentList.appendChild(removable(btn, item.id, item.label, item.type === 'chat' ? null : () => hideIdea(item.label)));
-      });
-    }
-
-    function renderDrawerList() {
-      els.drawerChatList.innerHTML = '';
-      if (state.chats.length === 0) {
-        els.drawerChatList.innerHTML = `<p class="text-xs text-night-muted px-2 py-3">No conversations yet.</p>`;
-        return;
-      }
-      state.chats.forEach(chat => {
-        const isActive = chat.id === state.activeChatId;
-        const item = document.createElement('button');
-        item.onclick = () => openExistingChat(chat.id);
-        item.className = `w-full text-left px-3 py-2.5 rounded-xl text-xs truncate transition-colors ${
-          isActive ? 'bg-indigo-500/20 text-indigo-200 font-medium' : 'text-night-muted hover:bg-white/5 hover:text-white'
-        }`;
-        item.textContent = chat.title;
-        els.drawerChatList.appendChild(removable(item, chat.id, chat.title));
       });
     }
 
