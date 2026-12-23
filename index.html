@@ -8,6 +8,8 @@
   <link rel="apple-touch-icon" href="icon-180.png?v=2" />
   <link rel="icon" href="icon-192.png?v=2" />
   <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-title" content="Joshua" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Joshua — AI Assistant</title>
   <style>
     html, body {
@@ -1477,7 +1479,7 @@
     function unlockSound() { player ??= new Audio(); if (soundReady || speaking) return; player.src = SILENCE; player.play().then(() => { soundReady = true; }).catch(() => {}); } // phones only allow sound that began with a tap
     // During a live conversation his voice plays through Web Audio: on iPhones, an audio element leaves the microphone deaf.
     let sound = null, clip = null; const within = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(ok, ms))]), micMode = t => { try { navigator.audioSession.type = t; } catch (e) {} };
-    function talkSound() { if (player) { player.pause(); player.removeAttribute('src'); player.load(); player = null; soundReady = false; } micMode('play-and-record'); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { sound ??= new C(); sound.resume().catch(() => {}); const s = sound.createBufferSource(); s.buffer = sound.createBuffer(1, 1, 22050); s.connect(sound.destination); s.start(); if (!ears.stream) sound.suspend().catch(() => {}); } catch (e) {} } // allowed by this tap, then asleep until he speaks
+    function talkSound() { if (player) { player.pause(); player.removeAttribute('src'); player.load(); player = null; soundReady = false; } micMode('play-and-record'); const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { sound ??= new C(); sound.resume().catch(() => {}); const s = sound.createBufferSource(); s.buffer = sound.createBuffer(1, 1, 22050); s.connect(sound.destination); s.start(); sound.suspend().catch(() => {}); } catch (e) {} } // allowed by this tap, then asleep until he speaks
     // The display's sound comes from the Portal's speaker, while the iPad goes on listening. Whenever that does not work, the iPad plays it itself.
     const out = { bad: 0, low: false }, viaPortal = () => display.on && !!status.sound?.ready && status.sound.portal && Date.now() > out.bad, quiet = () => { if (display.on && status.sound?.ready) post('/sound', { do: 'stop', t: Date.now() }); };
     async function onPortal(b, ms) { const r = await Promise.race([post('/sound', { ...b, t: Date.now() }), nap(ms).then(() => ({ error: 'slow' }))]); if (r.error) { out.bad = Date.now() + 60000; micNote('portal sound: ' + r.error); return null; } return r; }
@@ -1562,7 +1564,7 @@
     const PHASES = { standby: ['Say “Joshua”', 0.12], idle: ['Tap the mic to talk', 0.25], listening: ['I’m listening', 1], thinking: ['Thinking…', 0.55], ringing: ['Alarm', 1.0], speaking: ['Tap the mic to interrupt', 1.2], approve: ['Joshua needs your OK', 0.35] };
     function setPhase(p, note, text) {
       if (display.on) { displayPhase(p, note); dipMusic(!['standby', 'idle'].includes(p)); }
-      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? (ears.on ? 'Say “Joshua” or tap the circle to interrupt' : 'Tap the circle to interrupt') : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
+      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? (viaPortal() && voiceSet ? 'Say “Joshua” or tap the circle to interrupt' : 'Tap the circle to interrupt') : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
       $('voice-mic-btn').setAttribute('aria-label', { listening: 'Send now', speaking: 'Interrupt Joshua', thinking: 'Stop Joshua' }[p] || 'Start talking'); if (text !== undefined) els.voiceTranscript.textContent = text;
     }
     function openVoiceMode() { // from a chat it carries on in that chat; from anywhere else it starts a new one
@@ -1570,81 +1572,15 @@
       Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'new' }) });
       talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
-    // ---------- his own ears ----------
-    // Safari on iOS 27 goes deaf after the first thing it hears (WebKit bug 321436). So the iPad display keeps one microphone open and turns speech into words itself, on the iPad.
-    // OwnEar looks like the browser's own recognizer, so everything that listens works with either.
-    const ears = { on: false, failed: '', now: null, busy: 0, talking: false, gen: 0, floor: 0.004, pre: [], seg: [], hot: 0, cold: 0, run: 0, until: 0, last: 0, loudest: 0, dead: 0, wait: {}, id: 0, bytes: 0, want() { try { return display.on && !this.failed && (IOS || localStorage.getItem('joshua_ears') === '1'); } catch (e) { return display.on && !this.failed && IOS; } } };
-    class OwnEar {
-      constructor() { this.own = true; this.results = []; }
-      start() { ears.now = this; setTimeout(() => { if (ears.now === this) { this.onstart?.(); this.onaudiostart?.(); if (ears.talking) this.onspeechstart?.(); const l = ears.late; ears.late = null; if (l && l.gen === ears.gen && Date.now() - l.t < 1500) this.got(l.text); } }); }
-      got(text) { if (!text) return; const x = [{ transcript: text }]; x.isFinal = true; this.results.push(x); this.onresult?.({ resultIndex: this.results.length - 1, results: this.results }); }
-      stop() { if (ears.now !== this) return; if (ears.talking) endPhrase(); const go = () => { if (ears.now !== this) return; if (ears.busy) return setTimeout(go, 60); ears.now = null; this.onend?.(); }; go(); }
-      abort() { if (ears.now === this) ears.now = null; setTimeout(() => this.onend?.()); }
-    }
-    const recognizer = () => ears.on ? OwnEar : window.SpeechRecognition || window.webkitSpeechRecognition, midway = r => r.own && (ears.talking || ears.busy > 0);
-    function settle(r, f, ms) { clearTimeout(talk.hush); const go = () => { if (midway(r)) talk.hush = setTimeout(go, 150); else f(); }; talk.hush = setTimeout(go, r.own && ms <= 2200 ? 500 : ms); } // his own ears already waited for the pause
-    async function startEars() { // from a tap
-      const turn = ears.turn = (ears.turn || 0) + 1, still = () => talk.on && display.on && ears.turn === turn, show = t => { if (still() && !ears.on) { clearTimeout(talk.back); setPhase('idle', t, ''); clearTimeout(talk.back); } }; show('Getting ready to listen…');
-      try {
-        const mic = openEars(); ears.ready ??= new Promise((ok, no) => {
-          const w = ears.worker = new Worker('ears/worker.js', { type: 'module' }); w.onerror = e => no(new Error(e.message || 'could not start'));
-          w.onmessage = e => { const d = e.data; if (d.loaded) { const p = Math.min(99, Math.round(d.loaded / 749e3)); if (p !== ears.shown) { ears.shown = p; ears.show?.(`Getting ready to listen… ${p}%`); } } else if (d.ready) ok(); else if (d.failed) no(new Error(d.failed)); else if (d.id) { const f = ears.wait[d.id]; delete ears.wait[d.id]; f?.(d); } };
-        }); ears.show = show; await mic; await ears.ready; if (!still()) return; ears.on = true; micNote('ears ready'); loadRing(); if (ring.on) hearRing(); else ear();
-      } catch (e) {
-        if (!still()) return; micNote('ears failed ' + (e.name || '') + ' ' + String(e.message || '').slice(0, 50)); if (e?.name === 'NotAllowedError') { stopListening(); return setPhase('idle', 'Allow the microphone for this page, then tap the screen', ''); }
-        closeEars(); ears.worker?.terminate(); ears.worker = ears.ready = null; ears.failed = 'yes'; ear(); // Safari's own listening is better than none
-      }
-    }
-    async function openEars() {
-      closeEars(true); micMode('play-and-record'); sound?.resume().catch(() => {}); const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); if (!talk.on) { s.getTracks().forEach(t => t.stop()); return; }
-      await within(sound.resume(), 1500); const rate = sound.sampleRate / 16000, src = sound.createMediaStreamSource(s), n = sound.createScriptProcessor(4096, 1, 1), off = sound.createGain(); off.gain.value = 0; let at = 0;
-      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0), out = []; for (; at < x.length; at += rate) { let a = 0, c = 0; for (let k = Math.floor(at); k < Math.min(x.length, at + rate); k++) { a += x[k]; c++; } out.push(c ? a / c : 0); } at -= x.length; hearBlock(Float32Array.from(out)); };
-      src.connect(n); n.connect(off); off.connect(sound.destination); ears.parts = [src, n, off]; ears.stream = s; ears.last = Date.now(); ears.zero = 0; micNote('mic open ' + sound.state);
-      clearInterval(ears.check); ears.check = setInterval(checkEars, 5000);
-    }
-    function closeEars(keep) { clearInterval(ears.check); for (const p of ears.parts || []) { p.onaudioprocess = null; try { p.disconnect(); } catch (e) {} } ears.parts = null; ears.stream?.getTracks().forEach(t => t.stop()); ears.stream = null; ears.talking = false; ears.seg = []; ears.pre = []; if (!keep) { ears.on = false; ears.now = null; ears.turn = (ears.turn || 0) + 1; } }
-    // A microphone that stopped sending sound, or sends only zeros, is opened again.
-    async function checkEars() {
-      if (!talk.on || document.hidden || ears.opening) return; if (++ears.told % 4 === 0) { micNote(`level floor=${ears.floor.toFixed(4)} top=${ears.loudest.toFixed(3)}`); ears.loudest = 0; } const t = ears.stream?.getAudioTracks()[0];
-      if (t?.readyState === 'live' && !t.muted && sound?.state === 'running' && Date.now() - ears.last < 4000 && ears.zero < 120) { ears.dead = 0; return; }
-      micNote(`mic lost ${t?.readyState} muted=${t?.muted} ${sound?.state} zero=${ears.zero}`); ears.opening = true; try { await openEars(); } catch (e) { micNote('mic refused ' + e.name); } ears.opening = false;
-      if (++ears.dead >= 4 && talk.on) { closeEars(); ears.dead = 0; talk.on = false; dropMic(); setPhase('idle', 'The microphone stopped. Tap the screen to turn it back on', ''); }
-    }
-    ears.told = 0;
-    function hearBlock(x) { // about a twelfth of a second of sound
-      const now = Date.now(); let e = 0; for (const v of x) e += v * v; e = Math.sqrt(e / (x.length || 1)); ears.last = now; ears.zero = e === 0 ? ears.zero + 1 : 0; if (speaking !== null && talk.phase !== 'listening') ears.until = now + 350; // not to his own voice
-      if (speaking !== null && display.on && ears.on && ['speaking', 'approve'].includes(talk.phase)) cutIn(x, e); else if (barge.seg.length) barge.drop();
-      if (now < ears.until) { if (ears.talking || ears.seg.length) ears.gen++; ears.talking = false; ears.seg = []; ears.pre = []; ears.hot = ears.cold = 0; return; }
-      ears.loudest = Math.max(ears.loudest, e); const loud = e > Math.max(0.006, ears.floor * 2.5); if (guard.on && !ring.on) roomSound(e);
-      ears.floor = e < ears.floor ? ears.floor * 0.7 + e * 0.3 : ears.floor + (e - ears.floor) * (loud ? 0.002 : 0.02);
-      if (!ears.talking) { ears.pre.push([x, e]); if (ears.pre.length > 6) ears.pre.shift(); ears.hot = loud ? ears.hot + 1 : Math.max(0, ears.hot - 0.5); if (ears.hot >= 2) { ears.talking = true; ears.seg = ears.pre; ears.pre = []; ears.run = 2; ears.cold = 0; ears.now?.onspeechstart?.(); } return; }
-      ears.seg.push([x, e]); if (loud) { ears.run++; ears.cold = 0; } else ears.cold++; const secs = ears.seg.length * x.length / 16000; if (ears.cold * x.length / 16000 >= 0.7) endPhrase(); else if (secs > 9.3) { const l = ears.seg.map(b => b[1]).sort((a, b) => a - b); ears.floor = Math.max(ears.floor, l[Math.floor(l.length * 0.15)]); endPhrase(); } // steady noise becomes the new quiet
-    }
-    // While he talks, only his name counts: it stops him, and what follows it is heard as usual. His own voice, coming back through the microphone, must not do that.
-    const barge = { seg: [], cold: 0, run: 0, busy: false, sent: [], drop() { this.seg = []; this.cold = this.run = 0; } };
-    function cutIn(x, e) {
-      const b = barge, loud = e > Math.max(0.008, ears.floor * 2.5); if (!b.run && !loud) { b.seg.push([x, e]); if (b.seg.length > 4) b.seg.shift(); return; } b.seg.push([x, e]); if (loud) { b.run++; b.cold = 0; } else b.cold++;
-      const secs = b.seg.length * x.length / 16000; if (b.busy) { if (secs > 5) b.seg.shift(); return; } if (b.cold * x.length / 16000 < 0.35 && secs < 2.4) return; if (b.run < 3) return b.drop();
-      const seg = b.seg, run = speakRun, n = seg.reduce((a, y) => a + y[0].length, 0), pcm = new Float32Array(Math.min(n, 90000)); let at = 0; for (const [y] of seg) { if (at + y.length > pcm.length) break; pcm.set(y, at); at += y.length; } let top = 0; for (const v of pcm) top = Math.max(top, Math.abs(v)); if (top > 0 && top < 0.5) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.5 / top;
-      const quiet = b.cold > 2; b.sent = quiet ? seg : seg.slice(0, -9); b.seg = quiet ? [] : seg.slice(-9); b.run = quiet ? 0 : 1; b.cold = 0; b.busy = true; const id = ++ears.id; // a piece cut in the middle overlaps the next one, so his name is never split
-      ears.wait[id] = d => { b.busy = false; if (run !== speakRun || speaking === null || !talk.on) return; const c = cutter(cleanHeard(d.text), speaking); micNote(`cut-in ${(n / 16000).toFixed(1)}s took=${d.ms} ${c === null ? 'no' : 'yes'}`); if (c !== null) stopHim(c, quiet); }; ears.worker.postMessage({ id, pcm }, [pcm.buffer]);
-    }
+    // ---------- listening: Safari's own (Apple's) recognition ----------
+    try { caches.delete('transformers-cache'); localStorage.removeItem('joshua_ears'); } catch (e) {} // left over from the listening model Joshua used to have
+    const recognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+    function settle(r, f, ms) { clearTimeout(talk.hush); talk.hush = setTimeout(f, ms); }
     // What came after his name, or null. Words that he is saying himself do not count.
     function cutter(t, own) {
       if (!/\bjosh/i.test(own)) { if (/\bjosh\w*\b[\s,]+(\w+[\s,]+){0,3}(stop|stopped|stock|quiet)[.!]*$/i.test(t)) return 'stop'; } const m = [...t.matchAll(NAME)].at(-1) || (/\bjosh/i.test(own) ? null : /^(hey[\s,]+)?josh\b/i.exec(t)); if (!m) return null; const words = x => x.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean), mine = new Set(words(own)), his = x => { const w = words(x); return w.length > 0 && w.filter(y => mine.has(y)).length / w.length > 0.7; }, rest = t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(), said = own.search(NAME) >= 0;
       if (said && (!rest || his(rest))) return null; return rest && his(rest) && !HUSH.test(rest) && words(rest).length > 1 ? '' : rest;
     }
-    function stopHim(rest, quiet) {
-      const more = barge.run ? [...barge.sent, ...barge.seg] : [], w = status.waiting; barge.drop(); ears.until = 0; if (talk.phase === 'approve' && w?.command) { const a = okAnswer('Joshua, ' + rest, true, false, w.always); stopSpeaking(); if (a && a !== 'again') { talk.turn++; dropMic(); voiceOk(a); } return; } // otherwise he goes on to wait for the yes or no
-      talk.turn++; stopSpeaking(); touched = Date.now(); display.at = Date.now(); talk.quiet = 0; if (HUSH.test(rest) || /^st[aou]\w{0,4}[.!]*$/i.test(rest)) { if (quiet || !more.length) return ear(); } chime(); if (rest && !more.length) return heard(rest);
-      listen(); talk.cut = !!more.length; if (more.length) { ears.pre = []; ears.seg = more; ears.run = Math.max(3, more.length >> 1); ears.cold = 0; ears.hot = 0; ears.talking = true; } // still talking: the rest follows
-    }
-    function endPhrase() { // the words may arrive while one listener hands over to the next, so they are kept a moment for it
-      const seg = ears.seg, run = ears.run; ears.talking = false; ears.seg = []; ears.hot = ears.cold = ears.run = 0; if (run < 3 || !talk.on || !['standby', 'listening', 'thinking', 'ringing', 'approve'].includes(talk.phase) || ears.busy > 3) return; const n = seg.reduce((a, b) => a + b[0].length, 0), pcm = new Float32Array(Math.min(n, 159000)); let at = 0; for (const [b] of seg) { if (at + b.length > pcm.length) break; pcm.set(b, at); at += b.length; }
-      let top = 0; for (const v of pcm) top = Math.max(top, Math.abs(v)); if (top > 0 && top < 0.5) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.5 / top; const id = ++ears.id, gen = ears.gen; ears.busy++;
-      ears.wait[id] = d => { ears.busy = Math.max(0, ears.busy - 1); const t = cleanHeard(d.text); micNote(`phrase ${(n / 16000).toFixed(1)}s took=${d.ms} heard=${t.length}${d.error ? ' error' : ''}`); if (gen !== ears.gen || !t) return; if (ears.now) ears.now.got(t); else ears.late = { text: t, gen, t: Date.now() }; }; ears.worker.postMessage({ id, pcm }, [pcm.buffer]);
-    }
-    function cleanHeard(t) { t = String(t || '').replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+/g, ' ').replace(/\b(security|sensory|century|sentry) (motive|mowed|mood|moat|mod|note)\b/gi, '$1 mode').replace(/\bmode of\b/gi, 'mode off').replace(/\s+/g, ' ').trim(); return /[a-z0-9]/i.test(t) && !/^(you|thanks for watching|thank you for watching)[.!]*$/i.test(t) ? t : ''; } // what it writes for noise
     // Only one microphone at a time: a new one opened before the last has really closed hears nothing on an iPad.
     let micGone = Promise.resolve(), micLines = []; const nap = ms => new Promise(ok => setTimeout(ok, ms)), micNote = t => { if (display.on && micLines.length < 200) micLines.push(`${new Date().toTimeString().slice(0, 8)}.${String(Date.now() % 1000).padStart(3, '0')} ${t}`); };
     function retire(r) { micGone = new Promise(ok => { r.onend = () => { micNote('closed'); ok(); }; setTimeout(ok, 1500); }).then(() => nap(150)); try { r.abort(); } catch (e) {} }
@@ -1656,9 +1592,9 @@
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       const r = recognition = new SR(); let done = '', now = '', error = ''; const began = Date.now(); r.continuous = false; r.interimResults = true; r.lang = 'en-US';
       state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; setPhase('listening'); showHeard();
-      let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => { if (recognition === r) r.onend?.(true); }, r.own ? 6000 : 1200); }; // some phones never say they have stopped
+      let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => { if (recognition === r) r.onend?.(true); }, 1200); }; // some phones never say they have stopped
       // iPhones sometimes hand back a microphone that hears nothing and reports nothing, so a silent one is replaced.
-      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; if (midway(r)) return watch(1000); dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
+      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
       watch(3500); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; talk.dead = 0; watch(8000); } }; r.onsoundstart = r.onspeechstart = () => { alive = true; watch(8000); };
       r.onresult = e => {
         alive = true; talk.dead = 0; clearTimeout(talk.dog);
@@ -1676,7 +1612,6 @@
       openMic(r, 'reply', () => { recognition = null; setPhase('idle', 'Tap the mic to talk'); });
     }
     async function heard(text) {
-      if (talk.cut) { talk.cut = false; const m = [...text.matchAll(NAME)].at(0); if (m) text = text.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); if (!text) return listen(); if (HUSH.test(text)) return ear(); } // he was stopped in the middle of this
       if (display.on && displayCommand(text)) return;
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
@@ -1692,15 +1627,24 @@
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
     }
-    async function say(text) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); await speakText(text); micNote('spoke'); const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
-    async function freeMic() { if (ears.on) return nap(100); try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await nap(display.on ? 450 : 250); } // lets the phone switch from speaker to microphone
+    async function say(text) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
+    // While the Portal talks, the iPad can go on listening for his name with Apple's recognition too. Everything said after the name is kept.
+    function cutEar() {
+      const SR = recognizer(); if (!display.on || !SR || !viaPortal() || !voiceSet || !window.isSecureContext) return null; const r = recognition = new SR(); let from = -1, rest = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+      const act = () => { if (recognition !== r) return; const t = rest; dropMic(); if (HUSH.test(t) || /^st[aou]\w{0,4}[.!]*$/i.test(t)) return ear(); t ? heard(t) : listen(); };
+      r.onresult = e => { if (recognition !== r) return; let t = ''; for (let i = from < 0 ? e.resultIndex || 0 : from; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
+        if (from < 0) { if (speaking === null || talk.phase !== 'speaking') return; const c = cutter(t.trim(), speaking); if (c === null) return; from = e.resultIndex || 0; micNote('cut-in yes'); talk.turn++; stopSpeaking(); touched = display.at = Date.now(); talk.quiet = 0; setPhase('listening'); chime(); rest = c; }
+        else { const m = [...t.matchAll(NAME)].at(-1) || /\bjosh\b/i.exec(t); rest = m ? t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim() : t.trim(); } state.voiceTranscriptFinal = rest; state.voiceTranscriptInterim = ''; showHeard(); clearTimeout(talk.hush); talk.hush = setTimeout(act, rest ? 1500 : 5000); };
+      r.onend = () => { if (recognition !== r) return; micGone = nap(250); if (from >= 0) return act(); recognition = null; }; openMic(r, 'cut-in', () => { if (recognition === r) recognition = null; }); return r;
+    }
+    async function freeMic() { try { if (sound?.state === 'running') await within(sound.suspend(), 500); } catch (e) {} await nap(display.on ? 450 : 250); } // lets the phone switch from speaker to microphone
     async function voiceOk(v) { stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
     function toggleListening() {
       if (!talk.on) { if (!display.on) openVoiceMode(); return; } talk.quiet = 0; if (display.on && talk.phase === 'standby') return listen(); talk.dead = 0;
       if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
       else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
-    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); closeEars(); stopSpeaking(); if (ring.on) endRing('stop'); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
+    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); if (ring.on) endRing('stop'); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (display.on) return displaySeen(); if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
@@ -1721,13 +1665,12 @@
     }
     // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
-      talk.cut = false;
-      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (ears.want() && !ears.on) return; if (guard.on && !ears.on && !working && Date.now() > guard.hear) return meter(keepText);
+      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (guard.on && !working && Date.now() > guard.hear) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       if (!working) { guard.asking = false; setPhase('standby', guard.on ? 'Security mode is on. Say “Joshua, security mode off”' : ''); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
       const mine = () => recognition === r && talk.on, again = ms => { if (!mine() || ended) return; ended = true; dropMic(); talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === (working ? 'thinking' : 'standby')) ear(working, true); }, ms); };
-      const lull = (f, ms) => settle(r, () => { if (mine()) f(); }, ms), watch = ms => { if (guard.on && !working && !r.own) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (midway(r)) return watch(1000); if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
+      const lull = (f, ms) => settle(r, () => { if (mine()) f(); }, ms), watch = ms => { if (guard.on && !working) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
       const act = () => { if (ended) return; ended = true; const t = rest; micNote('heard ' + t.length); dropMic(); if (working) { if (HUSH.test(t) || /^st[aou]\w{0,4}[.!]*$/i.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
       watch(6000); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; display.misses = 0; watch(15000); micNote('hearing'); } }; // a fresh microphone now and then: an iPad can hand back one that hears nothing
       r.onresult = e => {
@@ -1856,23 +1799,23 @@
       const go = () => ring.on && ring.turn === turn; if (!go()) return; if (Date.now() - ring.began > ring.set.ring * 60e3) return endRing('missed'); try { talkSoundOnly(); if (sound.state !== 'running') await within(sound.resume(), 800); if (!ring.buf) await within(loadRing(), 2500); if (!go()) return;
         if (viaPortal()) {
           const ms = Date.now() - ring.began, loud = ring.buf ? ring.loud : 3, top = ring.buf ? ring.gain : 1, r = await onPortal({ do: 'alarm', from: ringLevel(ms) * top, to: ringLevel(ms + loud * 1000) * top, ms: loud * 1000 }, 3500); if (!go()) return quiet();
-          if (r) { if (!ring.told && !ring.on.test) { ring.told = true; tellAlarms({ do: 'rang', id: ring.on.id, at: ring.on.at }); } ring.far = true; ring.plays = (ring.plays || 0) + 1; ring.gap = setTimeout(() => { if (go() && ears.talking) endPhrase(); }, loud * 1000 + 150); ring.next = setTimeout(() => { if (go() && ring.on.test) endRing('test'); else ringOnce(turn); }, loud * 1000 + (ring.on.test ? 300 : 3000)); return; }
+          if (r) { if (!ring.told && !ring.on.test) { ring.told = true; tellAlarms({ do: 'rang', id: ring.on.id, at: ring.on.at }); } ring.far = true; ring.plays = (ring.plays || 0) + 1; const until = Date.now() + loud * 1000 + 6500, next = () => { if (!go()) return; if (ring.on.test) return endRing('test'); if ((Date.now() - (ring.words || 0) < 1300) && Date.now() < until) { ring.next = setTimeout(next, 120); return; } ringOnce(turn); }; ring.next = setTimeout(next, loud * 1000 + (ring.on.test ? 300 : 3300)); return; } // the next round waits while someone is talking
         }
         if (sound.state === 'running' && !ring.told && !ring.on.test) { ring.told = true; tellAlarms({ do: 'rang', id: ring.on.id, at: ring.on.at }); } // only a sound that really plays counts
         const g = ring.vol = sound.createGain(), t = sound.currentTime, ms = Date.now() - ring.began, loud = ring.buf ? ring.loud : 2.4, top = ring.buf ? ring.gain : 0.6; g.gain.setValueAtTime(ringLevel(ms) * top, t); for (let i = 1; i <= 8; i++) g.gain.linearRampToValueAtTime(ringLevel(ms + loud * 125 * i) * top, t + loud * i / 8); g.connect(sound.destination);
         const s = ring.src = ring.buf ? sound.createBufferSource() : sound.createOscillator(); if (ring.buf) { s.buffer = ring.buf; s.connect(g); s.start(); } else { const p = sound.createGain(); s.frequency.value = 740; p.gain.value = 0; for (let i = 0; i < 4; i++) { p.gain.setValueAtTime(1, t + i * 0.6); p.gain.setValueAtTime(0, t + i * 0.6 + 0.35); } s.connect(p); p.connect(g); s.start(); s.stop(t + 2.4); } ring.plays = (ring.plays || 0) + 1;
-        ring.gap = setTimeout(() => { if (go() && ears.talking) endPhrase(); }, loud * 1000 + 150); ring.next = setTimeout(() => { if (go() && ring.on.test) endRing('test'); else ringOnce(turn); }, loud * 1000 + (ring.on.test ? 300 : 3000)); // the pause is for hearing "stop"
+        ring.next = setTimeout(() => { if (go() && ring.on.test) endRing('test'); else ringOnce(turn); }, loud * 1000 + (ring.on.test ? 300 : 3000)); // the pause is for hearing "stop"
       } catch (e) { micNote('alarm error ' + e.name); ring.next = setTimeout(() => ringOnce(turn), 2000); }
     }
     function talkSoundOnly() { const C = window.AudioContext || window.webkitAudioContext; sound ??= new C(); }
     // With his name, or as a short order by itself. Talk or a television that happens to say "stop" does not turn an alarm off.
     function ringOrder(t) {
-      const c = called(t), x = (c ?? t).trim(), few = x.split(/\s+/).length <= (c === null ? 4 : 9); if (!few || !x) return ''; if (/\b(snooz\w*|snoo[sz]e|snoo[sz]|(more|another) minutes?|(five|ten|fifteen|\d+) more|later)\b/i.test(x)) return 'snooze';
+      const c = called(t), x = (c ?? t).trim(), few = x.split(/\s+/).length <= (c === null ? 4 : 9); if (!few || !x) return ''; if (c !== null && /^(choose|zoos?|shoes|the news|snows?)[.!]*$/i.test(x)) return 'snooze'; if (/\b(snooz\w*|snoo[sz]e|snoo[sz]|(more|another) minutes?|(five|ten|fifteen|\d+) more|later)\b/i.test(x)) return 'snooze';
       return (c === null ? /^(please )?(stop|stopped|turn (it |that |the alarm )?off|alarm off|i['’]?m (up|awake)|shut up|be quiet)\b/i : /\b(st[aou](p|b|ck|rk)\w*|off|enough|quiet|shut up|cancel|okay|ok|i['’]?m (up|awake)|awake|thanks|thank you|good morning)\b/i).test(x) ? 'stop' : '';
     }
     function hearRing() {
       const SR = recognizer(); if (!SR || !ring.on || !talk.on || recognition) return; const r = recognition = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
-      r.onresult = e => { if (recognition !== r || !ring.on) return; for (let i = e.resultIndex || 0; i < e.results.length; i++) { const t = e.results[i][0].transcript, w = ringOrder(t) || (i && ringOrder(e.results[i - 1][0].transcript + ' ' + t)); if (!w) continue; if (w === 'snooze' && e.results[i].isFinal === false) { clearTimeout(ring.wait); ring.wait = setTimeout(() => { if (ring.on) endRing(w, t); }, 1200); return; } clearTimeout(ring.wait); return endRing(w, t); } }; // "snooze for five minutes" may still be coming
+      r.onresult = e => { if (recognition !== r || !ring.on) return; ring.words = Date.now(); for (let i = e.resultIndex || 0; i < e.results.length; i++) { const t = e.results[i][0].transcript, w = ringOrder(t) || (i && ringOrder(e.results[i - 1][0].transcript + ' ' + t)); if (!w) continue; if (w === 'snooze' && e.results[i].isFinal === false) { clearTimeout(ring.wait); ring.wait = setTimeout(() => { if (ring.on) endRing(w, t); }, 1200); return; } clearTimeout(ring.wait); return endRing(w, t); } }; // "snooze for five minutes" may still be coming
       r.onend = () => { if (recognition === r) { recognition = null; setTimeout(() => { if (ring.on && !recognition) hearRing(); }, 400); } }; openMic(r, 'alarm', () => { if (recognition === r) recognition = null; setTimeout(hearRing, 1000); });
     }
     function endRing(how, t = '') {
@@ -1936,11 +1879,12 @@
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; return display.chat && display.chat === r.current && Date.now() - display.at < 18e5 ? {} : refreshChats({ do: 'new' }); }
     function startDisplay() { // from a tap: only then may a page speak and listen
-      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); if (ears.want()) startEars(); else ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
     }
     function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
-    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking', 'approve', 'ringing'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (ears.on) checkEars(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (talk.phase === 'approve' && status.waiting) askOk(status.waiting); else if (['standby', 'listening', 'idle', 'ringing'].includes(talk.phase)) ear(); }
+    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking', 'approve', 'ringing'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (talk.phase === 'approve' && status.waiting) askOk(status.waiting); else if (['standby', 'listening', 'idle', 'ringing'].includes(talk.phase)) ear(); }
     function showDisplay(on) {
+      const mf = document.querySelector('link[rel=manifest]'), nm = document.querySelector('meta[name=apple-mobile-web-app-title]'); if (mf) mf.href = on ? 'display.webmanifest' : 'manifest.webmanifest?v=2'; if (nm) nm.content = on ? 'Joshua Display' : 'Joshua'; // saved to the Home Screen from here, it opens as the display
       if (!on && (guard.on || status.camera?.locked)) { showToast('Security mode is on. Say the code first'); return; }
       try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) { stopListening(); if (location.hash === '#display') try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
       if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', ring.list.length ? 'Tap the screen once to start, so your alarm can ring' : 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
@@ -1994,7 +1938,7 @@
       const r = await post('/camera', { do: 'caught', page: PAGE, kind, jpeg: shoot(0.8) }); if (r.error && guard.on) { guard.sent = guard.seen = 0; return; } if (r.on === false && !r.error) return; if (r.id) setTimeout(() => { const jpeg = guard.on && shoot(0.8); if (jpeg) post('/camera', { do: 'more', page: PAGE, id: r.id, jpeg }); }, 1500);
     }
     // Something is going on, so listen for his name for a while: it may be the owner coming home.
-    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (ears.on || open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
+    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
     function roomSound(e) { const m = guard.room ??= { usual: 0.01, loud: 0, n: 0 }, hit = ++m.n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }
     function stopMeter() { const m = guard.meter; guard.meter = null; if (!m) return; clearInterval(m.t); try { m.node?.disconnect(); } catch (e) {} m.stream?.getTracks().forEach(t => t.stop()); }
     // Loudness against how the room usually sounds. The words are not recorded or sent.
@@ -2043,7 +1987,7 @@
       $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
       // Only an iPad (or another tablet) opens as the display by itself. Safari shares page addresses between the owner's devices, so an address ending in #display must not turn a phone or laptop into one.
       const touch = navigator.maxTouchPoints > 0, tablet = navigator.maxTouchPoints > 1 && !/iPhone|iPod/.test(navigator.userAgent) && Math.min(screen.width, screen.height) >= 700; let on = false;
-      try { on = tablet && (location.hash === '#display' || localStorage.getItem('joshua_display') === '1'); if (!tablet) localStorage.removeItem('joshua_display'); if (location.hash === '#display') history.replaceState(null, '', location.pathname + location.search); } catch (e) {} if (on) showDisplay(true);
+      try { on = tablet && (location.hash === '#display' || new URLSearchParams(location.search).has('display') || localStorage.getItem('joshua_display') === '1'); if (!tablet) localStorage.removeItem('joshua_display'); if (location.hash === '#display') history.replaceState(null, '', location.pathname + location.search); } catch (e) {} if (on) showDisplay(true);
       if (!touch) { const c = document.documentElement.classList; let wait; document.addEventListener('mousemove', () => { if (!display.on) return; c.add('awake'); clearTimeout(wait); wait = setTimeout(() => c.remove('awake'), 4000); }); document.addEventListener('keydown', e => { if (e.key === 'Escape' && display.on && !ring.on) showDisplay(false); }); }
     }
 
