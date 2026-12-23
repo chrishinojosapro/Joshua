@@ -428,6 +428,12 @@
     .cam-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; } .cam-pics:empty { display: none; } .cam-pics img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: #0b0b0c; cursor: pointer; }
     html.wide #cam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .75rem; } html.wide #cam-list > * { margin: 0; } html.wide #cam-btn { display: block; width: auto; margin-left: auto; margin-right: auto; padding-left: 2rem; padding-right: 2rem; }
     html.guarding #view-voice > #display-exit { display: none !important; }
+    #alarm-next { display: none; } html.display #alarm-next:not(.hidden) { display: block; position: relative; z-index: 10; text-align: center; color: rgba(255, 255, 255, .62); font-size: 15px; margin-top: .5rem; }
+    html.ringing #voice-transcript { font-size: clamp(56px, 13vh, 130px) !important; line-height: 1.05; color: #fff; font-weight: 600; } html.ringing #view-voice #voice-status-text { font-size: 20px; color: #fff; } html.ringing #alarm-next { visibility: hidden; }
+    #alarm-snooze { display: none; } html.ringing #view-voice > #alarm-snooze { display: block; width: auto; max-width: none; margin: 1.2rem auto 0; position: relative; z-index: 20; padding: 1rem 2.6rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .25); background: #16171a; color: #fff; font-size: 20px; font-weight: 600; }
+    #al-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } #al-days button { padding: .6rem 0; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .15); color: #a2a9b0; font-size: 13px; } #al-days button[aria-pressed="true"] { background: #fff; color: #11131a; font-weight: 600; }
+    #al-set label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 13.5px; color: rgba(255, 255, 255, .92); } #al-set label + label { border-top: 1px solid rgba(255, 255, 255, .08); } #al-set select { background: #0b0b0c; color: #fff; border: 1px solid rgba(255, 255, 255, .15); border-radius: 10px; padding: .45rem .6rem; font-size: 13px; max-width: 48%; } #al-set input { width: 22px; height: 22px; accent-color: #fff; }
+    html.ringing #view-voice #voice-status-text { line-height: 1.35; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -723,6 +729,7 @@
       <p id="voice-status-text" class="relative z-10 text-center text-xs text-night-muted mt-3 tracking-wide">
         Go ahead, I'm listening
       </p>
+      <p id="alarm-next" class="hidden"></p>
 
       <!-- Glowing Animated Wave Orb Canvas -->
       <div class="relative z-10 flex-1 flex items-center justify-center my-2 min-h-[220px]">
@@ -739,6 +746,7 @@
 
       <div id="voice-approve" class="hidden relative z-10 mx-5 mb-4 rounded-[24px] bg-night-card border border-night-border p-4"><p id="voice-approve-text" class="text-xs text-white/90 leading-relaxed break-words whitespace-pre-wrap max-h-44 overflow-y-auto scroll-clean"></p><div class="mt-3 grid grid-cols-2 gap-2"><button onclick="voiceOk('no')" class="py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Don’t allow</button><button onclick="voiceOk('yes')" class="py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Allow</button></div></div>
       <button type="button" id="display-exit" onclick="showDisplay(false)">Close the display</button>
+      <button type="button" id="alarm-snooze">Snooze</button>
       <!-- Bottom Voice Controls -->
       <div id="voice-buttons" class="relative z-10 px-8 pb-8 pt-2 flex items-center justify-between">
         <!-- Switch to Keyboard / Chat -->
@@ -911,6 +919,17 @@
         <div id="fl-up" class="space-y-2.5"></div>
         <div id="fl-list" class="space-y-2.5"></div></div>
     </section>
+    <!-- ALARMS -->
+    <section id="view-alarms" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+      <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Alarms</span><span class="w-10"></span></header>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="al-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
+        <form onsubmit="addAlarm(event)" class="rounded-[20px] bg-night-card border border-night-border p-4"><div class="grid grid-cols-2 gap-3"><div><label for="al-time" class="block text-xs text-night-muted mb-1.5">Time</label><input id="al-time" type="time" value="07:00" required class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div><div><label for="al-label" class="block text-xs text-night-muted mb-1.5">Name (optional)</label><input id="al-label" maxlength="60" autocomplete="off" placeholder="Gym" class="w-full bg-night-bg border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /></div></div>
+          <p class="text-xs text-night-muted mt-3 mb-1.5">Repeat on (leave empty for once)</p><div id="al-days" role="group" aria-label="Repeat on"></div><button type="submit" class="mt-4 w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs">Set alarm</button></form>
+        <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Set</h2><div id="alarm-list" class="space-y-2.5"></div>
+        <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Alarm settings</h2><div id="al-set" class="rounded-[20px] bg-night-card border border-night-border px-4 py-2"><label for="as-snooze">Snooze length<select id="as-snooze" onchange="setAlarmOption('snooze', +this.value)"></select></label><label for="as-volume">Volume<select id="as-volume" onchange="setAlarmOption('volume', +this.value)"></select></label><label for="as-build">Builds up from silent over<select id="as-build" onchange="setAlarmOption('build', +this.value)"></select></label><label for="as-ring">Stops by itself after<select id="as-ring" onchange="setAlarmOption('ring', +this.value)"></select></label><label for="as-chime">Sound when he hears “Joshua”<input id="as-chime" type="checkbox" onchange="setAlarmOption('chime', this.checked)" /></label></div>
+        <button type="button" onclick="testAlarm()" class="mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06]">Play it on the iPad now</button></div>
+    </section>
 
     <!-- ======================================================================
          SLIDE-OVER HISTORY DRAWER
@@ -936,8 +955,8 @@
           New Chat
         </button>
       </div>
-      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="camera" id="nav-cam" onclick="switchView('camera')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>Camera</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
-      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button><button onclick="closeDrawer(); switchView('camera')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Camera</button></div>
+      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="camera" id="nav-cam" onclick="switchView('camera')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>Camera</button><button data-view="alarms" onclick="switchView('alarms')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M4 6l3-2.5M20 6l-3-2.5"/></svg>Alarms</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
+      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button><button onclick="closeDrawer(); switchView('camera')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Camera</button><button onclick="closeDrawer(); switchView('alarms')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Alarms</button></div>
       <div class="flex items-center gap-2" style="padding:4px 12px 4px 16px"><span class="flex-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</span><button type="button" onclick="openFolder()" class="text-xs font-medium text-white/80 hover:text-white" style="padding:8px 6px">New folder</button></div>
       <div id="chat-find-box" class="hidden" style="padding:2px 12px 6px"><input id="chat-find" oninput="renderDrawerList()" maxlength="60" aria-label="Find a chat by name" placeholder="Find a chat" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="padding:8px 14px;font-size:13px" /></div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
@@ -976,6 +995,7 @@
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Google</p><div id="gg-list" class="text-xs text-night-muted">…</div></div>
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Always allowed</p><div id="al-list" class="text-xs text-night-muted mt-1" style="max-height:140px;overflow:auto">…</div></div>
           <div class="rounded-2xl border border-white/10 px-4 py-3"><p class="text-xs font-medium text-white/90">Joshua’s own changes</p><div id="mn-list" class="text-xs text-night-muted mt-1">…</div></div>
+          <button type="button" onclick="closeSettings(); switchView('alarms')" class="w-full text-left rounded-[20px] bg-night-card border border-night-border p-4 text-[13.5px] text-white/90">Alarms and snooze settings</button>
           <button onclick="saveSettings()" class="w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs hover:bg-gray-100 transition-colors">
             Save Changes
           </button>
@@ -1226,7 +1246,7 @@
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
-        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews();
+        const first = !live, old = status.waiting?.id; live = true; status = e; applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
@@ -1470,10 +1490,10 @@
 
     // ---------- live conversation: listen, answer aloud, listen again ----------
     const talk = { on: false, phase: 'idle', after: 0, quiet: 0, turn: 0, ready: null, said: false };
-    const PHASES = { standby: ['Say “Joshua”', 0.12], idle: ['Tap the mic to talk', 0.25], listening: ['I’m listening', 1], thinking: ['Thinking…', 0.55], speaking: ['Tap the mic to interrupt', 1.2], approve: ['Joshua needs your OK', 0.35] };
+    const PHASES = { standby: ['Say “Joshua”', 0.12], idle: ['Tap the mic to talk', 0.25], listening: ['I’m listening', 1], thinking: ['Thinking…', 0.55], ringing: ['Alarm', 1.0], speaking: ['Tap the mic to interrupt', 1.2], approve: ['Joshua needs your OK', 0.35] };
     function setPhase(p, note, text) {
       if (display.on) displayPhase(p, note);
-      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? 'Tap the circle to interrupt' : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
+      talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? (ears.on ? 'Say “Joshua” or tap the circle to interrupt' : 'Tap the circle to interrupt') : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
       $('voice-mic-btn').setAttribute('aria-label', { listening: 'Send now', speaking: 'Interrupt Joshua', thinking: 'Stop Joshua' }[p] || 'Start talking'); if (text !== undefined) els.voiceTranscript.textContent = text;
     }
     function openVoiceMode() { // from a chat it carries on in that chat; from anywhere else it starts a new one
@@ -1500,7 +1520,7 @@
         const mic = openEars(); ears.ready ??= new Promise((ok, no) => {
           const w = ears.worker = new Worker('ears/worker.js', { type: 'module' }); w.onerror = e => no(new Error(e.message || 'could not start'));
           w.onmessage = e => { const d = e.data; if (d.loaded) { const p = Math.min(99, Math.round(d.loaded / 749e3)); if (p !== ears.shown) { ears.shown = p; ears.show?.(`Getting ready to listen… ${p}%`); } } else if (d.ready) ok(); else if (d.failed) no(new Error(d.failed)); else if (d.id) { const f = ears.wait[d.id]; delete ears.wait[d.id]; f?.(d); } };
-        }); ears.show = show; await mic; await ears.ready; if (!still()) return; ears.on = true; micNote('ears ready'); ear();
+        }); ears.show = show; await mic; await ears.ready; if (!still()) return; ears.on = true; micNote('ears ready'); loadRing(); if (ring.on) hearRing(); else ear();
       } catch (e) {
         if (!still()) return; micNote('ears failed ' + (e.name || '') + ' ' + String(e.message || '').slice(0, 50)); if (e?.name === 'NotAllowedError') { stopListening(); return setPhase('idle', 'Allow the microphone for this page, then tap the screen', ''); }
         closeEars(); ears.worker?.terminate(); ears.worker = ears.ready = null; ears.failed = 'yes'; ear(); // Safari's own listening is better than none
@@ -1524,14 +1544,34 @@
     ears.told = 0;
     function hearBlock(x) { // about a twelfth of a second of sound
       const now = Date.now(); let e = 0; for (const v of x) e += v * v; e = Math.sqrt(e / (x.length || 1)); ears.last = now; ears.zero = e === 0 ? ears.zero + 1 : 0; if (speaking !== null && talk.phase !== 'listening') ears.until = now + 350; // not to his own voice
+      if (speaking !== null && display.on && ears.on && ['speaking', 'approve'].includes(talk.phase)) cutIn(x, e); else if (barge.seg.length) barge.drop();
       if (now < ears.until) { if (ears.talking || ears.seg.length) ears.gen++; ears.talking = false; ears.seg = []; ears.pre = []; ears.hot = ears.cold = 0; return; }
-      ears.loudest = Math.max(ears.loudest, e); const loud = e > Math.max(0.006, ears.floor * 2.5); if (guard.on) roomSound(e);
+      ears.loudest = Math.max(ears.loudest, e); const loud = e > Math.max(0.006, ears.floor * 2.5); if (guard.on && !ring.on) roomSound(e);
       ears.floor = e < ears.floor ? ears.floor * 0.7 + e * 0.3 : ears.floor + (e - ears.floor) * (loud ? 0.002 : 0.02);
       if (!ears.talking) { ears.pre.push([x, e]); if (ears.pre.length > 6) ears.pre.shift(); ears.hot = loud ? ears.hot + 1 : Math.max(0, ears.hot - 0.5); if (ears.hot >= 2) { ears.talking = true; ears.seg = ears.pre; ears.pre = []; ears.run = 2; ears.cold = 0; ears.now?.onspeechstart?.(); } return; }
       ears.seg.push([x, e]); if (loud) { ears.run++; ears.cold = 0; } else ears.cold++; const secs = ears.seg.length * x.length / 16000; if (ears.cold * x.length / 16000 >= 0.7) endPhrase(); else if (secs > 9.3) { const l = ears.seg.map(b => b[1]).sort((a, b) => a - b); ears.floor = Math.max(ears.floor, l[Math.floor(l.length * 0.15)]); endPhrase(); } // steady noise becomes the new quiet
     }
+    // While he talks, only his name counts: it stops him, and what follows it is heard as usual. His own voice, coming back through the microphone, must not do that.
+    const barge = { seg: [], cold: 0, run: 0, busy: false, sent: [], drop() { this.seg = []; this.cold = this.run = 0; } };
+    function cutIn(x, e) {
+      const b = barge, loud = e > Math.max(0.008, ears.floor * 2.5); if (!b.run && !loud) { b.seg.push([x, e]); if (b.seg.length > 4) b.seg.shift(); return; } b.seg.push([x, e]); if (loud) { b.run++; b.cold = 0; } else b.cold++;
+      const secs = b.seg.length * x.length / 16000; if (b.busy) { if (secs > 5) b.seg.shift(); return; } if (b.cold * x.length / 16000 < 0.35 && secs < 2.4) return; if (b.run < 3) return b.drop();
+      const seg = b.seg, run = speakRun, n = seg.reduce((a, y) => a + y[0].length, 0), pcm = new Float32Array(Math.min(n, 90000)); let at = 0; for (const [y] of seg) { if (at + y.length > pcm.length) break; pcm.set(y, at); at += y.length; } let top = 0; for (const v of pcm) top = Math.max(top, Math.abs(v)); if (top > 0 && top < 0.5) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.5 / top;
+      const quiet = b.cold > 2; b.sent = quiet ? seg : seg.slice(0, -9); b.seg = quiet ? [] : seg.slice(-9); b.run = quiet ? 0 : 1; b.cold = 0; b.busy = true; const id = ++ears.id; // a piece cut in the middle overlaps the next one, so his name is never split
+      ears.wait[id] = d => { b.busy = false; if (run !== speakRun || speaking === null || !talk.on) return; const c = cutter(cleanHeard(d.text), speaking); micNote(`cut-in ${(n / 16000).toFixed(1)}s took=${d.ms} ${c === null ? 'no' : 'yes'}`); if (c !== null) stopHim(c, quiet); }; ears.worker.postMessage({ id, pcm }, [pcm.buffer]);
+    }
+    // What came after his name, or null. Words that he is saying himself do not count.
+    function cutter(t, own) {
+      if (!/\bjosh/i.test(own)) { if (/\bjosh\w*\b[\s,]+(\w+[\s,]+){0,3}(stop|stopped|stock|quiet)[.!]*$/i.test(t)) return 'stop'; } const m = [...t.matchAll(NAME)].at(-1) || (/\bjosh/i.test(own) ? null : /^(hey[\s,]+)?josh\b/i.exec(t)); if (!m) return null; const words = x => x.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean), mine = new Set(words(own)), his = x => { const w = words(x); return w.length > 0 && w.filter(y => mine.has(y)).length / w.length > 0.7; }, rest = t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(), said = own.search(NAME) >= 0;
+      if (said && (!rest || his(rest))) return null; return rest && his(rest) && !HUSH.test(rest) && words(rest).length > 1 ? '' : rest;
+    }
+    function stopHim(rest, quiet) {
+      const more = barge.run ? [...barge.sent, ...barge.seg] : [], w = status.waiting; barge.drop(); ears.until = 0; if (talk.phase === 'approve' && w?.command) { const a = okAnswer('Joshua, ' + rest, true, false, w.always); stopSpeaking(); if (a && a !== 'again') { talk.turn++; dropMic(); voiceOk(a); } return; } // otherwise he goes on to wait for the yes or no
+      talk.turn++; stopSpeaking(); touched = Date.now(); display.at = Date.now(); talk.quiet = 0; if (HUSH.test(rest) || /^st[aou]\w{0,4}[.!]*$/i.test(rest)) { if (quiet || !more.length) return ear(); } chime(); if (rest && !more.length) return heard(rest);
+      listen(); talk.cut = !!more.length; if (more.length) { ears.pre = []; ears.seg = more; ears.run = Math.max(3, more.length >> 1); ears.cold = 0; ears.hot = 0; ears.talking = true; } // still talking: the rest follows
+    }
     function endPhrase() { // the words may arrive while one listener hands over to the next, so they are kept a moment for it
-      const seg = ears.seg, run = ears.run; ears.talking = false; ears.seg = []; ears.hot = ears.cold = ears.run = 0; if (run < 3 || !talk.on || !['standby', 'listening', 'thinking'].includes(talk.phase) || ears.busy > 3) return; const n = seg.reduce((a, b) => a + b[0].length, 0), pcm = new Float32Array(Math.min(n, 159000)); let at = 0; for (const [b] of seg) { if (at + b.length > pcm.length) break; pcm.set(b, at); at += b.length; }
+      const seg = ears.seg, run = ears.run; ears.talking = false; ears.seg = []; ears.hot = ears.cold = ears.run = 0; if (run < 3 || !talk.on || !['standby', 'listening', 'thinking', 'ringing', 'approve'].includes(talk.phase) || ears.busy > 3) return; const n = seg.reduce((a, b) => a + b[0].length, 0), pcm = new Float32Array(Math.min(n, 159000)); let at = 0; for (const [b] of seg) { if (at + b.length > pcm.length) break; pcm.set(b, at); at += b.length; }
       let top = 0; for (const v of pcm) top = Math.max(top, Math.abs(v)); if (top > 0 && top < 0.5) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.5 / top; const id = ++ears.id, gen = ears.gen; ears.busy++;
       ears.wait[id] = d => { ears.busy = Math.max(0, ears.busy - 1); const t = cleanHeard(d.text); micNote(`phrase ${(n / 16000).toFixed(1)}s took=${d.ms} heard=${t.length}${d.error ? ' error' : ''}`); if (gen !== ears.gen || !t) return; if (ears.now) ears.now.got(t); else ears.late = { text: t, gen, t: Date.now() }; }; ears.worker.postMessage({ id, pcm }, [pcm.buffer]);
     }
@@ -1567,6 +1607,7 @@
       openMic(r, 'reply', () => { recognition = null; setPhase('idle', 'Tap the mic to talk'); });
     }
     async function heard(text) {
+      if (talk.cut) { talk.cut = false; const m = [...text.matchAll(NAME)].at(0); if (m) text = text.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim(); if (!text) return listen(); if (HUSH.test(text)) return ear(); } // he was stopped in the middle of this
       if (display.on && displayCommand(text)) return;
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
@@ -1578,7 +1619,7 @@
       if (!talk.on || talk.sending || !['thinking', 'approve'].includes(talk.phase)) return;
       const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end')).at(-1);
       if (out) { talk.after = out.id; return say(out.text); }
-      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) dropMic(); speakText('I need your OK for this one. Please check the screen.'); } return; }
+      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) { dropMic(); askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
     }
@@ -1590,7 +1631,7 @@
       if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
       else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
-    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); closeEars(); stopSpeaking(); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
+    function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); closeEars(); stopSpeaking(); if (ring.on) endRing('stop'); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
     function switchToChatFromVoice() { stopListening(); switchView('chat'); }
     document.addEventListener('visibilitychange', () => { if (display.on) return displaySeen(); if (document.hidden && talk.on && talk.phase === 'listening') { dropMic(); setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } });
@@ -1611,7 +1652,8 @@
     }
     // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
-      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ears.want() && !ears.on) return; if (guard.on && !ears.on && !working && Date.now() > guard.hear) return meter(keepText);
+      talk.cut = false;
+      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (ears.want() && !ears.on) return; if (guard.on && !ears.on && !working && Date.now() > guard.hear) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       if (!working) { guard.asking = false; setPhase('standby', guard.on ? 'Security mode is on. Say “Joshua, security mode off”' : ''); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
@@ -1622,16 +1664,146 @@
       r.onresult = e => {
         alive = true; let from = Math.max(0, woke), t = ''; if (woke < 0) from = Math.max(e.resultIndex || 0, 0); for (let i = from; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
         const c = called(t); if (woke < 0 && c === null) { chars = [...e.results].reduce((n, x) => n + x[0].transcript.length, 0); watch(25000); if (chars > 240) lull(() => again(150), 2500); return; } // talk that is not for him is dropped, never shown or sent
-        if (woke < 0) { woke = from; clearTimeout(talk.dog); touched = Date.now(); if (!working) setPhase('listening'); } rest = c === null ? t.trim() : c;
+        if (woke < 0) { woke = from; clearTimeout(talk.dog); touched = Date.now(); if (!working) { setPhase('listening'); chime(); } } rest = c === null ? t.trim() : c;
         if (!working) { state.voiceTranscriptFinal = rest; state.voiceTranscriptInterim = ''; showHeard(); } lull(rest || working ? act : () => { display.misses = 0; ear(); }, rest ? 1700 : working ? 2200 : 9000); // only his name so far: keep this microphone open for the rest
       };
       r.onerror = e => { error = e.error; };
       r.onend = () => { if (!mine() || ended) return; micNote(`end name heard=${chars} ${error}`); micGone = nap(250); if (woke >= 0) { recognition = null; return act(); } if (error === 'not-allowed' || error === 'service-not-allowed') { ended = true; dropMic(); return setPhase('idle', 'Allow the microphone for this page, then tap the screen', ''); } if (error === 'audio-capture') { ended = true; dropMic(); return setPhase('idle', 'No microphone was found. Tap the screen to try again', ''); } if (error === 'network') display.misses++; again(error === 'network' ? Math.min(30000, 1000 * 2 ** display.misses) : 200); };
       openMic(r, working ? 'busy' : 'name', () => again(1500));
     }
+    // ---------- alarm clock, on the display only ----------
+    // The Portal keeps the alarms, so they can be set from any device. The iPad has its own copy and rings by itself, so it needs no connection when the time comes.
+    // It rings with the owner's own sound until someone says stop or touches the screen.
+    const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], ring = { on: null, list: [], ops: [], rung: {}, set: { snooze: 10, volume: 100, build: 60, ring: 20, chime: true }, ask: 0, turn: 0, test: 0 };
+    try { const a = JSON.parse(localStorage.getItem('joshua_alarms') || '{}'); if (Array.isArray(a.list)) Object.assign(ring, { list: a.list.filter(x => x && Number.isFinite(x.at)), ops: Array.isArray(a.ops) ? a.ops : [], rung: a.rung || {}, set: { ...ring.set, ...a.set } }); } catch (e) {}
+    const newAlarmId = () => (Math.random().toString(36).slice(2) + '00000000').slice(0, 12);
+    function keepAlarms() { ring.list.sort((a, b) => a.at - b.at); if (display.on) try { localStorage.setItem('joshua_alarms', JSON.stringify({ list: ring.list, ops: ring.ops, rung: ring.rung, set: ring.set })); } catch (e) {} showAlarms(); }
+    // What was done here is told to the Portal, later if it cannot be reached now.
+    function tellAlarms(op) { ring.ops.push(op); ring.ops = ring.ops.slice(-60); keepAlarms(); sendAlarms(); }
+    async function sendAlarms() { if (ring.sending) return; ring.sending = true; while (ring.ops.length) { const o = ring.ops[0], r = await post('/alarms', o); if (r.error && /Cannot reach|unreadable|sign in/i.test(r.error)) break; if (r.error && !r.lost) micNote('alarm refused'); if (ring.ops[0] === o) ring.ops.shift(); keepAlarms(); } ring.sending = false; }
+    function past(a) { const d = new Date(a.at); return a.days ? { ...a, at: nextAt(a.h ?? d.getHours(), a.m ?? d.getMinutes(), a.days, Math.max(Date.now(), a.at)) } : null; }
+    function alarmNews() {
+      const a = status.alarms; if (!a) return; if (display.on) checkAlarms(); let l = a.list.map(x => ({ ...x }));
+      for (const o of ring.ops) { if (o.do === 'add' || o.do === 'snooze') { if (!l.some(x => x.id === o.id)) l.push(o.item); } else if (o.do === 'drop') l = l.filter(x => !o.ids.includes(x.id)); }
+      ring.list = l.map(x => ring.rung[x.id] >= x.at ? past(x) : x).filter(Boolean); if (!ring.ops.some(o => o.do === 'set')) ring.set = { ...ring.set, ...a.set }; for (const k of Object.keys(ring.rung)) if (ring.rung[k] < Date.now() - 864e5) delete ring.rung[k]; keepAlarms(); if (ring.ops.length) sendAlarms();
+      if (display.on && talk.on && a.test && a.test !== ring.test && !ring.on) { ring.test = a.test; startRing({ test: true, at: Date.now() }); } if (state.currentView === 'alarms') renderAlarms();
+    }
+    function showAlarms() { const a = ring.list[0], el = $('alarm-next'); if (!el) return; el.textContent = a ? `${a.timer ? 'Timer' : 'Alarm'} ${alarmName(a)}${ring.list.length > 1 ? `, and ${ring.list.length - 1} more` : ''}` : ''; el.classList.toggle('hidden', !a); }
+    // The soft sound for "I heard my name": two quick notes, quiet enough not to be taken for speech.
+    function chime() { if (!display.on || !ring.set.chime || !sound) return; if (sound.state !== 'running') { if (IOS) return; sound.resume().catch(() => {}); } try { const t = sound.currentTime + 0.01; for (const [f, d] of [[659.3, 0], [987.8, 0.09]]) { const o = sound.createOscillator(), g = sound.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.16, t + d + 0.012); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 0.26); o.connect(g); g.connect(sound.destination); o.start(t + d); o.stop(t + d + 0.28); } chime.n = (chime.n || 0) + 1; } catch (e) {} }
+    const clockOf = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ').replace(':00', '');
+    function dayOf(t) { const d = x => { const y = new Date(x); return new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime(); }, n = Math.round((d(t) - d(Date.now())) / 864e5), name = DAYS[new Date(t).getDay()]; return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : 'on ' + name[0].toUpperCase() + name.slice(1); }
+    function daysName(d) { const k = [...d].sort().join(''); return k === '0123456' ? 'every day' : k === '12345' ? 'every weekday' : k === '06' ? 'every weekend' : 'every ' + d.map(x => DAYS[x][0].toUpperCase() + DAYS[x].slice(1)).join(' and '); }
+    const alarmName = (a) => `${clockOf(a.at)} ${a.days ? daysName(a.days) : dayOf(a.at)}`;
+    // "seven thirty", "7.30", "730", "half past six" and "quarter to 8" as plain figures
+    function figures(t) {
+      const U = { zero: 0, oh: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 }, T = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, ninety: 90 };
+      t = ' ' + t.toLowerCase().replace(/[’']/g, "'").replace(/\b([ap])\.?\s?m\b\.?/g, '$1m').replace(/(\d)([ap]m)\b/g, '$1 $2').replace(/(\d)[.:](\d\d)\b/g, '$1:$2').replace(/-/g, ' ').replace(/[,.!?]/g, ' ') + ' ';
+      t = t.replace(new RegExp(`\\b(${Object.keys(T).join('|')})(?:\\s+(${Object.keys(U).slice(2, 11).join('|')}))?\\b`, 'g'), (m, a, b) => T[a] + (b ? U[b] : 0)).replace(/\b(oh|o)\s+(one|two|three|four|five|six|seven|eight|nine|\d)\b/g, (m, a, b) => '0' + (U[b] ?? b)).replace(new RegExp(`\\b(${Object.keys(U).filter(x => x !== 'oh').join('|')})\\b`, 'g'), m => U[m]);
+      return t.replace(/\bnoon\b|\bmidday\b/g, '12:00 pm').replace(/\bmidnight\b/g, '12:00 am').replace(/\bo'? ?clock\b/g, ' ').replace(/\bhalf past (\d+)\b/g, '$1:30').replace(/\b(a )?quarter (past|after) (\d+)\b/g, '$3:15').replace(/\b(a )?quarter (to|till|of|before) (\d+)\b/g, (m, a, b, h) => `${(+h + 10) % 12 + 1}:45`).replace(/\b(\d+) (?:minutes? )?(past|after) (\d{1,2})\b/g, (m, a, b, h) => `${h}:${a.padStart(2, '0')}`).replace(/\b(\d+) (?:minutes? )?(to|till|before) (\d{1,2})\b(?!:)/g, (m, a, b, h) => +a < 60 && +h <= 12 ? `${(+h + 10) % 12 + 1}:${String(60 - a).padStart(2, '0')}` : m).replace(/\s+/g, ' ');
+    }
+    // When is meant? { at, days, h, m } or null. bare: he has just asked for the time, so a number alone will do.
+    function whenOf(text, bare, now = Date.now()) {
+      const t = figures(text); let ms = 0, any = false; const span = t.replace(/\b(an?|1) hour and a half\b/g, '90 minutes').replace(/\b(\d+) and a half hours?\b/g, (m, a) => a * 60 + 30 + ' minutes').replace(/\bhalf an? hour\b/g, '30 minutes').replace(/\b(a )?quarter of an hour\b/g, '15 minutes').replace(/\ban? (hour|minute)\b/g, '1 $1');
+      for (const m of span.matchAll(/\b(\d+)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/g)) { any = true; ms += m[1] * (m[2][0] === 'h' ? 36e5 : m[2][0] === 'm' ? 6e4 : 1e3); } if (any) return ms >= 1e3 && ms <= 864e5 * 7 ? { at: now + ms, span: ms } : null;
+      let k = /\b(\d{1,2}):(\d\d)\s*(am|pm)?\b/.exec(t) || /\b(\d{1,2}) (\d\d)\s*(am|pm)?\b/.exec(t) || (() => { const x = /\b(\d{1,2})(\d\d)\s*(am|pm)?\b/.exec(t); return x && +x[1] < 24 && +x[2] < 60 ? x : null; })(); if (!k) { const x = /\b(\d{1,2})\s*(am|pm)\b/.exec(t) || /\b(?:for|at|to|by|is|around)\s+(\d{1,2})\b()/.exec(t) || (bare || /\bwake me\b|\b(tomorrow|morning|tonight|evening)\b|\b(\d{1,2}) alarm\b/.test(t) ? /\b(\d{1,2})\b()/.exec(t) : null); if (x) k = [x[0], x[1], '0', x[2]]; }
+      if (!k) return null; let h = +k[1], half = k[3] || (/\bmorning\b/.test(t) ? 'am' : /\b(afternoon|evening|tonight|night)\b/.test(t) ? 'pm' : ''); const m = +k[2]; if (h > 23 || m > 59) return null; if (h > 12 || k[1] === '00') half = 'fixed'; const sure = !!half; if (half === 'pm' && h < 12) h += 12; if (half === 'am' && h === 12) h = 0; if (/\bnight\b/.test(t) && !k[3] && +k[1] === 12) h = 0;
+      let days = DAYS.map((d, i) => new RegExp(`\\b${d}s?\\b`).test(t) ? i : -1).filter(i => i >= 0); const every = /\b(every|each|daily|weekdays|weekends|repeat\w*)\b/.test(t) || DAYS.some(d => new RegExp(`\\b${d}s\\b`).test(t)), tomorrow = /\btomorrow\b/.test(t);
+      if (/\bweek ?days?\b/.test(t)) days = [1, 2, 3, 4, 5]; else if (/\bweek ?ends?\b/.test(t)) days = [6, 0]; else if (every && !days.length) days = [0, 1, 2, 3, 4, 5, 6];
+      if (!sure && (/\bwake\b/.test(t) || tomorrow || days.length)) { if (h < 12 && h > 0 && h < 4 && !/\bwake\b/.test(t)) h += 12; } else if (!sure) { const a = nextAt(h % 12, m, null, now), b = nextAt(h % 12 + 12, m, null, now); h = a < b ? h % 12 : h % 12 + 12; }
+      if (days.length) return { at: nextAt(h, m, days, now), days: every || /\bweek ?(days|ends)\b/.test(t) ? days : null, h, m }; const d = new Date(now); if (tomorrow) return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, m).getTime(), days: null, h, m }; return { at: nextAt(h, m, null, now), days: null, h, m };
+    }
+    function nextAt(h, m, days, from) { const d = new Date(from); for (let i = 0; i < 9; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, h, m); if (x.getTime() > from && (!days || days.includes(x.getDay()))) return x.getTime(); } return from + 864e5; }
+    function spanName(ms) { const s = Math.round(ms / 1e3), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60, w = (n, u) => n ? `${n} ${u}${n === 1 ? '' : 's'}` : ''; return [w(h, 'hour'), w(m, 'minute'), w(x, 'second')].filter(Boolean).join(' and '); }
+    function alarmCommand(text) { // true: it was about an alarm, and is dealt with
+      if (/\bsnooze\b/i.test(text) && /\b(set|make|change|put|should)\b/i.test(text)) { const z = whenOf(text, false)?.span, n = Math.round(z / 6e4); if (n >= 1 && n <= 60) { ring.set.snooze = n; tellAlarms({ do: 'set', snooze: n }); say(`Okay, snooze is ${spanName(n * 6e4)} now.`); } else say('Snooze can be one to sixty minutes. Say, set snooze to ten minutes.'); return true; }
+      const asked = Date.now() < ring.ask, about = /\b(alarms?|timers?|wake me)\b/i.test(text), timer = /\btimers?\b/i.test(text) || (asked && ring.timer); if (!about && !asked) return false; ring.ask = 0; if (text.split(/\s+/).length > 28) return false; const what = timer ? 'timer' : 'alarm';
+      if (asked && !about) { if (HUSH.test(text) || /^(no|nope)\b/i.test(text)) { say('Okay, no alarm.'); return true; } const w = whenOf(text, true); if (w) return setAlarm(w, timer); return false; }
+      const had = ring.list.filter(a => !/\btimers?\b/i.test(text) || a.timer), w = whenOf(text, false);
+      if (/\b(cancel|delete|remove|clear|stop|disable|get rid of|turn (it |the |my |all )*.*\boff|(turn|shut|switch) off)\b/i.test(text)) {
+        if (!had.length) { say(`You have no ${what} set.`); return true; } let gone = /\b(all|every|both|alarms|timers)\b/i.test(text) && !w ? had : had.length === 1 && !w ? had : w ? had.filter(a => { const d = new Date(a.at); return !w.span && d.getMinutes() === w.m && d.getHours() % 12 === w.h % 12; }) : [];
+        if (!gone.length) { say(w && !w.span ? `I don’t have an ${what} for that time. You have ${alarmList(had)}.` : `You have ${alarmList(had)}. Say cancel, and the time, or cancel all alarms.`); return true; } ring.list = ring.list.filter(a => !gone.includes(a)); tellAlarms({ do: 'drop', ids: gone.map(a => a.id) }); say(gone.length === 1 ? `Okay, I cancelled the ${gone[0].timer ? 'timer' : 'alarm'} for ${alarmName(gone[0])}.` : 'Okay, all of them are cancelled.'); return true;
+      }
+      const set = /\b(set|make|create|add|start|put|give me|need|want|wake me|schedule|turn on)\b/i.test(text) || /^(an? |the )?(alarm|timer)\b/i.test(text) || (w && /\b(alarm|timer)\b/i.test(text) && !/\b(what|when|which|do i|is there|are there)\b/i.test(text));
+      if (set && !/^(what|when|which|do i|is there|are there|how)\b/i.test(text)) { if (w) return setAlarm(w, timer || false); ring.ask = Date.now() + 60000; ring.timer = timer; say(timer ? 'For how long?' : 'What time should I set it for?'); return true; }
+      if (/\b(what|when|which|do i have|list|show|is there|are there|any|how (long|much))\b/i.test(text) && text.split(/\s+/).length < 13 && /\b(my|do i|i have|have i|any|is set|are set|left|alarms|timers)\b|\bis the (alarm|timer)\b/i.test(text) && !/\b(fire|smoke|car|burglar|false)\b/i.test(text)) { say(!had.length ? `You have no ${what} set.` : had[0].timer && had.length === 1 ? `Your timer has ${spanName(Math.max(1e3, had[0].at - Date.now()))} left.` : `You have ${alarmList(had)}.`); return true; }
+      return false;
+    }
+    const alarmList = l => l.slice(0, 5).map(a => `${a.timer ? 'a timer' : 'an alarm'} for ${alarmName(a)}`).join(', and ');
+    function setAlarm(w, timer) { if (ring.list.length >= 20) { say('That is twenty alarms already. Cancel one first.'); return true; } const d = new Date(w.at), a = { id: newAlarmId(), at: w.at, h: w.h ?? d.getHours(), m: w.m ?? d.getMinutes(), ...(w.days ? { days: w.days } : {}), ...(timer ? { timer: true } : {}) }; if (!ring.list.some(x => x.at === a.at && String(x.days) === String(a.days) && !x.timer === !a.timer)) { ring.list.push(a); tellAlarms({ do: 'add', ...a, item: a }); } keepAlarms(); loadRing(); say(w.span ? `${timer ? 'Timer' : 'Alarm'} set for ${spanName(w.span)}${timer ? '' : `, at ${clockOf(w.at)}`}.` : `Alarm set for ${alarmName(a)}.`); return true; }
+    async function loadRing() { if (ring.buf || ring.loading || !sound) return; ring.loading = true; try { const b = await sound.decodeAudioData(await (await fetch('ears/alarm.mp3')).arrayBuffer()); let top = 0, end = 0; for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (const v of x) if (Math.abs(v) > top) top = Math.abs(v); } const x = b.getChannelData(0); for (let i = x.length - 1; i > 0; i -= 50) if (Math.abs(x[i]) > top * 0.06) { end = i / b.sampleRate; break; } ring.buf = b; ring.gain = Math.min(8, 0.95 / (top || 1)); ring.loud = end || b.duration; } catch (e) { micNote('alarm sound missing'); } ring.loading = false; }
+    function checkAlarms() {
+      if (!display.on || !ring.list.length || (ring.on && !ring.on.test)) return; const now = Date.now(), due = ring.list.filter(a => a.at <= now); if (!due.length) return; const a = due.at(-1), late = now - a.at;
+      for (const x of due) ring.rung[x.id] = x.at; ring.list = ring.list.map(x => due.includes(x) ? past(x) : x).filter(Boolean); keepAlarms(); for (const x of due) if (x !== a) tellAlarms({ do: 'rang', id: x.id, at: x.at });
+      if (late > 30 * 60e3) { if (talk.on && ['standby', 'idle'].includes(talk.phase)) say(`I missed your ${clockOf(a.at)} ${a.timer ? 'timer' : 'alarm'}, because this screen was asleep.`); return; } if (ring.on) endRing('test'); startRing(a);
+    }
+    function startRing(a) {
+      const back = ['thinking', 'approve'].includes(talk.phase); talk.turn++; stopSpeaking(); dropMic(); clearTimeout(talk.back); clearTimeout(display.fade); Object.assign(ring, { on: a, began: Date.now(), back, turn: ring.turn + 1, told: false }); micNote('alarm rings'); document.documentElement.classList.add('ringing');
+      setPhase('ringing', a.test ? 'This is how your alarm sounds' : `${a.label ? a.label + ' · ' : ''}Say “Joshua, stop” or “Joshua, snooze”`, a.test ? 'Test' : a.timer ? 'Time’s up' : clockOf(a.first || a.at)); hearRing(); ringOnce(ring.turn);
+    }
+    // From silence up to the chosen volume, over the chosen time.
+    function ringLevel(ms) { const b = ring.set.build * 1000, k = ring.on?.test || !b ? 1 : Math.min(1, Math.max(0, ms / b)); return k ** 1.6 * ring.set.volume / 100; }
+    async function ringOnce(turn) {
+      const go = () => ring.on && ring.turn === turn; if (!go()) return; if (Date.now() - ring.began > ring.set.ring * 60e3) return endRing('missed'); try { talkSoundOnly(); if (sound.state !== 'running') await within(sound.resume(), 800); if (!ring.buf) await within(loadRing(), 2500); if (!go()) return;
+        if (sound.state === 'running' && !ring.told && !ring.on.test) { ring.told = true; tellAlarms({ do: 'rang', id: ring.on.id, at: ring.on.at }); } // only a sound that really plays counts
+        const g = ring.vol = sound.createGain(), t = sound.currentTime, ms = Date.now() - ring.began, loud = ring.buf ? ring.loud : 2.4, top = ring.buf ? ring.gain : 0.6; g.gain.setValueAtTime(ringLevel(ms) * top, t); for (let i = 1; i <= 8; i++) g.gain.linearRampToValueAtTime(ringLevel(ms + loud * 125 * i) * top, t + loud * i / 8); g.connect(sound.destination);
+        const s = ring.src = ring.buf ? sound.createBufferSource() : sound.createOscillator(); if (ring.buf) { s.buffer = ring.buf; s.connect(g); s.start(); } else { const p = sound.createGain(); s.frequency.value = 740; p.gain.value = 0; for (let i = 0; i < 4; i++) { p.gain.setValueAtTime(1, t + i * 0.6); p.gain.setValueAtTime(0, t + i * 0.6 + 0.35); } s.connect(p); p.connect(g); s.start(); s.stop(t + 2.4); } ring.plays = (ring.plays || 0) + 1;
+        ring.gap = setTimeout(() => { if (go() && ears.talking) endPhrase(); }, loud * 1000 + 150); ring.next = setTimeout(() => { if (go() && ring.on.test) endRing('test'); else ringOnce(turn); }, loud * 1000 + (ring.on.test ? 300 : 3000)); // the pause is for hearing "stop"
+      } catch (e) { micNote('alarm error ' + e.name); ring.next = setTimeout(() => ringOnce(turn), 2000); }
+    }
+    function talkSoundOnly() { const C = window.AudioContext || window.webkitAudioContext; sound ??= new C(); }
+    // With his name, or as a short order by itself. Talk or a television that happens to say "stop" does not turn an alarm off.
+    function ringOrder(t) {
+      const c = called(t), x = (c ?? t).trim(), few = x.split(/\s+/).length <= (c === null ? 4 : 9); if (!few || !x) return ''; if (/\b(snooz\w*|snoo[sz]e|snoo[sz]|(more|another) minutes?|(five|ten|fifteen|\d+) more|later)\b/i.test(x)) return 'snooze';
+      return (c === null ? /^(please )?(stop|stopped|turn (it |that |the alarm )?off|alarm off|i['’]?m (up|awake)|shut up|be quiet)\b/i : /\b(st[aou](p|b|ck|rk)\w*|off|enough|quiet|shut up|cancel|okay|ok|i['’]?m (up|awake)|awake|thanks|thank you|good morning)\b/i).test(x) ? 'stop' : '';
+    }
+    function hearRing() {
+      const SR = recognizer(); if (!SR || !ring.on || !talk.on || recognition) return; const r = recognition = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+      r.onresult = e => { if (recognition !== r || !ring.on) return; for (let i = e.resultIndex || 0; i < e.results.length; i++) { const t = e.results[i][0].transcript, w = ringOrder(t) || (i && ringOrder(e.results[i - 1][0].transcript + ' ' + t)); if (!w) continue; if (w === 'snooze' && e.results[i].isFinal === false) { clearTimeout(ring.wait); ring.wait = setTimeout(() => { if (ring.on) endRing(w, t); }, 1200); return; } clearTimeout(ring.wait); return endRing(w, t); } }; // "snooze for five minutes" may still be coming
+      r.onend = () => { if (recognition === r) { recognition = null; setTimeout(() => { if (ring.on && !recognition) hearRing(); }, 400); } }; openMic(r, 'alarm', () => { if (recognition === r) recognition = null; setTimeout(hearRing, 1000); });
+    }
+    function endRing(how, t = '') {
+      const a = ring.on; if (!a) return; if (a.test) how = 'test'; ring.on = null; for (const x of [ring.next, ring.gap, ring.wait]) clearTimeout(x); try { ring.src?.stop(); } catch (e) {} ring.src = null; document.documentElement.classList.remove('ringing'); dropMic(); micNote('alarm ' + how); const now = new Date(), back = () => { if (!ring.back) return false; talk.asked = ''; setPhase('thinking', '', ''); talkCheck(); if (talk.phase === 'thinking') ear(!!status.running); return true; };
+      if (how === 'snooze') { const n = whenOf(t, false)?.span || (/(\d+) more/.exec(figures(t))?.[1] || 0) * 6e4, ms = n >= 6e4 && n <= 2 * 36e5 ? n : ring.set.snooze * 6e4, z = { id: newAlarmId(), at: Date.now() + ms, first: a.first || a.at, ...(a.timer ? { timer: true } : {}), ...(a.label ? { label: a.label } : {}) }; ring.list.push(z); tellAlarms({ do: 'snooze', ...z, item: z }); if (!back() && talk.on) say(`Okay, ${spanName(ms)} more.`); return; }
+      if (back()) return; if (!talk.on) return setPhase('idle', 'Tap the screen once to start', ''); if (how === 'missed') { ear(false, true); els.voiceTranscript.textContent = `Your ${clockOf(a.first || a.at)} ${a.timer ? 'timer' : 'alarm'} rang for ${spanName(ring.set.ring * 6e4)}`; return; } if (a.timer || a.test) return ear(); say(now.getHours() >= 4 && now.getHours() < 12 ? `Good morning. It’s ${clockOf(now)}.` : 'Alarm off.');
+    }
+    // ---------- a spoken yes or no, on the display ----------
+    // What he says aloud before he waits. What it really does is read from the request itself, not only from his own description.
+    function okText(w) {
+      const c = String(w.command || ''), at = events.findLastIndex(e => e.type === 'approval'), st = at > 0 ? events.slice(0, at).findLast(e => e.type === 'step')?.text : '', line = c.split('\n').map(x => x.trim()).find(x => x && !/^(Google account:|(GET|POST|PUT|PATCH|DELETE) )/.test(x)) || '';
+      const what = (/^Allow this command/.test(w.question) ? st || 'run a command' : line).replace(/https?:\/\/\S+/g, 'a link').replace(/\s+/g, ' ').slice(0, 200).replace(/[.:\s]+$/, ''), big = /delete|trash|erase|\b(remove|rm|clear)\w*\b/i.test(c) ? 'This deletes something.' : /messages\/send|drafts\/send|\bsend/i.test(c) ? 'This sends something.' : /change himself/i.test(w.question) ? 'This changes my own code.' : /\b(pay|buy|order|checkout|purchase)\w*\b/i.test(c) ? 'This may spend money.' : '';
+      return { say: `I need your OK. ${what}. ${big} Yes or no?`.replace(/\s+/g, ' '), big: !!big };
+    }
+    // yes, no, always, again, or '' when it was not meant as an answer. Only a short, clear answer counts; later on only with his name, so a television cannot say yes.
+    function okAnswer(t, big, late, always) {
+      const c = called(t), named = c !== null || /^(.{1,24}?)[\s,]+josh?ua[.!]*$/i.test(t.trim()), x = (c || t.replace(NAME, ' ')).toLowerCase().replace(/[’']/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim(); if (!x || x.split(' ').length > 7 || (late && !named)) return '';
+      if (/^(no|nope|nah|don't|do not|stop|cancel|deny|refuse|never ?mind|not now)\b/.test(x) || /\b(don't|do not|not)\b/.test(x)) return 'no'; if (/^(what|repeat|say that again|say it again|again|pardon|sorry)\b/.test(x)) return 'again';
+      if (always && /^(yes |yeah |yep |okay |ok |sure )?(always( allow)?|allow (it |that |this )?always)( (it|that|this|please))*$/.test(x)) return 'always';
+      return /^(yes|yeah|yep|yup)( (yes|please|sir|ok|okay|sure|do it|do that|go ahead|go for it|allow it|allow that|that's fine|that's ok|that's okay|you can|delete it|delete them|send it))*$/.test(x) || /^(go ahead|do it|allow it|allow|approve|approved|approve it|you have my (ok|okay|permission))( please)?$/.test(x) || (!big && /^(ok|okay|sure|that's fine)( (do it|go ahead|please))?$/.test(x)) ? 'yes' : '';
+    }
+    async function askOk(w) {
+      const turn = ++talk.turn, here = () => talk.on && display.on && talk.turn === turn && talk.phase === 'approve' && status.waiting?.id === w.id, q = okText(w), hint = `Say “yes”${w.always ? ', “always allow”' : ''} or “no”`; dropMic(); await micGone; if (!here()) return; await speakText(q.say); if (!here()) return; await freeMic(); if (!here()) return; els.voiceStatusText.textContent = hint; const since = Date.now();
+      const open = () => { const SR = recognizer(); if (!SR || !here() || recognition) return; const r = recognition = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+        r.onresult = e => { if (recognition !== r || !here()) return; const x = e.results[e.results.length - 1], t = x[0].transcript, go = () => { if (recognition !== r || !here()) return; const a = okAnswer(t, q.big, Date.now() - since > 25000, w.always); if (!a) return; micNote('ok: ' + a); dropMic(); if (a === 'again') return askOk(w); voiceOk(a); }; clearTimeout(talk.hush); if (x.isFinal) go(); else talk.hush = setTimeout(go, 1100); };
+        r.onend = () => { if (recognition === r) { recognition = null; setTimeout(open, 400); } }; openMic(r, 'ok', () => { if (recognition === r) recognition = null; setTimeout(open, 1000); }); };
+      open(); setTimeout(() => { if (here()) els.voiceStatusText.textContent = 'Say “Joshua, yes” or “Joshua, no”'; }, 25000);
+    }
+    // ---------- the Alarms page, on phones and laptops ----------
+    let alarmDays = []; const ALOPT = { snooze: [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [20, '20 minutes'], [30, '30 minutes']], volume: [[30, 'Low'], [60, 'Medium'], [100, 'Full']], build: [[0, 'Full right away'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], ring: [[5, '5 minutes'], [10, '10 minutes'], [20, '20 minutes'], [30, '30 minutes'], [60, '1 hour']] }, ALUNIT = { snooze: ' minutes', volume: '%', build: ' seconds', ring: ' minutes' };
+    async function loadAlarms(b = { do: 'list' }) { const r = await post('/alarms', b); if (r.error) { showToast(r.error); return r; } if (r.list) { status.alarms = { list: r.list, set: r.set, test: r.test }; ring.here = r.here; alarmNews(); renderAlarms(); } return r; }
+    function renderAlarms() {
+      $('al-note').textContent = `Alarms ring out loud on your iPad display. ${ring.here === false ? 'It isn’t open right now. It has to be open to ring.' : 'Keep Joshua open on it.'}`; $('al-days').innerHTML = DAYS.map((d, i) => `<button type="button" aria-pressed="${alarmDays.includes(i)}" aria-label="${d[0].toUpperCase() + d.slice(1)}" onclick="alarmDays = alarmDays.includes(${i}) ? alarmDays.filter(x => x !== ${i}) : [...alarmDays, ${i}]; renderAlarms()">${d[0].toUpperCase()}</button>`).join('');
+      const l = ring.list.filter(a => a.days || a.at > Date.now()); $('alarm-list').innerHTML = l.map(a => `<div class="flex items-center gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[17px] font-semibold text-white">${clockOf(a.at)}</p><p class="text-[11px] text-night-muted mt-1">${escapeHtml([a.first ? 'Snoozed' : a.timer ? 'Timer' : '', a.days ? daysName(a.days) : dayOf(a.at), a.label].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase()))}</p></div><button onclick="loadAlarms({ do: 'drop', ids: ['${escapeHtml(a.id)}'] })" aria-label="Remove this alarm" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || '<p class="text-xs text-night-muted">No alarms set.</p>';
+      for (const [k, o] of Object.entries(ALOPT)) { const el = $('as-' + k), v = ring.set[k]; if (document.activeElement === el) continue; el.innerHTML = (o.some(x => x[0] === v) ? o : [...o, [v, v + ALUNIT[k]]].sort((a, b) => a[0] - b[0])).map(([x, t]) => `<option value="${x}">${t}</option>`).join(''); el.value = v; } $('as-chime').checked = !!ring.set.chime;
+    }
+    async function addAlarm(e) { e.preventDefault(); const r = await loadAlarms({ do: 'add', time: $('al-time').value, days: alarmDays, label: $('al-label').value.trim() }); if (r.error) return; alarmDays = []; $('al-label').value = ''; renderAlarms(); showToast(r.here ? 'Alarm set' : 'Alarm set. Open Joshua on your iPad so it can ring'); }
+    async function setAlarmOption(k, v) { const r = await loadAlarms({ do: 'set', [k]: v }); if (!r.error) showToast('Saved'); }
+    async function testAlarm() { const r = await loadAlarms({ do: 'test' }); if (!r.error) showToast('Playing on your iPad'); }
+    setInterval(() => { if (display.on && talk.on && !document.hidden) post('/alarms', { do: 'beat' }).then(r => { if (!r.error && ring.ops.length) sendAlarms(); }); }, 30000);
     // Things said to the display itself. True means it was handled here.
     function displayCommand(text) {
       if (guard.on) { guardCommand(text); return true; } if (SECURE.test(text)) { OFF.test(text) ? say('Security mode was not on.') : startGuard(); return true; }
+      if (alarmCommand(text)) return true;
       if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); ear(); return true; }
       if (FRESH.test(text)) { display.chat = ''; setPhase('idle', 'New conversation', ''); return true; }
       if (AGAIN.test(text) && display.last) { say(display.last); return true; }
@@ -1646,14 +1818,14 @@
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats(); if (r?.error) return r; return display.chat && display.chat === r.current && Date.now() - display.at < 18e5 ? {} : refreshChats({ do: 'new' }); }
     function startDisplay() { // from a tap: only then may a page speak and listen
-      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); if (ears.want()) startEars(); else ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); if (status.camera?.on && !guard.on) startGuard(true);
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); if (ears.want()) startEars(); else ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
     }
     function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
-    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (ears.on) checkEars(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (['standby', 'listening', 'idle'].includes(talk.phase)) ear(); }
+    function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking', 'approve', 'ringing'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (ears.on) checkEars(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (talk.phase === 'approve' && status.waiting) askOk(status.waiting); else if (['standby', 'listening', 'idle', 'ringing'].includes(talk.phase)) ear(); }
     function showDisplay(on) {
       if (!on && (guard.on || status.camera?.locked)) { showToast('Security mode is on. Say the code first'); return; }
       try { on ? localStorage.setItem('joshua_display', '1') : localStorage.removeItem('joshua_display'); } catch (e) {} if (!on) stopListening(); display.on = on; document.documentElement.classList.toggle('display', on); document.documentElement.classList.remove('awake'); $('view-voice').classList.remove('standby');
-      if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
+      if (on) { closeSettings(); closeDrawer(); switchView('voice'); setPhase('idle', ring.list.length ? 'Tap the screen once to start, so your alarm can ring' : 'Tap the screen once to start'); els.voiceTranscript.innerHTML = HINT; } else { switchView('home'); if (es) sayHere(); } resizeOrbCanvas();
     }
     // ---------- security mode: this display watches and listens to the room ----------
     const SECURE = /\b(security|secure|sentry|century|sensory) mode\b/i, OFF = /\b(off|stop|end|disable|cancel|exit|disarm|deactivate|leave|unlock)\b/i, guard = { on: false, hear: 0, from: 0, seen: 0, sent: 0, moving: 0 }, small = document.createElement('canvas'), big = document.createElement('canvas'); small.width = 64; small.height = 48;
@@ -1749,6 +1921,7 @@
 
     let orbTick = 0; const orbRest = () => display.on && talk.phase === 'standby' && ++orbTick % 2, orbDpr = () => display.on ? Math.min(5, (devicePixelRatio || 1) * Math.max(1, els.voiceCanvas.clientWidth / 270)) : devicePixelRatio || 1; // waiting is drawn at half speed, to keep the iPad cool
     function bindDisplay() {
+      setInterval(checkAlarms, 1000); showAlarms(); $('view-voice').addEventListener('click', e => { if (!ring.on) return; e.stopPropagation(); e.preventDefault(); const z = e.target.closest('#alarm-snooze'); endRing(z ? 'snooze' : 'stop'); if (!talk.on) startDisplay(); }, true);
       $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
       let on = location.hash === '#display'; try { on ||= localStorage.getItem('joshua_display') === '1'; } catch (e) {} if (on) showDisplay(true);
     }
@@ -1989,7 +2162,8 @@
         automations: $('view-automations'),
         memory: $('view-memory'),
         files: $('view-files'),
-        camera: $('view-camera')
+        camera: $('view-camera'),
+        alarms: $('view-alarms')
       };
 
       Object.entries(map).forEach(([key, el]) => {
@@ -2030,6 +2204,8 @@
         loadFiles();
       } else if (viewName === 'camera') {
         loadCamera();
+      } else if (viewName === 'alarms') {
+        loadAlarms();
       }
     }
 
