@@ -193,8 +193,10 @@
     html.touch #view-chat > header, html.touch #view-browser > header { padding-left: calc(1.25rem + var(--sl)); padding-right: calc(1.25rem + var(--sr)); }
     html.touch #view-chat > div { padding-left: var(--sl); padding-right: var(--sr); padding-bottom: var(--sb); }
     html.touch #view-browser > div { padding-left: calc(1rem + var(--sl)); padding-right: calc(1rem + var(--sr)); padding-bottom: calc(1.5rem + var(--sb)); }
-    html.touch #busy { padding-top: calc(0.5rem + var(--st)); padding-left: calc(1.25rem + var(--sl)); padding-right: calc(0.75rem + var(--sr)); }
-    html.touch #busy:not(.hidden) ~ .view-panel { --st: 0px; }
+    html.touch #bars { padding-left: var(--sl); padding-right: var(--sr); }
+    html.touch #bars:has(> :not(.hidden)) { padding-top: var(--st); background: #1e1f20; }
+    html.touch #bars:has(> #busy:not(.hidden)) { background: #6366f1; }
+    html.touch #bars:has(> :not(.hidden)) ~ .view-panel { --st: 0px; }
     html.touch #history-drawer { width: calc(18rem + var(--sl)); padding: var(--st) 0 var(--sb) var(--sl); }
     html.touch #settings-modal { padding: calc(1.25rem + var(--st)) calc(1.25rem + var(--sr)) calc(1.25rem + var(--sb)) calc(1.25rem + var(--sl)); }
     html.touch [role="dialog"] > * { padding-left: calc(1.25rem + var(--sl)); padding-right: calc(1.25rem + var(--sr)); padding-bottom: calc(1.75rem + var(--sb)); }
@@ -203,7 +205,7 @@
     html.touch #toast-container { margin-left: calc((var(--sl) - var(--sr)) / 2); margin-bottom: var(--sb); }
     @media (min-width: 840px) and (max-width: 999.98px) {
       html.touch #app-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-      html.touch #busy { grid-column: 1 / -1; grid-row: 1; }
+      html.touch #bars { grid-column: 1 / -1; grid-row: 1; }
       html.touch .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
       html.touch .view-panel.view-hidden { position: absolute; }
       html.touch #view-home, html.touch #app-shell:has(#view-home.view-active) #view-chat { visibility: visible; opacity: 1; pointer-events: auto; transform: none; position: relative; inset: auto; }
@@ -292,7 +294,7 @@
 
     /* the menu stays open */
     html.desk #app-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); --gap: 2.5rem; }
-    html.desk #busy { grid-column: 2; grid-row: 1; }
+    html.desk #bars { grid-column: 2; grid-row: 1; }
     html.desk .view-panel { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; --sl: 0px; }
     html.desk .view-panel.view-hidden { left: auto; right: 0; width: calc(100% - 17rem); }
     html.desk #history-drawer { position: relative; grid-column: 1; grid-row: 1 / -1; min-height: 0; transform: none; transition: none; z-index: 5; }
@@ -410,7 +412,7 @@
     html.display body, html.display #app-shell, html.display #view-voice { background: #000; }
     html.display .studio-backdrop { padding: 0; } html.display .studio-backdrop > div:first-of-type { display: none; }
     html.display #app-shell { display: block; width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
-    html.display #history-drawer, html.display #drawer-backdrop, html.display #busy, html.display #voice-buttons, html.display #view-voice > header > button { display: none; }
+    html.display #history-drawer, html.display #drawer-backdrop, html.display #bars, html.display #voice-buttons, html.display #view-voice > header > button { display: none; }
     html.display .view-panel:not(#view-voice) { display: none; }
     html.display #view-voice { position: absolute; inset: 0; width: 100%; height: 100%; padding: env(safe-area-inset-top, 0px) 1.5rem calc(env(safe-area-inset-bottom, 0px) + 5vh); cursor: default; }
     html.display #view-voice > header { justify-content: center; padding-top: 4vh; }
@@ -573,7 +575,8 @@
 
   <!-- Mobile-First Sleek App Frame (Full-screen on mobile, refined phone-proportioned shell on desktop) -->
   <div id="app-shell" class="relative w-full h-full sm:w-[404px] sm:h-[min(820px,89vh)] bg-night-bg sm:rounded-[42px] sm:border sm:border-white/10 sm:shadow-[0_30px_90px_rgba(0,0,0,0.78)] overflow-hidden flex flex-col">
-    <div id="busy" role="status" class="hidden relative z-20 shrink-0 flex items-center gap-2 bg-indigo-500 text-white pl-5 pr-3 py-2"><span id="busy-text" class="flex-1 min-w-0 truncate text-xs font-medium"></span><button onclick="openExistingChat(busyId)" class="px-3 py-1.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Open</button><button onclick="post('/stop')" class="px-3 py-1.5 rounded-full border border-white/50 text-xs font-semibold">Stop</button></div>
+    <div id="bars" class="relative z-20 shrink-0"><div id="busy" role="status" class="hidden relative z-20 shrink-0 flex items-center gap-2 bg-indigo-500 text-white pl-5 pr-3 py-2"><span id="busy-text" class="flex-1 min-w-0 truncate text-xs font-medium"></span><button onclick="openExistingChat(busyId)" class="px-3 py-1.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Open</button><button onclick="post('/stop', { id: busyId })" class="px-3 py-1.5 rounded-full border border-white/50 text-xs font-semibold">Stop</button></div>
+    <div id="back" role="region" aria-label="Running in the background" class="hidden bg-night-card border-b border-night-border text-white"></div></div>
 
     <!-- ======================================================================
          VIEW 1: HOME DASHBOARD
@@ -1300,12 +1303,13 @@
     function onEvent(e) {
       if (e.type === 'reset') { events = []; live = false; shown = 0; openSteps.clear(); return; }
       if (e.type === 'automations') { loadAutos(); return; }
+      if (e.type === 'back') { status.back = e.back; renderBack(); return; }
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
       if (e.type === 'status') {
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
-        const first = !live, old = status.waiting?.id; live = true; status = e; if (pinFor && e.waiting?.id !== pinFor) closePin(); applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
+        const first = !live, old = status.waiting?.id; live = true; status = e; if (pinFor && e.waiting?.id !== pinFor) closePin(); applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); renderBack(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
-        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
+        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : e.running ? 'Ask or add something ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
       events.push(e); if (!live) return; if (e.type === 'answer') mark();
       if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') { $('voice-status-text').textContent = e.text; if (display.on) followAlong(e); } talkCheck(); } else if (e.type === 'answer' && state.speakReplies && !display.on) speakText(e.text);
@@ -1317,10 +1321,10 @@
     function getActiveChat() {
       const out = [];
       for (const e of events) {
-        const last = out[out.length - 1];
+        const last = out[out.length - 1], group = out.findLast(m => m.role === 'steps'); // a message of yours can come between a step and its result
         if (e.type === 'you') out.push({ role: 'user', text: e.text, imageDataUrl: e.thumb });
         else if (e.type === 'step') { const s = { id: e.id, text: e.text, command: e.command, out: '' }; last?.role === 'steps' ? last.steps.push(s) : out.push({ role: 'steps', steps: [s] }); }
-        else if (e.type === 'output') { const s = last?.role === 'steps' && last.steps[last.steps.length - 1]; if (s) { s.out = e.text; s.error = e.error; } }
+        else if (e.type === 'output') { const s = group && group.steps[group.steps.length - 1]; if (s) { s.out = e.text; s.error = e.error; } }
         else if (e.type === 'decision') { if (last?.role === 'steps') last.steps[last.steps.length - 1].decision = e.text; else out.push({ role: 'steps', steps: [{ id: e.id, text: e.text, out: '' }] }); }
         else if (e.type === 'cost') { if (last) last.cost = `${e.seconds} s`; }
         else if (['answer', 'note', 'ask', 'end', 'reminder'].includes(e.type)) out.push({ role: 'model', text: e.text, kind: e.type });
@@ -1339,7 +1343,7 @@
       }).join('');
       const w = status.waiting;
       if (w?.command) html += `<div role="group" aria-label="Approval" class="bg-white rounded-2xl px-4 py-4 shadow-md border-2 border-indigo-400"><p class="font-display font-semibold text-gray-900 text-sm">${escapeHtml(w.question)}</p><p class="mt-2 text-[13.5px] text-gray-700 whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml(w.command)}</p><div class="mt-3.5 grid grid-cols-2 gap-2.5"><button onclick="answerAsk('no')" class="py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Don't allow</button><button onclick="answerAsk('yes')" class="py-2.5 rounded-full bg-[#1b1e26] text-white text-xs font-semibold active:scale-95">Allow</button></div>${w.always ? `<button onclick="answerAsk('always')" class="mt-2.5 w-full py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Always allow</button><p class="mt-2 text-xs text-gray-700 break-words">Always: ${escapeHtml(w.always)}</p>` : ''}</div>`;
-      else if (state.isGenerating && !w) html += taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div>`;
+      else if (state.isGenerating && !w) html += taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="flex items-end gap-3"><div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div><button onclick="post('/stop', { id: state.activeChatId })" class="px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700 active:scale-95">Stop</button></div>`;
       else if (!w && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
       box.innerHTML = html; shown = messages.length; if (low) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     }
@@ -1348,19 +1352,25 @@
       stopSpeaking(); unlockSound();
       const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage;
       if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = '', grow(); } return; }
-      if (state.isGenerating) { if (!typed) post('/stop'); else showToast('Joshua is still working'); return; }
-      if (!text && !img) return;
+      if (!text && !img) { if (state.isGenerating && !typed) post('/stop', { id: state.activeChatId }); return; }
       const r = await post('/job', { text: text || 'Describe this image.', ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) });
       if (r.error) { showToast(r.error); if (typed) { els.chatInput.value = text; grow(); } return; }
-      if (!typed) els.chatInput.value = '', grow(); clearPendingImage(); refreshChats();
+      if (!typed) els.chatInput.value = '', grow(); clearPendingImage(); updateSendState(); if (!r.joined) refreshChats();
     }
     function updateSendState() {
-      const stop = state.isGenerating && !(status.waiting && !status.waiting.command); els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
+      const stop = state.isGenerating && !(status.waiting && !status.waiting.command) && !els.chatInput.value.trim() && !state.pendingImage; els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
       els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop); $('composer').classList.toggle('busy', stop);
     }
+    // ---------- long scripts that run beside the chats ----------
+    const backStop = {};
+    function renderBack() {
+      const box = $('back'), list = status.back || [], sig = JSON.stringify([list, backStop]); if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.classList.toggle('hidden', !list.length || display.on); if (display.on) return;
+      const had = document.activeElement?.dataset?.back; box.innerHTML = list.map(x => `<div class="flex items-center gap-2 pl-5 pr-3 py-2"><button onclick="openExistingChat('${escapeHtml(x.chat)}')" class="flex-1 min-w-0 text-left"><span class="block truncate text-xs font-medium">${escapeHtml(x.name)}</span><span class="block truncate text-[11px] text-night-muted">${escapeHtml(x.paused ? 'Paused until there is more memory' : x.last || 'Running in the background')}</span></button><button data-back="${escapeHtml(x.id)}" onclick="stopBack('${escapeHtml(x.id)}')" class="shrink-0 px-3 py-1.5 rounded-full border border-white/30 text-xs font-semibold">${backStop[x.id] ? 'Press again to stop' : 'Stop'}</button></div>`).join(''); if (had) box.querySelector(`[data-back="${had}"]`)?.focus();
+    }
+    async function stopBack(id) { if (!backStop[id]) { backStop[id] = setTimeout(() => { delete backStop[id]; renderBack(); }, 4000); return renderBack(); } clearTimeout(backStop[id]); delete backStop[id]; const r = await post('/back', { do: 'stop', id }); if (r.error) showToast(r.error); renderBack(); }
     function reloadLastResponse() { const m = getActiveChat().messages.filter(x => x.role === 'user').pop(); if (m) handleSend(m.text); }
     function editUserMessage(i) { els.chatInput.value = getActiveChat().messages[i].text; grow(); els.chatInput.focus(); }
-    function grow() { const t = els.chatInput; t.style.height = '44px'; t.style.height = Math.min(192, t.scrollHeight) + 'px'; $('composer').classList.toggle('has', !!t.value.trim()); }
+    function grow() { const t = els.chatInput; t.style.height = '44px'; t.style.height = Math.min(192, t.scrollHeight) + 'px'; $('composer').classList.toggle('has', !!t.value.trim()); updateSendState(); }
     function openOrStartChat() { switchView('chat'); }
     async function startNewChatAndOpen() { clearPendingImage(); const r = await refreshChats({ do: 'new' }); if (r.error) return false; switchView('chat'); return true; }
     async function openExistingChat(id) { closeDrawer(); clearPendingImage(); if (id !== state.activeChatId) { const r = await refreshChats({ do: 'open', id }); if (r.error) return; } switchView('chat'); }
@@ -1633,18 +1643,19 @@
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
       if (start?.error) return setPhase('idle', start.error); talk.after = events.at(-1)?.id || 0; talk.sending = true;
-      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; if (!live()) return;
+      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!live()) return;
       if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (display.on && live() && talk.phase === 'thinking') talk.back = setTimeout(() => { if (live() && talk.phase === 'thinking' && !recognition) ear(true); }, 4000); // most answers come sooner, and are spared a change of microphone
     }
     function talkCheck() { // called whenever something new arrives from the Portal
       if (!talk.on || talk.sending || !['thinking', 'approve'].includes(talk.phase)) return;
-      const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end')).at(-1);
-      if (out) { talk.after = out.id; return say(out.text); }
+      const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end' || (e.aside && talk.joined))).at(-1);
+      if (out) { talk.after = out.id; return say(out.text, talk.joined && (out.aside || status.running)); }
       if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) { dropMic(); els.voiceTranscript.textContent = okText(w).show; askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
+      if (talk.stay && !w && !status.running) { talk.stay = false; dropMic(); display.on ? ear(false, true) : listen(); } // the job ended with nothing more to say
     }
-    async function say(text) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
+    async function say(text, stay) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
     // While the Portal talks, the iPad can go on listening for his name with Apple's recognition too. Everything said after the name is kept.
     function cutEar() {
       const SR = recognizer(); if (!display.on || !SR || !viaPortal() || !voiceSet || !window.isSecureContext) return null; const r = recognition = new SR(); let from = -1, rest = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
@@ -2031,7 +2042,7 @@
       const has = [r.instructions && 'instructions', r.look && 'look', r.buttons.length && `${r.buttons.length} home button${r.buttons.length > 1 ? 's' : ''}`, r.tools.length && `tools: ${r.tools.join(', ')}`].filter(Boolean);
       $('mn-list').innerHTML = (r.on ? `<p style="overflow-wrap:anywhere">Now: ${escapeHtml(has.join(', '))}</p>` : '<p>None. Ask Joshua to change how he works or looks.</p>') + (r.last ? `<p style="margin-top:6px;overflow-wrap:anywhere">Latest: ${escapeHtml(r.last)}</p>` : '') + (r.canUndo ? `<button onclick="twice('own', this, 'Undo', async () => { const r = await loadMine({ do: 'undo' }); if (!r.error) showToast('Went back to the version before'); })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Undo</button>` : '') + (r.code ? `<p style="margin-top:6px;overflow-wrap:anywhere">Latest change to his code: ${escapeHtml(r.code)}</p><button onclick="twice('code', this, 'Undo', async () => { const r = await loadMine({ do: 'undocode' }); if (!r.error) showToast('Going back. He restarts now.'); })" class="text-white/80" style="padding:8px 0;text-decoration:underline">Undo</button>` : ''); return r;
     }
-    function pressOwn(i) { const x = mine.buttons[i]; if (!x) return; if (state.isGenerating) { showToast('Joshua is still working'); return; } startNewChatAndOpen().then(ok => ok && handleSend(x.message)); }
+    function pressOwn(i) { const x = mine.buttons[i]; if (!x) return; startNewChatAndOpen().then(ok => ok && handleSend(x.message)); }
 
     // ---------- notifications ----------
     let pushKey = '', pushOn = false, seeing = 0; const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -2202,7 +2213,7 @@
       if (desk && !c.contains('desk')) closeDrawer(); c.toggle('desk', desk); c.toggle('wide', desk || tab); if (els.voiceCanvas) resizeOrbCanvas();
     }
     function markNav() { document.querySelectorAll('#side-nav [data-view]').forEach(b => b.dataset.view === state.currentView ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (state.currentView === 'chat' && !document.documentElement.classList.contains('touch') && document.documentElement.classList.contains('wide')) setTimeout(() => els.chatInput.focus(), 60); }
-    async function askHome(e) { e.preventDefault(); const text = $('home-text').value.trim(); if (!text) return; if (state.isGenerating) { showToast('Joshua is still working'); return; } if (await startNewChatAndOpen()) { $('home-text').value = ''; handleSend(text); } }
+    async function askHome(e) { e.preventDefault(); const text = $('home-text').value.trim(); if (!text) return; if (await startNewChatAndOpen()) { $('home-text').value = ''; handleSend(text); } }
     function bindDrop() { // drag files from the desktop onto the Files page
       const v = $('view-files'), ok = e => drive.on && [...(e.dataTransfer?.types || [])].includes('Files');
       addEventListener('dragover', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.toggle('dropping', state.currentView === 'files' && ok(e)); if (state.currentView !== 'files' || !ok(e)) e.dataTransfer.dropEffect = 'none'; });
@@ -2215,12 +2226,13 @@
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
       document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); bindDisplay(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
+      els.chatInput.addEventListener('input', updateSendState);
       els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
       els.imageFileInput.addEventListener('change', async e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
         try { const im = new Image(); im.src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }); await im.decode();
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
-          const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
+          const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; updateSendState(); els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
       });
       document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closePin(); closeChatMenu(); closeFolder(); closeSettings(); closeDrawer(); closeLightbox(); } });
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
