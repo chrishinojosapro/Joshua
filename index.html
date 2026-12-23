@@ -1895,7 +1895,7 @@
       if (guard.on) { guardCommand(text); return true; } if (SECURE.test(text)) { OFF.test(text) ? say('Security mode was not on.') : startGuard(); return true; }
       if (soundCommand(text) || alarmCommand(text) || musicCommand(text)) return true;
       if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); ear(); return true; }
-      if (FRESH.test(text)) { display.chat = ''; setPhase('idle', 'New conversation', ''); return true; }
+      if (FRESH.test(text)) { display.chat = ''; try { localStorage.removeItem('joshua-display-chat'); } catch (e) {} setPhase('idle', 'New conversation', ''); return true; }
       if (AGAIN.test(text) && display.last) { say(display.last); return true; }
       if (!status.waiting) { display.told = false; display.began = Date.now(); } talk.ready = displayChat(); return false;
     }
