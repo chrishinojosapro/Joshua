@@ -1286,6 +1286,9 @@
         }
       }
     }
+    // Mistakes in the app itself go to his error log, so he can look into them.
+    { let left = 8; const seen = new Set(), tell = m => { m = String(m || '').slice(0, 450); if (!m || left < 1 || seen.has(m) || /ResizeObserver|NotAllowedError|AbortError|Script error/.test(m)) return; seen.add(m); left--; setTimeout(() => post('/oops', { text: m, view: state.currentView, device: /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'an iPad' : /iPhone|Android/.test(navigator.userAgent) ? 'a phone' : 'a computer' }).catch(() => {}), 1500); };
+      addEventListener('error', e => tell(e.message && `${e.message} at line ${e.lineno}: ${String(e.error?.stack || '').split('\n').slice(0, 3).join(' ')}`)); addEventListener('unhandledrejection', e => tell(e.reason?.stack || e.reason)); }
     const post = async (u, b = {}, signal) => { if (AWAY && !base) return { error: 'Cannot reach the Portal.' }; const r = await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json', ...(AWAY && u !== '/login' ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: JSON.stringify(b), signal }).catch(() => null); if (!r) return { error: 'Cannot reach the Portal.' }; if (r.status === 401 && u !== '/login') showSignIn(true); return r.json().catch(() => ({ error: 'The Portal sent an unreadable reply.' })); };
     function showSignIn(on) { $('signin').classList.toggle('hidden', !on); if (on) { es && es.close(); es = null; $('si-pass').focus(); } }
     async function signIn(e) { e.preventDefault(); if (AWAY && !base) { await startAway(); if (!base) return; } const r = await post('/login', { password: $('si-pass').value }); $('si-err').textContent = r.error || ''; if (r.ok) { if (r.token) keep.set(r.token); $('si-pass').value = ''; connect(); } }
@@ -1592,11 +1595,11 @@
     function setPhase(p, note, text) {
       if (display.on) { displayPhase(p, note); dipMusic(!['standby', 'idle'].includes(p)); }
       talk.phase = p; state.isListening = p === 'listening'; orbTargetEnergy = PHASES[p][1]; els.voiceStatusText.textContent = note || (display.on && p === 'speaking' ? (viaPortal() && voiceSet ? 'Say “Joshua” or tap the circle to interrupt' : 'Tap the circle to interrupt') : PHASES[p][0]); els.voiceMicPulse.classList.toggle('hidden', p !== 'listening'); $('voice-approve').classList.toggle('hidden', p !== 'approve');
-      $('voice-mic-btn').setAttribute('aria-label', { listening: 'Send now', speaking: 'Interrupt Joshua', thinking: 'Stop Joshua' }[p] || 'Start talking'); if (text !== undefined) els.voiceTranscript.textContent = text;
+      $('voice-mic-btn').setAttribute('aria-label', { listening: 'Send now', speaking: 'Interrupt Joshua', thinking: 'Talk while Joshua works' }[p] || 'Start talking'); if (text !== undefined) els.voiceTranscript.textContent = text;
     }
     function openVoiceMode() { // from a chat it carries on in that chat; from anywhere else it goes on in the lasting voice chat
       const same = state.currentView === 'chat' && !!events.length; if (state.currentView !== 'voice') switchView('voice');
-      Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: 0, ready: same ? Promise.resolve({}) : refreshChats({ do: 'voice' }) });
+      Object.assign(talk, { on: true, quiet: 0, said: same && talk.said, after: events.at(-1)?.id || 0, wait: same && !!status.running, joined: same && !!status.running, more: false, stay: false, ready: same ? Promise.resolve({}) : refreshChats({ do: 'voice' }) });
       talk.dead = 0; stopSpeaking(); talkSound(); listen(); navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {});
     }
     // ---------- listening: Safari's own (Apple's) recognition ----------
@@ -1613,15 +1616,18 @@
     function retire(r) { micGone = new Promise(ok => { r.onend = () => { micNote('closed'); ok(); }; setTimeout(ok, 1500); }).then(() => nap(150)); try { r.abort(); } catch (e) {} }
     function openMic(r, kind, failed) { micGone.then(() => { if (recognition !== r) return; micNote('open ' + kind); try { r.start(); } catch (e) { micNote('refused ' + e.name); failed(); } }); }
     function showHeard() { updateVoiceTranscriptUI(); if (guard.on) els.voiceTranscript.innerHTML = '<span class="text-white/60">Listening…</span>'; } // a code is not shown on the screen
-    function dropMic() { const r = recognition; clearTimeout(talk.back); stopMeter(); recognition = null; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; retire(r); } }
+    function dropMic() { const r = recognition; clearTimeout(talk.back); stopMeter(); recognition = null; talk.hold = false; clearTimeout(talk.hush); clearTimeout(talk.dog); if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = null; retire(r); } }
+    // He goes on working while the owner talks. Phones open the microphone again by themselves; the iPad waits for his name.
+    function beside() { if (talk.on && !display.on && talk.phase === 'thinking' && status.running && !status.waiting && !recognition) listen(); }
+    function lullOver() { const busy = talk.open && status.running; if (!display.on) return setPhase('idle', busy ? 'Still working. Tap the mic to talk' : 'Still here. Tap the mic to keep talking', ''); if (!busy) return ear(); setPhase('thinking', ''); ear(true); talkCheck(); }
     function listen() {
       const SR = recognizer(); dropMic(); if (!talk.on) return;
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Try Safari or Chrome.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       const r = recognition = new SR(); let done = '', now = '', error = ''; const began = Date.now(); r.continuous = false; r.interimResults = true; r.lang = 'en-US';
-      state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; setPhase('listening'); showHeard();
+      state.voiceTranscriptFinal = state.voiceTranscriptInterim = ''; talk.open = !!(status.running && talk.wait); setPhase('listening', talk.open ? 'Still working. Keep talking' : ''); showHeard();
       let ended = false, alive = false; const finish = talk.finish = () => { try { r.stop(); } catch (x) {} setTimeout(() => { if (recognition === r) r.onend?.(true); }, 1200); }; // some phones never say they have stopped
       // iPhones sometimes hand back a microphone that hears nothing and reports nothing, so a silent one is replaced.
-      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
+      const watch = ms => { clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (recognition !== r) return; dropMic(); talk.quiet += (Date.now() - began) / 1000; if (!alive && ++talk.dead >= 3) { talk.dead = 0; return setPhase('idle', 'Tap the mic, then talk', ''); } if (talk.quiet > (display.on ? 12 : 40)) return lullOver(); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 300); }, ms); };
       watch(3500); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; talk.dead = 0; watch(8000); } }; r.onsoundstart = r.onspeechstart = () => { alive = true; watch(8000); };
       r.onresult = e => {
         alive = true; talk.dead = 0; clearTimeout(talk.dog);
@@ -1634,28 +1640,31 @@
         if (text) { talk.quiet = 0; heard(text); return; }
         if (error === 'not-allowed' || error === 'service-not-allowed') return setPhase('idle', 'Allow the microphone for this page, then tap the mic', '');
         if (error === 'audio-capture') return setPhase('idle', 'No microphone was found', ''); if (error === 'network') return setPhase('idle', 'Speech recognition is offline. Tap the mic to try again', '');
-        talk.quiet += Math.max(1, (Date.now() - began) / 1000); if (talk.quiet > (display.on ? 12 : 40)) return display.on ? ear() : setPhase('idle', 'Still here. Tap the mic to keep talking', ''); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 250);
+        talk.quiet += Math.max(1, (Date.now() - began) / 1000); if (talk.quiet > (display.on ? 12 : 40)) return lullOver(); setTimeout(() => { if (talk.on && talk.phase === 'listening' && !recognition) listen(); }, 250);
       };
       openMic(r, 'reply', () => { recognition = null; setPhase('idle', 'Tap the mic to talk'); });
     }
     async function heard(text) {
       if (display.on && displayCommand(text)) return;
       if (/^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|stop listening|end (the )?(conversation|chat))([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text)) return cancelVoiceMode();
+      if (!display.on && talk.open && HUSH.test(text)) { setPhase('thinking', 'Stopping…'); return post('/stop'); }
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
-      if (start?.error) return setPhase('idle', start.error); talk.after = events.at(-1)?.id || 0; talk.sending = true;
-      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!live()) return;
-      if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (display.on && live() && talk.phase === 'thinking') talk.back = setTimeout(() => { if (live() && talk.phase === 'thinking' && !recognition) ear(true); }, 4000); // most answers come sooner, and are spared a change of microphone
+      if (start?.error) return setPhase('idle', start.error); talk.more = talk.wait && unsaid().length > 0; if (!talk.more) talk.after = events.at(-1)?.id || 0; talk.sending = true; // what he finished while the owner was talking is still said
+      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!r?.error) { talk.wait = true; if (talk.more && !talk.joined) status = { ...status, running: true }; } talk.stay = talk.joined; // the new job has begun, even when that news is still on its way if (!live()) return;
+      if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (live() && talk.phase === 'thinking') talk.back = setTimeout(() => { if (live() && talk.phase === 'thinking' && !recognition) display.on ? ear(true) : beside(); }, 4000); // most answers come sooner, and are spared a change of microphone
     }
+    const unsaid = () => events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end' || (e.aside && talk.joined)));
     function talkCheck() { // called whenever something new arrives from the Portal
-      if (!talk.on || talk.sending || !['thinking', 'approve'].includes(talk.phase)) return;
-      const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end' || (e.aside && talk.joined))).at(-1);
-      if (out) { talk.after = out.id; return say(out.text, talk.joined && (out.aside || status.running)); }
-      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) { dropMic(); els.voiceTranscript.textContent = okText(w).show; askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
+      const talking = (state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim(), free = talk.open && (talk.phase === 'idle' || (talk.phase === 'listening' && !talking)); // never cuts the owner off in the middle of a sentence
+      if (!talk.on || talk.sending || talk.hold || !(['thinking', 'approve'].includes(talk.phase) || free)) return;
+      const w = status.waiting, news = unsaid(), out = news.at(-1);
+      if (out) { talk.after = out.id; const stay = !!((talk.joined || talk.more) && (out.aside || status.running)); talk.more = false; talk.wait = stay; return say([...new Set(news.map(e => e.text))].join('\n\n'), stay); }
+      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; dropMic(); setPhase('approve', '', w.question || ''); if (display.on) { els.voiceTranscript.textContent = okText(w).show; askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
-      if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
-      if (talk.stay && !w && !status.running) { talk.stay = false; dropMic(); display.on ? ear(false, true) : listen(); } // the job ended with nothing more to say
+      if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 2000); }
+      if (talk.stay && !w && !status.running) { talk.stay = talk.wait = false; dropMic(); display.on && !expects(display.last || '') ? ear(false, true) : listen(); } // the job ended with nothing more to say
     }
-    async function say(text, stay) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
+    async function say(text, stay) { const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay || !!(talk.wait && status.running && !status.waiting)) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 400); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
     // While the Portal talks, the iPad can go on listening for his name with Apple's recognition too. Everything said after the name is kept.
     function cutEar() {
       const SR = recognizer(); if (!display.on || !SR || !viaPortal() || !voiceSet || !window.isSecureContext) return null; const r = recognition = new SR(); let from = -1, rest = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
@@ -1669,8 +1678,8 @@
     async function voiceOk(v) { if (v !== 'no' && status.waiting?.pin) return display.on ? askOk(status.waiting) : openPin(); stopSpeaking(); setPhase('thinking'); const r = await answerAsk(v); if (r?.error) return setPhase('idle', r.error); if (display.on && talk.phase === 'thinking') { await freeMic(); if (talk.phase === 'thinking') ear(true); } }
     function toggleListening() {
       if (!talk.on) { if (!display.on) openVoiceMode(); return; } talk.quiet = 0; if (display.on && talk.phase === 'standby') return listen(); talk.dead = 0;
-      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? ear() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
-      else if (talk.phase === 'thinking') post('/stop'); else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
+      if (talk.phase === 'listening') { if ((state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim()) talk.finish?.(); else { dropMic(); display.on ? lullOver() : setPhase('idle', 'Paused. Tap the mic to keep talking', ''); } }
+      else if (talk.phase === 'thinking') { talkSound(); listen(); } else if (talk.phase !== 'approve') { talk.turn++; stopSpeaking(); talkSound(); listen(); }
     }
     function stopListening() { if (!talk.on) return; talk.on = false; talk.turn++; dropMic(); stopSpeaking(); if (ring.on) endRing('stop'); setPhase('idle'); micMode('auto'); try { sound?.suspend(); } catch (e) {} talk.lock?.release?.().catch(() => {}); talk.lock = null; }
     function cancelVoiceMode() { const said = talk.said; stopListening(); talk.said = false; switchView('home'); if (said) showToast('Saved in your chats'); }
@@ -1691,7 +1700,7 @@
       if (p === 'idle' && talk.on && !/microphone|can’t hear/i.test(note || '')) talk.back = setTimeout(() => { if (talk.on && talk.phase === 'idle') ear(); }, 6000); // say what went wrong, then wait for his name again
       if (asleep(was) !== asleep(p)) { if (!asleep(p)) touched = Date.now(); setTimeout(() => { if (es) sayHere(); }); }
     }
-    // Waits for his name. working: he is busy, so only "Joshua, stop" does something. keepText leaves his last answer on the screen for a while.
+    // Waits for his name. working: he is busy, so "Joshua, stop" stops him and anything else goes along with the job. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
       const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (guard.on && !working && Date.now() > guard.hear) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
@@ -1699,12 +1708,12 @@
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
       const mine = () => recognition === r && talk.on, again = ms => { if (!mine() || ended) return; ended = true; dropMic(); talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === (working ? 'thinking' : 'standby')) ear(working, true); }, ms); };
       const lull = (f, ms) => settle(r, () => { if (mine()) f(); }, ms), watch = ms => { if (guard.on && !working) ms = Math.min(ms, Math.max(400, guard.hear - Date.now())); clearTimeout(talk.dog); talk.dog = setTimeout(() => { if (woke < 0) { if (!alive) display.misses++; again(alive ? 200 : Math.min(15000, 500 * 2 ** display.misses)); } }, ms); };
-      const act = () => { if (ended) return; ended = true; const t = rest; micNote('heard ' + t.length); dropMic(); if (working) { if (HUSH.test(t) || /^st[aou]\w{0,4}[.!]*$/i.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } $('voice-status-text').textContent = 'Still working. Say “Joshua, stop” to stop me'; talk.back = setTimeout(() => { if (talk.on && !recognition && talk.phase === 'thinking') ear(true); }, 300); return; } if (t) return heard(t); talk.quiet = 0; listen(); };
+      const act = () => { if (ended) return; ended = true; const t = rest; micNote('heard ' + t.length); dropMic(); if (working) { if (HUSH.test(t) || /^st[aou]\w{0,4}[.!]*$/i.test(t)) { setPhase('thinking', 'Stopping…'); post('/stop'); return; } } if (t) return heard(t); talk.quiet = 0; listen(); };
       watch(6000); r.onstart = r.onaudiostart = () => { if (!alive) { alive = true; display.misses = 0; watch(15000); micNote('hearing'); } }; // a fresh microphone now and then: an iPad can hand back one that hears nothing
       r.onresult = e => {
         alive = true; let from = Math.max(0, woke), t = ''; if (woke < 0) from = Math.max(e.resultIndex || 0, 0); for (let i = from; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
         const c = called(t); if (woke < 0 && c === null) { chars = [...e.results].reduce((n, x) => n + x[0].transcript.length, 0); watch(25000); if (chars > 240) lull(() => again(150), 2500); return; } // talk that is not for him is dropped, never shown or sent
-        if (woke < 0) { woke = from; clearTimeout(talk.dog); touched = Date.now(); if (!working) { setPhase('listening'); chime(); } } rest = c === null ? t.trim() : c;
+        if (woke < 0) { woke = from; talk.hold = working; clearTimeout(talk.dog); touched = Date.now(); if (!working) setPhase('listening'); chime(); } rest = c === null ? t.trim() : c;
         if (!working) { state.voiceTranscriptFinal = rest; state.voiceTranscriptInterim = ''; showHeard(); } lull(rest || working ? act : () => { display.misses = 0; ear(); }, rest ? 1700 : working ? 2200 : 9000); // only his name so far: keep this microphone open for the rest
       };
       r.onerror = e => { error = e.error; };
@@ -1894,7 +1903,7 @@
     function displayCommand(text) {
       if (guard.on) { guardCommand(text); return true; } if (SECURE.test(text)) { OFF.test(text) ? say('Security mode was not on.') : startGuard(); return true; }
       if (soundCommand(text) || alarmCommand(text) || musicCommand(text)) return true;
-      if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); ear(); return true; }
+      if (HUSH.test(text) || /^(ok(ay)?[, ]+)?(good ?bye|bye( bye)?|that'?s all|that'?s it|no,? (thanks|thank you)|thanks|thank you|stop listening)([, ]+(joshua|thanks|thank you))?[.!]?$/i.test(text) && !status.waiting) { if (HUSH.test(text) && (status.running || status.waiting)) post('/stop'); if (status.running && !HUSH.test(text)) { setPhase('thinking', ''); ear(true); } else ear(); return true; }
       if (FRESH.test(text)) { display.chat = ''; display.fresh = true; setPhase('idle', 'New conversation', ''); return true; }
       if (AGAIN.test(text) && display.last) { say(display.last); return true; }
       if (!status.waiting) { display.told = false; display.began = Date.now(); } talk.ready = displayChat(); return false;
@@ -1908,7 +1917,7 @@
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats({ do: 'voice', ...(display.fresh ? { fresh: true } : {}) }); if (!r?.error) display.fresh = false; return r; } // one lasting chat for everything said out loud
     function startDisplay() { // from a tap: only then may a page speak and listen
-      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
+      Object.assign(talk, { on: true, quiet: 0, said: false, after: events.at(-1)?.id || 0, wait: false, joined: false, more: false, stay: false, dead: 0 }); display.misses = 0; stopSpeaking(); talkSound(); ear(); stayAwake(); post('/camera', { do: 'beat', page: PAGE, on: false }); post('/alarms', { do: 'beat' }); if (status.camera?.on && !guard.on) startGuard(true);
     }
     function stayAwake() { navigator.wakeLock?.request('screen').then(l => { talk.lock = l; if (!talk.on) l.release(); }).catch(() => {}); }
     function displaySeen() { if (!talk.on) return; if (document.hidden) { if (['standby', 'listening', 'thinking', 'approve', 'ringing'].includes(talk.phase)) dropMic(); return; } stayAwake(); if (guard.on) openEye().catch(() => {}); talkCheck(); if (talk.phase === 'thinking') ear(true); else if (talk.phase === 'approve' && status.waiting) askOk(status.waiting); else if (['standby', 'listening', 'idle', 'ringing'].includes(talk.phase)) ear(); }
@@ -2601,25 +2610,48 @@
       els.lightboxImg.src = '';
     }
 
-    // ---------- PIN lock for the Camera page and chat history: asks once per browser tab ----------
+    // ---------- PIN lock for the Camera page and chat history: asks again after 10 minutes without use ----------
     let pinState = null, lockThen = null; // null: not known yet, true: a PIN is set, false: none
-    const lockNeeded = () => pinState !== false && !display.on && sessionStorage.getItem('joshua-unlocked') !== '1';
+    const LOCK_AFTER = 6e5, lockUsed = () => { const t = Number(sessionStorage.getItem('joshua-unlocked')), n = Date.now(); return t <= n && n - t < LOCK_AFTER; }; // the time it was last used
+    const lockNeeded = () => pinState !== false && !display.on && !lockUsed(), lockTouch = () => sessionStorage.setItem('joshua-unlocked', String(Date.now()));
     async function lockGate(then) {
       if (pinState === null) { const r = await post('/allowed', {}); if (!r.error) pinState = !!r.pin; }
       if (!lockNeeded()) return then();
       lockThen = then; $('lock-what').textContent = 'The Camera and chat history are locked. Enter your PIN to open them.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
     }
     function lockCancel() { $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; lockThen = null; }
-    async function unlockSubmit(e) { e.preventDefault(); const r = await post('/unlock', { pin: $('lock-pin').value.trim() }); if (r.error) { $('lock-err').textContent = r.error; $('lock-pin').value = ''; return; } sessionStorage.setItem('joshua-unlocked', '1'); $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; const then = lockThen; lockThen = null; then?.(); }
+    async function unlockSubmit(e) { e.preventDefault(); const r = await post('/unlock', { pin: $('lock-pin').value.trim() }); if (r.error) { $('lock-err').textContent = r.error; $('lock-pin').value = ''; return; } lockTouch(); lockTick(); $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; const then = lockThen; lockThen = null; then?.(); }
     const origSwitchView = switchView, origOpenDrawer = openDrawer, origOpenExistingChat = openExistingChat;
     switchView = function (...a) { return (a[0] === 'camera' || a[0] === 'chat') && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
     openDrawer = function (...a) { return lockNeeded() ? lockGate(() => openDrawer(...a)) : origOpenDrawer.apply(this, a); };
     openExistingChat = function (...a) { return lockNeeded() ? lockGate(() => openExistingChat(...a)) : origOpenExistingChat.apply(this, a); };
-    post('/allowed', {}).then(r => { if (!r.error) pinState = !!r.pin; }).catch(() => {});
+    post('/allowed', {}).then(r => { if (!r.error) { pinState = !!r.pin; lockTick(); } }).catch(() => {});
+    // Watching the camera, a chat he is working in, or talking to him counts as use. A page in the background does not.
+    const lockBusy = () => !document.hidden && (state.currentView === 'camera' || (state.currentView === 'chat' && status.running) || (talk.on && ['listening', 'thinking', 'speaking'].includes(talk.phase)));
+    function lockTick(used) {
+      const on = lockNeeded(), was = document.documentElement.classList.contains('pin-locked');
+      if (!on && pinState && (used === true || lockBusy())) lockTouch();
+      if (on === was) return; document.documentElement.classList.toggle('pin-locked', on);
+      if (on) { closeDrawer(); closeLightbox(); closeChatMenu(); closeFolder(); if (state.currentView === 'camera') origSwitchView('home'); if ($('view-chat').contains(document.activeElement)) document.activeElement.blur(); }
+    }
+    for (const [box, home] of [['view-chat', true], ['history-drawer', false]]) { const d = document.createElement('div'); d.className = 'lock-cover'; d.innerHTML = `<p>Locked</p><button type="button" data-open>Enter PIN</button>${home ? '<button type="button" data-home>Home</button>' : ''}`; d.querySelector('[data-open]').onclick = () => lockGate(() => {}); if (home) d.querySelector('[data-home]').onclick = () => switchView('home'); $(box).append(d); }
+    for (const e of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(e, () => lockTick(true), { capture: true, passive: true });
+    for (const e of ['visibilitychange', 'pageshow', 'focus']) addEventListener(e, () => lockTick(), true);
+    setInterval(() => { if (pinState === null && live) post('/allowed', {}).then(r => { if (!r.error) { pinState = !!r.pin; lockTick(); } }); lockTick(); }, 5000); lockTick();
 
     window.addEventListener('DOMContentLoaded', init);
   </script>
-<div id="lock-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(10,11,16,.97);align-items:center;justify-content:center;padding:24px;">
+
+<style>
+  .lock-cover { display: none; }
+  html.pin-locked #view-chat > :not(.lock-cover), html.pin-locked #chat-find-box, html.pin-locked #drawer-chat-list { visibility: hidden !important; }
+  html.pin-locked #view-chat > .lock-cover { position: absolute; inset: 0; z-index: 30; }
+  html.pin-locked .lock-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  html.pin-locked #history-drawer { position: absolute; } html.desk.pin-locked #history-drawer { position: relative; }
+  html.pin-locked #history-drawer > .lock-cover { position: absolute; left: 0; right: 0; bottom: 5rem; height: 9rem; }
+  .lock-cover p { margin: 0; color: #9ca3af; font-size: 13px; }
+  .lock-cover button { min-height: 40px; padding: 0 20px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; font-size: 13px; }
+</style><div id="lock-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(10,11,16,.97);align-items:center;justify-content:center;padding:24px;">
   <form id="lock-form" onsubmit="unlockSubmit(event)" style="width:100%;max-width:300px;text-align:center;">
     <h2 style="color:#fff;font-size:16px;font-weight:600;margin:0 0 6px;">Enter your PIN</h2>
     <p id="lock-what" style="color:#9ca3af;font-size:12px;margin:0 0 16px;line-height:1.5;"></p>
