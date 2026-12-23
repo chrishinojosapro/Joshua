@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com; img-src 'self' data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.trycloudflare.com https://home-hub.tail0c71cb.ts.net; img-src 'self' data:; media-src data:; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
   <link rel="manifest" href="manifest.webmanifest?v=2" />
   <link rel="apple-touch-icon" href="icon-180.png?v=2" />
   <link rel="icon" href="icon-192.png?v=2" />
@@ -1254,6 +1254,7 @@
     const $ = id => document.getElementById(id);
     let es = null, ls = null, live = false, taken = false, chain = Promise.resolve(), events = [], status = {}, logins = [], localLink = false, openSteps = new Set(), shown = 0;
     const AWAY = location.hostname.endsWith('github.io'), PORTAL_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbqBiqjfwjM9hdkwHBuIffT9f4wGt1x/6V8GNGPxj14CWwo2Ek2oQnsl1VbKlUNUmmIsGfFwOqu5naJj9Hcqr5A==', TOKEN = 'joshua_portal_token';
+    const LASTING = 'https://home-hub.tail0c71cb.ts.net';
     const ADDRESS = ['https://api.github.com/repos/chrishinojosapro/Joshua/contents/portal.json?ref=portal-address', 'https://raw.githubusercontent.com/chrishinojosapro/Joshua/portal-address/portal.json'];
     let base = '', finding = null; const keep = { get: () => { try { return localStorage.getItem(TOKEN) || ''; } catch (e) { return ''; } }, set: v => { try { v ? localStorage.setItem(TOKEN, v) : localStorage.removeItem(TOKEN); } catch (e) {} } };
     // Only talk to an address that proves it holds the Portal's own key.
@@ -1267,8 +1268,8 @@
     }
     // GitHub answers its quick lookup only 60 times an hour for a whole house, so that one is kept for when the others are out of date: first the address that worked last, then the plain file, which can be five minutes old.
     let lookedUp = 0; const findPortal = () => finding ??= (async () => {
-      const tried = new Set(), works = async url => { if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url || '') || tried.has(url)) return false; tried.add(url); if (!await isPortal(url)) return false; try { localStorage.setItem('joshua_link', url); } catch (e) {} base = url; return true; };
-      let last = ''; try { last = localStorage.getItem('joshua_link') || ''; } catch (e) {} const known = works(last), files = ADDRESS.filter(a => !a.includes('api.github')), quick = ADDRESS.filter(a => a.includes('api.github'));
+      const tried = new Set(), works = async url => { if (!(url === LASTING || /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url || '')) || tried.has(url)) return false; tried.add(url); if (!await isPortal(url)) return false; try { localStorage.setItem('joshua_link', url); } catch (e) {} base = url; return true; };
+      let last = ''; try { last = localStorage.getItem('joshua_link') || ''; } catch (e) {} if (await works(LASTING)) return base; const known = works(last), files = ADDRESS.filter(a => !a.includes('api.github')), quick = ADDRESS.filter(a => a.includes('api.github'));
       const look = async a => { try { const r = await fetch(a.includes('api.github') ? a : a + '?t=' + Date.now(), { headers: a.includes('api.github') ? { accept: 'application/vnd.github.raw+json' } : {}, cache: 'no-store', signal: AbortSignal.timeout(12000) }); return r.ok ? (await r.json()).url : ''; } catch (e) { return ''; } };
       for (const a of files) { const url = await look(a); if (url !== last && await works(url)) return base; } if (await known) return base;
       if (Date.now() - lookedUp > 90000) { lookedUp = Date.now(); for (const a of quick) if (await works(await look(a))) return base; }
