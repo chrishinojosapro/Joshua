@@ -1743,7 +1743,7 @@
     }
     function startRing(a) {
       const back = ['thinking', 'approve'].includes(talk.phase); talk.turn++; stopSpeaking(); dropMic(); clearTimeout(talk.back); clearTimeout(display.fade); Object.assign(ring, { on: a, began: Date.now(), back, turn: ring.turn + 1, told: false }); micNote('alarm rings'); document.documentElement.classList.add('ringing');
-      setPhase('ringing', a.test ? 'This is how your alarm sounds' : `${a.label ? a.label + ' · ' : ''}Say “Joshua, stop” or “Joshua, snooze”`, a.test ? 'Test' : a.timer ? 'Time’s up' : clockOf(a.first || a.at)); hearRing(); ringOnce(ring.turn);
+      setPhase('ringing', a.test ? 'This is how your alarm sounds' : `${a.label ? a.label + ' · ' : ''}Say “Joshua, stop” or “Joshua, snooze”`, a.test ? 'Test' : a.timer ? 'Time’s up' : clockOf(a.at)); hearRing(); ringOnce(ring.turn);
     }
     // From silence up to the chosen volume, over the chosen time.
     function ringLevel(ms) { const b = ring.set.build * 1000, k = ring.on?.test || !b ? 1 : Math.min(1, Math.max(0, ms / b)); return k ** 1.6 * ring.set.volume / 100; }
@@ -1769,7 +1769,7 @@
     function endRing(how, t = '') {
       const a = ring.on; if (!a) return; if (a.test) how = 'test'; ring.on = null; for (const x of [ring.next, ring.gap, ring.wait]) clearTimeout(x); try { ring.src?.stop(); } catch (e) {} ring.src = null; document.documentElement.classList.remove('ringing'); dropMic(); micNote('alarm ' + how); const now = new Date(), back = () => { if (!ring.back) return false; talk.asked = ''; setPhase('thinking', '', ''); talkCheck(); if (talk.phase === 'thinking') ear(!!status.running); return true; };
       if (how === 'snooze') { const n = whenOf(t, false)?.span || (/(\d+) more/.exec(figures(t))?.[1] || 0) * 6e4, ms = n >= 6e4 && n <= 2 * 36e5 ? n : ring.set.snooze * 6e4, z = { id: newAlarmId(), at: Date.now() + ms, first: a.first || a.at, ...(a.timer ? { timer: true } : {}), ...(a.label ? { label: a.label } : {}) }; ring.list.push(z); tellAlarms({ do: 'snooze', ...z, item: z }); if (!back() && talk.on) say(`Okay, ${spanName(ms)} more.`); return; }
-      if (back()) return; if (!talk.on) return setPhase('idle', 'Tap the screen once to start', ''); if (how === 'missed') { ear(false, true); els.voiceTranscript.textContent = `Your ${clockOf(a.first || a.at)} ${a.timer ? 'timer' : 'alarm'} rang for ${spanName(ring.set.ring * 6e4)}`; return; } if (a.timer || a.test) return ear(); say(now.getHours() >= 4 && now.getHours() < 12 ? `Good morning. It’s ${clockOf(now)}.` : 'Alarm off.');
+      if (back()) return; if (!talk.on) return setPhase('idle', 'Tap the screen once to start', ''); if (how === 'missed') { ear(false, true); els.voiceTranscript.textContent = `Your ${clockOf(a.at)} ${a.timer ? 'timer' : 'alarm'} rang for ${spanName(ring.set.ring * 6e4)}`; return; } if (a.timer || a.test) return ear(); say(now.getHours() >= 4 && now.getHours() < 12 ? `Good morning. It’s ${clockOf(now)}.` : 'Alarm off.');
     }
     // ---------- a spoken yes or no, on the display ----------
     // What he says aloud before he waits. What it really does is read from the request itself, not only from his own description.
