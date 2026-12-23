@@ -419,7 +419,7 @@
     html.display #view-voice div:has(> #voice-transcript) { display: block; min-height: 5.5rem; max-height: 32vh; overflow-y: auto; margin-bottom: 0; flex: none; }
     html.display #voice-transcript { text-align: center; font-size: clamp(22px, 3.4vh, 34px); }
     html.display #view-voice.standby canvas { opacity: .62; }
-    html.display #voice-approve { max-width: 560px !important; } html.display #voice-approve p { font-size: 15px; } html.display #voice-approve button { font-size: 16px; padding: .9rem; }
+    html.display #voice-approve { display: none; } /* the display asks out loud; the full request and its buttons are on the phone and laptop */
     #display-exit { display: none; } html.display.awake #view-voice > #display-exit { display: block; width: auto; max-width: none; margin: 0; left: auto; position: absolute; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 1.25rem); right: 1.25rem; padding: .7rem 1.2rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); background: #16171a; color: #fff; font-size: 14px; }
     html.guarding #view-voice > header::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #f2564b; margin-left: .7rem; }
     html.guarding #view-voice > header { align-items: center; }
@@ -1623,7 +1623,7 @@
       if (!talk.on || talk.sending || !['thinking', 'approve'].includes(talk.phase)) return;
       const w = status.waiting, out = events.filter(e => e.id > talk.after && (e.type === 'answer' || e.type === 'end')).at(-1);
       if (out) { talk.after = out.id; return say(out.text); }
-      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) { dropMic(); askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
+      if (w?.command) { if (talk.asked !== w.id) { talk.asked = w.id; $('voice-approve-text').textContent = w.command; setPhase('approve', '', w.question || ''); if (display.on) { dropMic(); els.voiceTranscript.textContent = okText(w).show; askOk(w); } else speakText('I need your OK for this one. Please check the screen.'); } return; }
       if (w && talk.asked !== w.id) { talk.asked = w.id; return say(w.question); }
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); }
     }
@@ -1776,7 +1776,8 @@
     function okText(w) {
       const c = String(w.command || ''), at = events.findLastIndex(e => e.type === 'approval'), st = at > 0 ? events.slice(0, at).findLast(e => e.type === 'step')?.text : '', line = c.split('\n').map(x => x.trim()).find(x => x && !/^(Google account:|(GET|POST|PUT|PATCH|DELETE) )/.test(x)) || '';
       const what = (/^Allow this command/.test(w.question) ? st || 'run a command' : line).replace(/https?:\/\/\S+/g, 'a link').replace(/\s+/g, ' ').slice(0, 200).replace(/[.:\s]+$/, ''), big = /delete|trash|erase|\b(remove|rm|clear)\w*\b/i.test(c) ? 'This deletes something.' : /messages\/send|drafts\/send|\bsend/i.test(c) ? 'This sends something.' : /change himself/i.test(w.question) ? 'This changes my own code.' : /\b(pay|buy|order|checkout|purchase)\w*\b/i.test(c) ? 'This may spend money.' : '';
-      return { say: `I need your OK. ${what}. ${big} Yes or no?`.replace(/\s+/g, ' '), big: !!big };
+      const n = /^(\d+) emails?:$/m.exec(c), from = [...new Set([...c.matchAll(/^• (.+?): /gm)].map(m => m[1]))], few = from.slice(0, 4), more = from.length > few.length || (n && +n[1] > 8), who = n ? `${n[1]} email${n[1] === '1' ? '' : 's'}${few.length ? ` from ${more ? few.join(', ') + ' and others' : few.length > 1 ? few.slice(0, -1).join(', ') + ' and ' + few.at(-1) : few[0]}` : ''}.` : '';
+      return { say: `I need your OK. ${what}. ${who} ${big} Yes or no?`.replace(/\s+/g, ' '), show: `${what}. ${who}`.trim(), big: !!big };
     }
     // yes, no, always, again, or '' when it was not meant as an answer. Only a short, clear answer counts; later on only with his name, so a television cannot say yes.
     function okAnswer(t, big, late, always) {
