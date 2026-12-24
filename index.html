@@ -230,6 +230,26 @@
 
 #own-buttons { display: flex; flex-wrap: wrap; gap: 8px; } #own-buttons[hidden] { display: none; }
 #own-buttons button { padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: rgba(255,255,255,.92); font-size: 13px; max-width: 100%; overflow-wrap: anywhere; } #own-buttons button:hover { background: rgba(255,255,255,.1); }
+    /* A text file in Files, as one page to type on */
+    #view-files:not(.editing) > .fe, #view-files.editing > :not(.fe):not(.top-wave-glow) { display: none !important; }
+    html.desk #view-files.editing > header.fe > button:first-child { display: flex; }
+    html.desk #fe-title { font-size: 15px !important; letter-spacing: 0 !important; }
+    #fe-back:disabled { opacity: .35; }
+    #fe-page { cursor: text; overscroll-behavior: contain; }
+    #fe-note { outline: none; min-height: 50dvh; padding-bottom: 40dvh; font-size: 17px; line-height: 1.5; color: rgba(255, 255, 255, .95); caret-color: #818cf8; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+    #fe-note > div { min-height: 1.5em; }
+    #fe-note > .ti, #fe-note > .hd { font-weight: 700; font-size: 20px; line-height: 1.35; padding: .3rem 0 .15rem; }
+    #fe-note > .ti { font-size: 26px; letter-spacing: -.01em; padding-top: 0; }
+    #fe-note > .ck, #fe-note > .bu { position: relative; padding: .3rem 0 .3rem 2.25rem; }
+    #fe-note > .bu { padding: .1rem 0 .1rem 1.5rem; }
+    #fe-note > .bu::before { content: '•'; position: absolute; left: .4rem; color: #a3a3a3; }
+    #fe-note > .on { color: #8a8a8a; }
+    #fe-note.plain { font: 14px/1.6 ui-monospace, Menlo, monospace; } html.touch #fe-note.plain { font-size: 16px; }
+    #fe-marks button { position: absolute; left: -.6rem; z-index: 1; width: 2.6rem; height: 2.2rem; display: grid; place-items: center; cursor: pointer; }
+    #fe-marks span { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .42); color: transparent; transition: background-color .15s; }
+    #fe-marks svg { width: 14px; height: 14px; }
+    #fe-marks [aria-checked="true"] span { border-color: transparent; background: linear-gradient(135deg, #7c3aed 0%, #6366f1 50%, #14b8a6 100%); color: #fff; }
+    html.touch #clear-recent-btn { padding: .7rem; margin: -.7rem; }
     /* Laptops and iPads. html.wide fills the window; html.desk (1000px and up) also keeps the menu open beside the page. app-new.js sets both. */
     #side-nav, #home-ask { display: none; }
     html.wide .studio-backdrop { padding: 0; }
@@ -935,7 +955,7 @@
         <h2 id="cam-head" class="hidden font-display font-semibold text-white text-[15px] mt-6 mb-3">What it noticed</h2><div id="cam-list" class="space-y-2.5"></div>
         <button type="button" id="cam-clear" onclick="twice('camclear', this, 'Delete all pictures', () => loadCamera({ do: 'clear' }))" class="hidden mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06]">Delete all pictures</button></div>
     </section>
-    <section id="view-files" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden relative">
+    <section id="view-files" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="filesUp()" aria-label="Back" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide"><span id="fl-title">Files</span></span><button onclick="$('fl-pick').click()" id="fl-add" aria-label="Upload files" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="fl-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
@@ -943,12 +963,10 @@
         <form id="fl-name" onsubmit="saveName(event)" class="hidden flex gap-2 mb-4"><input id="fl-name-text" maxlength="120" aria-label="Name" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Save</button><button type="button" onclick="nameBox()" class="px-4 py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5">Cancel</button></form>
         <div id="fl-up" class="space-y-2.5"></div>
         <div id="fl-list" class="space-y-2.5"></div></div>
-      <div id="fe-box" class="hidden absolute inset-0 z-30 bg-night-bg flex flex-col">
-        <header class="relative z-10 px-5 pt-6 pb-3 flex items-center gap-3"><button type="button" onclick="closeText()" aria-label="Close editor" class="w-10 h-10 shrink-0 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span id="fe-title" class="flex-1 min-w-0 truncate font-display text-[15px] font-semibold text-white tracking-wide"></span><button type="button" onclick="saveText()" class="px-4 py-2 shrink-0 rounded-full bg-white text-[#11131a] text-xs font-semibold hover:bg-gray-100 transition-colors">Save</button></header>
-        <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="fe-msg" class="text-xs text-night-muted mt-1 mb-3" role="status"></p>
-          <div id="fe-ticks" class="space-y-2 mb-4"></div>
-          <textarea id="fe-text" aria-label="Text of the file" spellcheck="false" oninput="editChanged()" class="w-full min-h-[240px] bg-night-card border border-night-border rounded-[20px] px-4 py-3 text-[13.5px] text-white leading-relaxed focus:outline-none focus:border-indigo-400"></textarea></div>
-      </div>
+      <!-- one text file, as a page to type on -->
+      <header class="fe relative z-10 px-5 pt-6 pb-3 flex items-center gap-2"><button type="button" onclick="closeText()" aria-label="Back to the files" class="w-10 h-10 shrink-0 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span id="fe-title" class="flex-1 min-w-0 truncate px-1 font-display text-[15px] font-semibold text-white tracking-wide"></span><button type="button" id="fe-back" onpointerdown="event.preventDefault()" onclick="feUndo()" aria-label="Undo" class="w-10 h-10 shrink-0 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4.5 9.5 9 5M5 9.5h9a5.5 5.5 0 010 11h-3" /></svg></button><button type="button" id="fe-list" onpointerdown="event.preventDefault()" onclick="feCheck()" aria-label="Checklist" class="w-10 h-10 shrink-0 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.5 7l1.8 1.8L8.5 5.5M3.5 16.5l1.8 1.8 3.2-3.3M12 7.5h8.5M12 17h8.5" /></svg></button></header>
+      <div id="fe-page" class="fe relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6" onclick="fePage(event)"><p id="fe-when" role="status" class="text-xs text-night-muted text-center mt-1 mb-4"></p>
+        <div class="relative"><div id="fe-marks"></div><div id="fe-note" role="textbox" aria-multiline="true" aria-label="Note" contenteditable="true" autocapitalize="sentences" spellcheck="true"></div></div></div>
     </section>
     <!-- ALARMS -->
     <section id="view-alarms" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
@@ -2146,31 +2164,89 @@
         return `<div class="rounded-[20px] bg-night-card border border-night-border"><div class="flex items-center gap-1 pr-2"><button onclick="${f.dir ? `enterFolder(${i})` : `openText(${i})`}" class="flex-1 min-w-0 flex items-center gap-3 pl-4 py-3 text-left"><svg class="w-5 h-5 shrink-0 ${f.dir ? 'text-teal-300' : 'text-white/70'}" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${f.dir ? IC.dir : IC.file}" /></svg><span class="flex-1 min-w-0"><span class="block text-[13.5px] text-white/95 truncate">${escapeHtml(f.name)}</span><span class="block text-[11px] text-night-muted">${f.dir ? 'Folder' : `${bytes(f.size)} · ${escapeHtml(new Date(f.t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}`}</span></span></button>${keep ? '' : `<button onclick="showFile(${i})" aria-expanded="${open}" aria-label="More for ${escapeHtml(f.name)}" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="18" cy="12" r="1.6" /></svg></button>`}</div>${open ? `<div class="px-4 pb-3 flex flex-wrap gap-2">${f.dir ? '' : `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="${pill}">Open</a><a href="${escapeHtml(url)}?save" target="_blank" rel="noopener noreferrer" class="${pill}">Download</a>`}<button onclick="nameBox(${i})" class="${pill}">Rename</button><button onclick="removeFile(${i}, this)" class="${pill} text-red-300">${sureFile === f.name ? 'Delete forever?' : 'Delete'}</button></div>` : ''}</div>`;
       }).join('') || (drive.on ? '<p class="text-xs text-night-muted px-1 py-1">Nothing here yet.</p>' : '');
     }
-    const enterFolder = i => { nameBox(); loadFiles({}, inside(drive.items[i].name)); };
-    // ---------- text files: open, tick and edit ----------
-    const EDITABLE = /\.(txt|md|csv|json|log)$/i, TICK = /\[[ xX]\]/; let edit = null; // the file open in the editor: { rel, t, text }
+    // ---------- text files, as one clean page to type on, like Notes ----------
+    // Each line of the file is one line of the page. Ticks, bullets and headings are kept in data-pre, exactly as the file has them, so a line nobody touched goes back unchanged.
+    const EDITABLE = /\.(txt|md|csv|json|log)$/i, CHECK = /^(\s*(?:[-*]\s+)?\[)([ xX])(\](?:\s|$))/, BULLET = /^\s*[-*•]\s+/, HEAD = /^#{1,3}\s+/;
+    let edit = null; // { rel, name, v, text (as saved), t, old, rich, undo, at, saving, bad }
+    const feLines = () => [...$('fe-note').children], feWords = d => { const s = d.textContent; return edit?.nbsp ? s : s.replace(/\u00a0/g, ' '); }, feText = () => feLines().map(d => (d.dataset.pre || '') + feWords(d)).join('\n');
     async function openText(i) {
-      const f = drive.items[i]; if (!f || f.dir || !EDITABLE.test(f.name)) return showFile(i); const rel = inside(f.real || f.name);
-      const r = await post('/files', { do: 'read', path: drive.path, item: rel }); if (r.error) return showToast(r.error);
-      edit = { rel, t: r.t, text: r.text }; $('fe-title').textContent = f.name; $('fe-text').value = r.text; $('fe-msg').textContent = ''; renderTicks(); $('fe-box').classList.remove('hidden');
+      const f = drive.items[i]; if (!f || f.dir || !EDITABLE.test(f.name)) return showFile(i); const rel = inside(f.real || f.name), r = await post('/files', { do: 'read', path: drive.path, item: rel });
+      if (r.error) { showToast(r.error); if (openFile !== f.name) showFile(i); return; }
+      nameBox(); edit = { rel, v: r.v, text: r.text, t: r.t, old: !!r.old, rich: /\.(txt|md)$/i.test(f.name) && !r.old, nbsp: r.text.includes('\u00a0'), undo: [], at: null, bad: '' };
+      $('fe-title').textContent = f.name.replace(/\.(txt|md)$/i, ''); $('fe-note').contentEditable = String(!r.old); $('fe-note').classList.toggle('plain', !edit.rich); $('fe-list').classList.toggle('hidden', !edit.rich); $('fe-back').classList.toggle('hidden', r.old); $('view-files').classList.add('editing'); $('fe-page').scrollTop = 0; feRender(r.text);
     }
-    function editChanged() { renderTicks(); $('fe-msg').textContent = 'Not saved yet.'; }
-    // Lines that start with [ ] or [x] show as tick boxes; tapping one ticks it in the text.
-    function renderTicks() {
-      const lines = $('fe-text').value.split('\n'), rows = lines.map((l, i) => ({ l, i })).filter(x => /^\s*\[[ xX]\] /.test(x.l));
-      $('fe-ticks').innerHTML = rows.map(({ l, i }) => { const on = /\[[xX]\]/.test(l); return `<button type="button" onclick="tickLine(${i})" class="w-full flex items-center gap-3 px-4 py-3 rounded-[20px] bg-night-card border border-night-border text-left"><span class="w-5 h-5 shrink-0 rounded-md border border-white/40 flex items-center justify-center text-[11px] ${on ? 'bg-white text-[#11131a]' : ''}">${on ? '✓' : ''}</span><span class="flex-1 min-w-0 text-[13.5px] ${on ? 'line-through text-white/50' : 'text-white/95'}">${escapeHtml(l.replace(/^\s*\[[ xX]\] /, ''))}</span></button>`; }).join('');
+    function feSet(d, line) { const m = edit.rich ? CHECK.exec(line) || BULLET.exec(line) || HEAD.exec(line) : null, pre = m ? m[0] : '', c = CHECK.exec(pre), words = line.slice(pre.length); d.dataset.pre = pre; d.className = c ? c[2] === ' ' ? 'ck' : 'ck on' : BULLET.test(pre) ? 'bu' : HEAD.test(pre) ? 'hd' : ''; if (words) d.textContent = words; else d.replaceChildren(document.createElement('br')); return d; }
+    const feLine = line => feSet(document.createElement('div'), line);
+    function feRender(text, at) { $('fe-note').replaceChildren(...text.split('\n').map(feLine)); if (at) fePut(at); feMarks(); feWhen(); }
+    function feWhen(text) { if (!edit) return; const d = new Date(edit.t); $('fe-when').textContent = text || edit.bad || (edit.old ? 'This file uses an older format, so you can only read it here.' : `${d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`); $('fe-back').disabled = !edit.undo.length; }
+    // The round ticks lie beside the text, not in it, so they never get in the way of typing.
+    function feMarks() {
+      if (!edit) return; const ls = feLines(), box = $('fe-marks'), rows = ls.map((d, i) => [d, i]).filter(([d]) => d.classList.contains('ck')); ls.forEach((d, i) => d.classList.toggle('ti', edit.rich && i === 0 && !d.classList.contains('ck') && !d.classList.contains('bu') && d.textContent.length < 90));
+      while (box.children.length > rows.length) box.lastChild.remove(); while (box.children.length < rows.length) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'checkbox'); b.innerHTML = '<span><svg fill="none" stroke="currentColor" stroke-width="3.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.5 12.5l4.5 4.5 8.5-10" /></svg></span>'; b.onpointerdown = e => e.preventDefault(); b.onclick = () => feTick(+b.dataset.i); box.append(b); }
+      rows.forEach(([d, i], k) => { const b = box.children[k]; b.dataset.i = i; b.style.top = d.offsetTop + 'px'; b.setAttribute('aria-checked', String(d.classList.contains('on'))); b.setAttribute('aria-label', d.textContent || 'Empty item'); });
     }
-    function tickLine(i) {
-      const ls = $('fe-text').value.split('\n'); ls[i] = TICK.test(ls[i]) ? ls[i].replace(TICK, m => m === '[ ]' ? '[x]' : '[ ]') : ls[i]; $('fe-text').value = ls.join('\n'); editChanged();
+    // where the typing mark is, as a line and a place in it
+    function feSpot(node, off) { const n = $('fe-note'); if (node === n) { const l = feLines(); return off < l.length ? [off, 0] : [l.length - 1, l.at(-1)?.textContent.length || 0]; } let d = node; while (d && d.parentNode !== n) d = d.parentNode; if (!d) return null; const r = document.createRange(); r.selectNodeContents(d); r.setEnd(node, off); return [feLines().indexOf(d), r.toString().length]; }
+    function feSel() { const s = getSelection(); if (!s.rangeCount || !$('fe-note').contains(s.anchorNode)) return null; const r = s.getRangeAt(0), a = feSpot(r.startContainer, r.startOffset), b = feSpot(r.endContainer, r.endOffset); return a && b ? [a, b] : null; }
+    function fePut([i, off]) { const d = feLines()[Math.min(i, feLines().length - 1)]; if (!d) return; const r = document.createRange(), w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT); let n, left = off, last = null; while ((n = w.nextNode())) { last = n; if (left <= n.length) break; left -= n.length; } if (n || last) r.setStart(n || last, n ? left : last.length); else r.setStart(d, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); const y = d.getBoundingClientRect(), p = $('fe-page').getBoundingClientRect(); if (y.bottom > p.bottom - 20 || y.top < p.top) d.scrollIntoView({ block: 'nearest' }); }
+    function feKeep(big) { const e = edit, now = Date.now(), text = feText(); if (e.undo.at(-1)?.text !== text && (big || now - (e.kept || 0) > 1200 || !e.undo.length)) { e.undo.push({ text, at: feSel()?.[0] }); if (e.undo.length > 100) e.undo.shift(); } e.kept = big ? 0 : now; }
+    function feUndo() { const e = edit; if (!e) return; const now = feText(); let u; while ((u = e.undo.pop()) && u.text === now); if (!u) return feWhen(); const on = document.activeElement === $('fe-note'); feRender(u.text, on ? u.at || [0, 0] : null); e.kept = 0; feLater(); }
+    function feLater() { const e = edit; if (!e) return; feWhen(); clearTimeout(e.timer); e.timer = setTimeout(() => feSave(e), 700); }
+    function feTick(i) { const d = feLines()[i]; if (!d) return; feKeep(true); const on = !d.classList.contains('on'); d.dataset.pre = d.dataset.pre.replace(CHECK, (m, a, b, c) => a + (on ? 'x' : ' ') + c); d.classList.toggle('on', on); feMarks(); feSave(edit); }
+    // Puts text in place of what is selected, over several lines when needed.
+    function fePlace(text, [a, b]) {
+      const ls = feLines(), first = ls[a[0]], last = ls[b[0]], pre = first.dataset.pre || '', head = feWords(first).slice(0, a[1]), tail = feWords(last).slice(b[1]), parts = text.replace(/\r\n?/g, '\n').split('\n'); for (let k = a[0] + 1; k <= b[0]; k++) ls[k].remove();
+      if (parts.length === 1) { feSet(first, pre + head + parts[0] + tail); fePut([a[0], head.length + parts[0].length]); } else { feSet(first, pre + head + parts[0]); const more = parts.slice(1).map((p, k) => feLine(p + (k === parts.length - 2 ? tail : ''))); first.after(...more); const end = more.at(-1); fePut([a[0] + more.length, Math.max(0, end.textContent.length - tail.length)]); }
+      feMarks(); feLater();
     }
-    async function saveText() {
-      if (!edit) return; const text = $('fe-text').value; $('fe-msg').textContent = 'Saving…';
-      const r = await post('/files', { do: 'write', path: drive.path, item: edit.rel, text, t: edit.t }); if (r.error) { $('fe-msg').textContent = r.error; return; }
-      edit.t = r.t; edit.text = text; $('fe-msg').textContent = 'Saved.'; showToast('Saved');
+    function feReturn(sel) {
+      if (sel[0][0] !== sel[1][0] || sel[0][1] !== sel[1][1]) { fePlace('', sel); sel = feSel() || [sel[0], sel[0]]; } const [i, off] = sel[0], d = feLines()[i], words = feWords(d), pre = d.dataset.pre || '', list = d.classList.contains('ck') || d.classList.contains('bu');
+      if (list && !words) { feSet(d, ''); fePut([i, 0]); } else { const next = list ? pre.replace(CHECK, '$1 $3').replace(/\]$/, '] ') : ''; feSet(d, pre + words.slice(0, off)); d.after(feLine(next + words.slice(off))); fePut([i + 1, 0]); }
+      feMarks(); feLater();
     }
-    function closeText() {
-      if (edit && $('fe-text').value !== edit.text && !confirm('Close without saving your changes?')) return; edit = null; $('fe-box').classList.add('hidden');
+    function feJoin(i) { const ls = feLines(), a = ls[i], b = ls[i + 1]; if (!a || !b) return; const n = feWords(a).length; feSet(a, (a.dataset.pre || '') + feWords(a) + feWords(b)); b.remove(); fePut([i, n]); feMarks(); feLater(); }
+    function feBefore(e) {
+      if (!edit || edit.old) return e.preventDefault(); const k = e.inputType, sel = feSel(); if (/^format|List$|HorizontalRule$/.test(k)) return e.preventDefault(); if (k === 'historyUndo') { e.preventDefault(); return feUndo(); } if (k === 'historyRedo') return e.preventDefault(); if (!sel) return;
+      const [a, b] = sel, many = a[0] !== b[0], one = !many && a[1] === b[1], len = feWords(feLines()[a[0]]).length; if (k === 'insertCompositionText') { if (!edit.composing) { edit.composing = true; feKeep(); } return; }
+      if (k === 'insertParagraph' || k === 'insertLineBreak') { e.preventDefault(); feKeep(true); return feReturn(sel); }
+      if (k === 'insertFromPaste' || k === 'insertFromDrop' || k === 'insertFromYank') { e.preventDefault(); const t = e.dataTransfer?.getData('text/plain') || e.data || ''; if (t) { feKeep(true); fePlace(t, sel); } return; }
+      if (/^delete/.test(k) && one && /Backward$/.test(k) && a[1] === 0) { e.preventDefault(); feKeep(true); const d = feLines()[a[0]]; if (d.dataset.pre) { d.dataset.pre = ''; d.className = ''; fePut(a); feMarks(); feLater(); } else if (a[0]) feJoin(a[0] - 1); return; }
+      if (/^delete/.test(k) && one && /Forward$/.test(k) && a[1] === len) { e.preventDefault(); feKeep(true); return feJoin(a[0]); }
+      if (many) { e.preventDefault(); feKeep(true); return fePlace(/^insert/.test(k) ? e.data || e.dataTransfer?.getData('text/plain') || '' : '', sel); }
+      feKeep();
     }
+    function feInput() {
+      if (!edit) return; edit.composing = false; const n = $('fe-note'); if (!n.children.length || [...n.childNodes].some(x => x.nodeName !== 'DIV') || n.querySelector(':scope > div div')) { const at = feSel()?.[0]; feRender([...n.childNodes].map(x => (x.dataset?.pre || '') + (x.nodeName === 'BR' ? '' : (x.innerText ?? x.textContent).replace(/\n$/, ''))).join('\n'), at || [0, 0]); }
+      const sel = feSel(), d = sel && feLines()[sel[0][0]]; if (d && edit.rich && !d.dataset.pre) { const m = /^(\[ ?\]|[-*])[ \u00a0]/.exec(d.textContent); if (m) { feSet(d, (m[1][0] === '[' ? '[ ] ' : m[0].replace(/\u00a0/, ' ')) + feWords(d).slice(m[0].length)); fePut([sel[0][0], Math.max(0, sel[0][1] - m[0].length)]); } }
+      feMarks(); feLater();
+    }
+    function feCheck() { // the checklist button: turns the lines you are on into items, or back
+      if (!edit?.rich) return; feKeep(true); let sel = feSel(); if (!sel) { const ls = feLines(); let last = ls.at(-1); if (feWords(last).trim() || last.dataset.pre) { last.after(feLine('')); last = feLines().at(-1); } $('fe-note').focus(); const i = feLines().indexOf(last); sel = [[i, 0], [i, 0]]; }
+      const ls = feLines().slice(sel[0][0], sel[1][0] + 1), off = ls.every(d => d.classList.contains('ck')); for (const d of ls) feSet(d, (off ? '' : '[ ] ') + feWords(d)); fePut(sel[1]); feMarks(); feLater();
+    }
+    function fePage(e) { if (!edit || edit.old || !['fe-page', 'fe-when'].includes(e.target.id)) return; const l = feLines(); $('fe-note').focus(); fePut([l.length - 1, l.at(-1).textContent.length]); } // a tap below the text goes to its end
+    // Two sets of changes to the same text, Joshua's and the owner's, become one; where both changed the same lines, both are kept.
+    function feMerge(base, mine, theirs) {
+      const B = base.split('\n'), cut = t => { const x = t.split('\n'), m = Array.from({ length: B.length + 1 }, () => new Uint16Array(x.length + 1)), out = []; for (let i = B.length - 1; i >= 0; i--) for (let j = x.length - 1; j >= 0; j--) m[i][j] = B[i] === x[j] ? m[i + 1][j + 1] + 1 : Math.max(m[i + 1][j], m[i][j + 1]); let i = 0, j = 0; while (i < B.length || j < x.length) { if (i < B.length && j < x.length && B[i] === x[j]) { i++; j++; continue; } const h = { from: i, to: i, put: [] }; while ((i < B.length || j < x.length) && !(i < B.length && j < x.length && B[i] === x[j])) if (j >= x.length || (i < B.length && m[i + 1][j] >= m[i][j + 1])) h.to = ++i; else h.put.push(x[j++]); out.push(h); } return out; };
+      const p = cut(mine), q = cut(theirs), out = []; let i = 0; while (i <= B.length) { const a = p[0]?.from === i ? p.shift() : null, b = q[0]?.from === i ? q.shift() : null; if (!a && !b) { if (i < B.length) out.push(B[i]); i++; continue; } let to = Math.max(a?.to ?? i, b?.to ?? i), x = a ? [...a.put] : [], y = b ? [...b.put] : []; for (let more = true; more;) { more = false; if (p[0] && p[0].from < to) { x.push(...p[0].put); to = Math.max(to, p.shift().to); more = true; } if (q[0] && q[0].from < to) { y.push(...q[0].put); to = Math.max(to, q.shift().to); more = true; } } out.push(...x, ...y.filter(l => !x.includes(l))); if (to === i) { if (i < B.length) out.push(B[i]); i++; } else i = to; } return out.join('\n');
+    }
+    function feTake(text) { const at = document.activeElement === $('fe-note') ? feSel()?.[0] : null, was = at && feLines()[at[0]]?.textContent; feRender(text); if (at) { const l = feLines(); let i = at[0]; for (let k = 0; k < l.length; k++) { const j = [at[0] + k, at[0] - k].find(j => l[j]?.textContent === was); if (j !== undefined) { i = j; break; } } fePut([i, at[1]]); } }
+    async function feSave(e) {
+      if (!e || e.old) return true; if (e.saving) { await e.saving; return feSave(e); } clearTimeout(e.timer); const text = edit === e ? feText() : e.last ?? e.text; if (text === e.text) return true;
+      e.saving = (async () => {
+        let send = text; for (let k = 0; k < 5; k++) { const r = await post('/files', { do: 'write', path: drive.path, item: e.rel, text: send, v: e.v });
+          if (r.changed) { const g = await post('/files', { do: 'read', path: drive.path, item: e.rel }); if (g.error || g.old) return g.error || 'Not saved'; const now = edit === e ? feText() : send, all = feMerge(e.text, now, g.text); e.v = g.v; e.text = g.text; e.t = g.t; if (edit === e) feTake(all); send = all; if (send === e.text) return ''; continue; }
+          if (r.error) return r.error; e.v = r.v; e.text = send; e.t = r.t; return ''; } return 'Not saved'; })();
+      const bad = await e.saving; e.saving = null; e.bad = bad ? `Not saved yet. ${bad}` : ''; if (edit === e) { feWhen(); if (bad) { clearTimeout(e.timer); e.timer = setTimeout(() => feSave(e), 8000); } } return !bad;
+    }
+    async function closeText() { const e = edit; if (!e) return; if (!await feSave(e) && !confirm('Your last changes could not be saved. Go back without them?')) return; clearTimeout(e.timer); edit = null; $('fe-note').blur(); $('view-files').classList.remove('editing'); loadFiles(); }
+    async function feFresh() { // what Joshua or another screen changed shows up by itself
+      const e = edit; if (!e || e.old || document.hidden || state.currentView !== 'files' || e.saving || e.composing) return; if (feText() !== e.text) return; const r = await post('/files', { do: 'read', path: drive.path, item: e.rel }); if (edit !== e || r.error || r.old || e.saving || r.v === e.v || feText() !== e.text) return; e.v = r.v; e.text = r.text; e.t = r.t; feTake(r.text);
+    }
+    setInterval(feFresh, 8000); document.addEventListener('visibilitychange', () => document.hidden ? feSave(edit) : feFresh());
+    { const n = $('fe-note'); n.addEventListener('beforeinput', feBefore); n.addEventListener('input', feInput); n.addEventListener('compositionend', feInput); n.addEventListener('blur', () => feSave(edit)); n.addEventListener('copy', e => feCopy(e)); n.addEventListener('cut', e => { if (feCopy(e) && !edit.old) { const s = feSel(); feKeep(true); fePlace('', s); } }); n.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); feUndo(); } }); new ResizeObserver(feMarks).observe(n); }
+    function feCopy(e) { const s = feSel(); if (!s) return false; const ls = feLines().slice(s[0][0], s[1][0] + 1); e.clipboardData.setData('text/plain', ls.map((d, k) => { const w = feWords(d), to = k === ls.length - 1 ? s[1][1] : w.length, from = k ? 0 : s[0][1]; return (k || (from === 0 && ls.length > 1) ? d.dataset.pre || '' : '') + w.slice(from, to); }).join('\n')); e.preventDefault(); return true; }
+    const enterFolder = i => { nameBox(); loadFiles({}, inside(drive.items[i].name)); };
     function showFile(i) { const n = drive.items[i].name; openFile = openFile === n ? '' : n; sureFile = ''; renderFiles(); }
     function removeFile(i, b) { const n = drive.items[i].name, real = drive.items[i].real || n; if (sureFile !== n) { sureFile = n; clearTimeout(sureT); sureT = setTimeout(() => { if (sureFile === n) { sureFile = ''; renderFiles(); } }, 5000); renderFiles(); return; } sureFile = ''; b.disabled = true; loadFiles({ do: 'delete', item: inside(real) }).then(r => { if (!r.error) showToast('Deleted'); }); }
     function nameBox(what) { naming = what === undefined ? null : what === 'new' ? { new: true } : { item: drive.items[what].name, real: drive.items[what].real || drive.items[what].name }; $('fl-name').classList.toggle('hidden', !naming); if (naming) { const t = $('fl-name-text'); t.placeholder = naming.new ? 'Folder name' : 'New name'; t.value = naming.item || ''; t.focus(); } }
