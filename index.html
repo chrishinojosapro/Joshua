@@ -250,6 +250,12 @@
     #fe-marks svg { width: 14px; height: 14px; }
     #fe-marks [aria-checked="true"] span { border-color: transparent; background: linear-gradient(135deg, #7c3aed 0%, #6366f1 50%, #14b8a6 100%); color: #fff; }
     html.touch #clear-recent-btn { padding: .7rem; margin: -.7rem; }
+
+    /* signing in to a site by hand */
+    #sg-pic { display: block; width: 100%; margin: 0 auto; background: #fff; border: 1px solid rgba(255, 255, 255, .15); border-radius: 16px; touch-action: none; outline: 0; }
+    #sg-pic:focus-visible { box-shadow: 0 0 0 2px #818cf8; }
+    #sg-start.hidden, #sg-live.hidden, #sg-form.hidden { display: none; }
+    html.touch #sg-url, html.touch #sg-pin, html.touch #sg-text { font-size: 16px; }
     /* Laptops and iPads. html.wide fills the window; html.desk (1000px and up) also keeps the menu open beside the page. app-new.js sets both. */
     #side-nav, #home-ask { display: none; }
     html.wide .studio-backdrop { padding: 0; }
@@ -902,7 +908,30 @@
         <input id="pw-search" type="search" oninput="renderLogins()" aria-label="Search passwords" placeholder="Search passwords" autocomplete="off" class="hidden w-full bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400 mb-4" />
         <div id="pw-list" class="space-y-2.5"></div>
         <div id="pw-usb" class="hidden mt-4 text-xs text-night-muted leading-relaxed rounded-[20px] bg-night-card border border-night-border px-4 py-3"></div>
-        <button id="pw-forget" onclick="forgetSites(this)" class="mt-6 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Sign the browser out of all websites</button>
+        <button onclick="openSignin()" class="mt-6 w-full py-2.5 rounded-full bg-white/10 text-white text-xs font-semibold hover:bg-white/15 transition-colors">Sign in to a site yourself</button>
+        <button id="pw-forget" onclick="forgetSites(this)" class="mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06] transition-colors">Sign the browser out of all websites</button>
+      </div>
+    </section>
+
+    <!-- SIGN IN TO A SITE -->
+    <section id="view-signin" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+      <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('passwords')" aria-label="Back to passwords" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Sign in to a site</span><button id="sg-done" onclick="sgDone()" class="px-4 py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95 transition-all" style="visibility:hidden">Done</button></header>
+      <div id="sg-body" class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6">
+        <form id="sg-start" onsubmit="sgOpen(event)" class="space-y-3">
+          <p id="sg-what" class="text-xs text-night-muted leading-relaxed mt-2"></p>
+          <div id="sg-form" class="space-y-3">
+            <input id="sg-url" aria-label="Website" placeholder="Website, like google.com" autocapitalize="off" spellcheck="false" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" />
+            <input id="sg-pin" type="password" inputmode="numeric" aria-label="Your PIN" placeholder="Your PIN" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" />
+            <button id="sg-go" class="w-full py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Open with Face ID</button>
+          </div>
+        </form>
+        <div id="sg-live" class="hidden">
+          <canvas id="sg-pic" tabindex="0" role="img" aria-label="The Portal’s browser. Tap to click, drag to scroll."></canvas>
+          <form onsubmit="event.preventDefault();sgType()" class="flex gap-2 mt-4"><input id="sg-text" aria-label="Text to type in the browser. Tap a box in the picture first." placeholder="Tap a box, type here" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button type="button" id="sg-eye" onclick="sgEye()" aria-pressed="false" class="px-4 rounded-full bg-white/10 text-white text-xs font-semibold">Hide</button><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Type</button></form>
+          <div id="sg-keys" class="grid grid-cols-3 gap-2 mt-3"></div>
+        </div>
+        <p id="sg-err" role="alert" class="text-xs text-red-300 text-center mt-3"></p>
       </div>
     </section>
 
@@ -2100,7 +2129,7 @@
     // ---------- Joshua's own changes: his look and home buttons, and the way back ----------
     let mine = { sig: '', look: '', buttons: [] };
     // His look is off while something is being approved, in Settings and under Passwords, so it can never hide or disguise what those say.
-    function applyLook() { let s = $('own-look'); if (!s) { s = document.createElement('style'); s.id = 'own-look'; document.head.appendChild(s); } const t = status.waiting?.command || !els.settingsModal.classList.contains('hidden') || state.currentView === 'passwords' || !live ? '' : mine.look || ''; if (s.textContent !== t) s.textContent = t; }
+    function applyLook() { let s = $('own-look'); if (!s) { s = document.createElement('style'); s.id = 'own-look'; document.head.appendChild(s); } const t = status.waiting?.command || !els.settingsModal.classList.contains('hidden') || ['passwords', 'signin'].includes(state.currentView) || !live ? '' : mine.look || ''; if (s.textContent !== t) s.textContent = t; }
     setInterval(applyLook, 400);
     async function loadMine(b = {}) {
       const r = await post('/mine', b); if (r.error) { if (b.do) showToast(r.error); return r; } mine = r; applyLook();
@@ -2319,6 +2348,54 @@
     async function saveAuto(e) { e.preventDefault(); const r = await loadAutos({ do: 'save', id: editAuto?.id, name: $('au-name').value, instructions: $('au-text').value, repeat: plan.repeat, days: plan.days, time: $('au-time').value, hours: $('au-hours').value, date: $('au-date').value }); if (r.error) { $('au-err').textContent = r.error; return; } closeAuto(); showToast('Automation saved'); }
     function deleteAuto(b) { const id = editAuto?.id; twice('auto', b, 'Delete', async () => { const r = await loadAutos({ do: 'delete', id }); if (r.error) $('au-err').textContent = r.error; else { closeAuto(); showToast('Automation deleted'); } }); }
 
+    // ---------- signing in to a site by hand ----------
+    // The Portal's own browser in a window with nothing controlling it. Pictures, taps and letters are scrambled with a key only this device and the Portal have.
+    const sg = { on: null, key: null, n: 0, acts: [], busy: null };
+    const SG_OVER = { done: 'Done. Joshua can use this sign-in on the Portal.', closed: 'The browser window was closed. Joshua can use the sign-ins you made on the Portal.', idle: 'The window closed because nothing happened for 5 minutes.', time: 'The window closed after 20 minutes. Open it again if you need more time.', low: 'The Portal ran low on memory, so the window closed. Try again in a few minutes.', replaced: 'The window was opened again on another device or page.', failed: 'The browser on the Portal stopped. Try again in a minute.' };
+    function openSignin() { switchView('signin'); if (!sg.on) sgStart(); }
+    function sgStart(say) {
+      sg.on = null; sg.key = null; sg.acts = []; const ok = phoneOk(); $('sg-live').classList.add('hidden'); $('sg-start').classList.remove('hidden'); $('sg-done').style.visibility = 'hidden'; $('sg-form').classList.toggle('hidden', !ok); $('sg-pin').value = $('sg-text').value = ''; $('sg-err').textContent = '';
+      $('sg-what').textContent = say || (ok ? 'This opens the Portal’s browser for you, with nothing controlling it. Sign in, press Done, and Joshua stays signed in there. Your Mac’s browser has its own sign-ins.' : AWAY ? 'Approve this device under Passwords first. What you type here can then only be read by your Portal.' : 'Open Joshua on your public page, on a device you approved, to use this. At home this page is not scrambled, so nothing private is typed here.'); if (ok) getReady();
+    }
+    function sgSize() { // a page needs 500 points in width; a phone shows that a little smaller
+      const box = $('sg-body').getBoundingClientRect(), wide = Math.min(1100, box.width - 40), tall = Math.max(300, box.height - 170), w = Math.round(Math.max(500, wide)), h = Math.round(Math.max(420, Math.min(1400, tall * w / wide))); return { w, h, z: Math.min(1.5, Math.max(1, (devicePixelRatio || 1) * wide / w), Math.sqrt(1.3e6 / (w * h)) < 1 ? 1 : Math.sqrt(1.3e6 / (w * h))) };
+    }
+    async function sgOpen(e) {
+      e.preventDefault(); const pin = $('sg-pin').value.trim(), say = t => { $('sg-err').textContent = t; }; if (!/^\d{6,12}$/.test(pin)) return say('Your PIN is 6 to 12 digits.'); if (typeof DecompressionStream === 'undefined') return say('This browser is too old for this. Update it, or use another device.'); say('');
+      const raw = crypto.getRandomValues(new Uint8Array(32)), size = sgSize(), go = $('sg-go'); go.disabled = true; go.textContent = 'Opening the browser…'; const r = await sendSecret({ kind: 'signin', pin, k: b64(raw), url: $('sg-url').value.trim(), ...size }); go.disabled = false; go.textContent = 'Open with Face ID'; $('sg-pin').value = '';
+      if (r.error || !r.id) { say(r.error || 'The browser did not open. Try again.'); getReady(); return; }
+      sg.key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); raw.fill(0); sg.n = 0; sg.acts = []; sg.on = r; const c = $('sg-pic'); c.width = r.w; c.height = r.h; c.style.aspectRatio = `${r.w}/${r.h}`; c.style.maxWidth = Math.round(r.w / r.z) + 'px'; $('sg-start').classList.add('hidden'); $('sg-live').classList.remove('hidden'); $('sg-done').style.visibility = ''; $('sg-done').disabled = false; $('sg-done').textContent = 'Done'; sgLook(r);
+    }
+    async function sgLook(s) {
+      let v = 0, bad = 0; const g = $('sg-pic').getContext('2d'), T = 64, cols = Math.ceil(s.w / T);
+      while (sg.on === s) {
+        const stop = new AbortController(), t = setTimeout(() => stop.abort(), 35000), r = await post('/signin', { do: 'look', id: s.id, v }, stop.signal); clearTimeout(t); if (sg.on !== s) return;
+        if (r.over) { sgStart(SG_OVER[r.over] || SG_OVER.closed); if (state.currentView !== 'signin') showToast('The sign-in window closed'); return; }
+        if (r.error) { if (++bad > 3) $('sg-err').textContent = 'The connection dropped. Trying again…'; await new Promise(k => setTimeout(k, Math.min(5000, 500 * bad))); continue; } if (bad) { bad = 0; $('sg-err').textContent = ''; }
+        if (r.d) try {
+          const b = un64(r.d), plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: utf('down|' + s.id) }, sg.key, b.slice(12)), all = new Uint8Array(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+          const view = new DataView(all.buffer), n = view.getUint32(4, true); let at = 8 + n * 2; for (let i = 0; i < n; i++) { const k = view.getUint16(8 + i * 2, true), x = k % cols * T, y = Math.floor(k / cols) * T, w = Math.min(T, s.w - x), h = Math.min(T, s.h - y), im = g.createImageData(w, h), o = im.data; let p = 0; for (let j = 0; j < h; j++) { let R = 0, G = 0, B = 0; for (let q = 0; q < w; q++) { o[p++] = R = (R + all[at++]) & 255; o[p++] = G = (G + all[at++]) & 255; o[p++] = B = (B + all[at++]) & 255; o[p++] = 255; } } g.putImageData(im, x, y); }
+        } catch (e) { if (sg.on !== s) return; v = 0; await new Promise(k => setTimeout(k, 1000)); continue; }
+        v = r.v;
+      }
+    }
+    const sgDo = (...acts) => { if (!sg.on) return; sg.acts.push(...acts); return sg.busy ??= (async () => { await new Promise(k => setTimeout(k, 15)); let r = {}; while (sg.on && sg.acts.length) r = await sgSend({ acts: sg.acts.splice(0, 60) }); return r; })().finally(() => { sg.busy = null; }); };
+    async function sgSend(o) { const s = sg.on, iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf('up|' + s.id) }, sg.key, utf(JSON.stringify({ n: ++sg.n, ...o })))), all = new Uint8Array(12 + c.length); all.set(iv); all.set(c, 12); const r = await post('/signin', { do: 'in', id: s.id, d: b64(all) }); if (sg.on === s) $('sg-err').textContent = r.error || ''; return r; }
+    function sgType() { const f = $('sg-text'), t = f.value; f.value = ''; sgDo(t ? { do: 'text', text: t } : { do: 'key', key: 'Enter' }); }
+    function sgEye() { const f = $('sg-text'), hide = f.type === 'text'; f.type = hide ? 'password' : 'text'; $('sg-eye').textContent = hide ? 'Show' : 'Hide'; $('sg-eye').setAttribute('aria-pressed', hide); }
+    async function sgDone() { if (!sg.on) return; $('sg-done').disabled = true; $('sg-done').textContent = 'Saving…'; await sg.busy; if (sg.on) { const r = await sgSend({ end: true }); if (r.error) { $('sg-done').disabled = false; $('sg-done').textContent = 'Done'; } } }
+    function bindSignin() {
+      $('sg-keys').innerHTML = [['Enter', "{do:'key',key:'Enter'}"], ['Next box', "{do:'key',key:'Tab'}"], ['Delete', "{do:'key',key:'Backspace'}"], ['Page back', "{do:'back'}"], ['Reload', "{do:'reload'}"], ['Escape', "{do:'key',key:'Escape'}"]].map(([t, a]) => `<button type="button" onclick="sgDo(${a})" class="py-2.5 rounded-full bg-white/10 text-white text-xs font-medium">${t}</button>`).join('');
+      const c = $('sg-pic'), at = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; }; let d = null, left = 0;
+      const wheel = (p, px) => { left += px; const n = Math.trunc(left / 53); if (n) { left -= n * 53; sgDo({ do: 'wheel', ...p, n }); } };
+      c.onpointerdown = e => { if (!sg.on || e.button) return; c.setPointerCapture?.(e.pointerId); c.focus({ preventScroll: true }); d = { touch: e.pointerType !== 'mouse', x: e.clientX, y: e.clientY, last: e.clientY, p: at(e), moved: false }; left = 0; if (!d.touch) { e.preventDefault(); sgDo({ do: 'mouse', ...d.p, down: true }); } };
+      c.onpointermove = e => { if (!d) return; if (d.touch) { if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return; d.moved = true; wheel(d.p, (d.last - e.clientY) * (sg.on ? sg.on.w / sg.on.z / c.clientWidth : 1)); d.last = e.clientY; } else { const m = sg.acts[sg.acts.length - 1], a = { do: 'mouse', ...at(e), down: true, move: true }; if (m?.move) sg.acts[sg.acts.length - 1] = a; else sgDo(a); } };
+      c.onpointerup = e => { if (!d) return; if (d.touch) { if (!d.moved) sgDo({ do: 'tap', ...at(e) }); } else sgDo({ do: 'mouse', ...at(e), down: false }); d = null; }; c.onpointercancel = () => { if (d && !d.touch) sgDo({ do: 'mouse', ...d.p, down: false }); d = null; };
+      c.addEventListener('wheel', e => { if (sg.on) { e.preventDefault(); wheel(at(e), e.deltaY); } }, { passive: false });
+      c.onkeydown = e => { if (!sg.on || e.isComposing) return; if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); sgDo({ do: 'all' }); return; } if (e.metaKey || e.ctrlKey) return; if (e.key.length === 1) { e.preventDefault(); sgDo({ do: 'text', text: e.key }); } else if (/^(Enter|Tab|Backspace|Delete|Escape|Arrow\w+|Home|End|PageUp|PageDown)$/.test(e.key)) { e.preventDefault(); sgDo({ do: 'key', key: e.key, shift: e.shiftKey }); } };
+      document.addEventListener('paste', e => { const t = e.clipboardData?.getData('text'); if (sg.on && document.activeElement === c && t) { e.preventDefault(); sgDo({ do: 'text', text: t.slice(0, 2000) }); } });
+    }
+
     // ---------- live browser ----------
     let typing = null; // letters typed quickly travel together
     const typeKeys = t => { if (typing) typing.text += t; else act({ do: 'text', text: t }, true); };
@@ -2373,7 +2450,7 @@
     // ---------- start ----------
     function init() {
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
-      updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); initOrbCanvas();
+      updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); bindSignin(); initOrbCanvas();
       document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); bindDisplay(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('input', updateSendState);
       els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
@@ -2424,7 +2501,8 @@
         memory: $('view-memory'),
         files: $('view-files'),
         camera: $('view-camera'),
-        alarms: $('view-alarms')
+        alarms: $('view-alarms'),
+        signin: $('view-signin')
       };
 
       Object.entries(map).forEach(([key, el]) => {
