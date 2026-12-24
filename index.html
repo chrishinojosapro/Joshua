@@ -1317,7 +1317,7 @@
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : e.running ? 'Ask or add something ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
       events.push(e); if (!live) return; if (e.type === 'answer') mark();
-      if (talk.on) { if (e.type === 'step' && talk.phase === 'thinking') { $('voice-status-text').textContent = e.text; if (display.on) followAlong(e); } talkCheck(); } else if (e.type === 'answer' && state.speakReplies && !display.on) speakText(e.text);
+      if (talk.on) { pulseNews(e); if (e.type === 'step' && talk.phase === 'thinking') { $('voice-status-text').textContent = e.text; if (display.on) followAlong(e); } talkCheck(); } else if (e.type === 'answer' && state.speakReplies && !display.on) speakText(e.text);
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
     }
     async function refreshChats(b = { do: 'list' }) { const r = await post('/chats', b); if (r.error) { showToast(r.error); return r; } state.chats = r.chats; state.folders = r.folders || []; state.activeChatId = r.current; renderRecentSearches(); renderDrawerList(); return r; }
@@ -1652,8 +1652,8 @@
       if (!display.on && talk.open && HUSH.test(text)) { setPhase('thinking', 'Stopping…'); return post('/stop'); }
       const turn = ++talk.turn, live = () => talk.on && turn === talk.turn; setPhase('thinking', '', text); const start = await talk.ready; if (!live()) return;
       if (start?.error) return setPhase('idle', start.error); talk.more = talk.wait && unsaid().length > 0; if (!talk.more) talk.after = events.at(-1)?.id || 0; talk.sending = true; // what he finished while the owner was talking is still said
-      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!r?.error) { talk.wait = true; if (talk.more && !talk.joined) status = { ...status, running: true }; } talk.stay = talk.joined; // the new job has begun, even when that news is still on its way if (!live()) return;
-      if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (live() && talk.phase === 'thinking') talk.back = setTimeout(() => { if (live() && talk.phase === 'thinking' && !recognition) display.on ? ear(true) : beside(); }, 4000); // most answers come sooner, and are spared a change of microphone
+      const r = status.waiting && !status.waiting.command ? await answerAsk(text) : await post('/job', { text, spoken: true, ...(display.on ? { display: true } : {}) }); talk.sending = false; talk.joined = !!r?.joined; if (!r?.error && !talk.joined) pulseStart(); if (!r?.error) { talk.wait = true; if (talk.more && !talk.joined) status = { ...status, running: true }; } talk.stay = talk.joined; // the new job has begun, even when that news is still on its way if (!live()) return;
+      if (r?.error) return setPhase('idle', r.error); talk.said = true; const c = await refreshChats(); if (display.on && c?.current) { display.chat = c.current; display.at = Date.now(); } talkCheck(); if (live() && talk.phase === 'thinking') talk.back = setTimeout(() => { pulseTick(); if (!pulse.busy && live() && talk.phase === 'thinking' && !recognition) display.on ? ear(true) : beside(); }, 4050); // most answers come sooner, and are spared a change of microphone; “On it” comes first, then the microphone opens
     }
     // What the display deals with by itself is written into the voice chat too. Nothing said around security mode is, since that can be the code.
     const own = { text: '', t: 0 };
@@ -1669,7 +1669,30 @@
       if (!w && talk.phase === 'approve') { setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 2000); }
       if (talk.stay && !w && !status.running) { talk.stay = talk.wait = false; dropMic(); display.on && !expects(display.last || '') ? ear(false, true) : listen(); } // the job ended with nothing more to say
     }
-    async function say(text, stay) { ownSaid(text); const turn = ++talk.turn; if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay || !!(talk.wait && status.running && !status.waiting)) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 400); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
+    // Never silent while he works: a word at the start, his own short notes, and now and then what he is doing. Costs no Claude.
+    const pulse = { began: 0, last: 0, n: 0, note: '', step: '', said: '', plain: false, busy: null };
+    function pulseStart() { Object.assign(pulse, { began: Date.now(), last: Date.now(), n: 0, note: '', step: '', said: '', plain: false }); }
+    const WEB = /^(navigate|left_click|double_click|triple_click|screenshot|zoom|read_page|get_page_text|page_source|find|type|key|form_input|scroll|new_tab|paste_rows|fill_login)\b|^1\. /;
+    function pulseNews(e) { if (e.type === 'note' && !e.aside && e.text) { pulse.note = e.text; pulseTick(); } else if (e.type === 'step') pulse.step = WEB.test(String(e.command || '')) ? '' : String(e.text || ''); }
+    function pulseTick() {
+      const talking = (state.voiceTranscriptFinal + state.voiceTranscriptInterim).trim(), open = talk.phase === 'thinking' || (!display.on && talk.phase === 'listening' && talk.open && !talking);
+      if (!pulse.began || !talk.on || !open || pulse.busy || talk.sending || talk.hold || guard.on || ring.on || speaking !== null || status.waiting || !status.running || unsaid().length) return;
+      const quiet = (Date.now() - pulse.last) / 1000; let text = '', plain = false;
+      if (pulse.note && (!pulse.n || quiet >= (pulse.plain ? 3 : 25))) { text = pulse.note.replace(/[#*`_>]/g, '').replace(/https?:\/\/\S+/g, '').split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').slice(0, 220).trim(); pulse.note = ''; }
+      if (!text && quiet >= [4, 25, 45, 90, 180][Math.min(pulse.n, 4)]) {
+        if (!pulse.n) { text = 'On it.'; plain = true; }
+        else if (pulse.step && pulse.step !== pulse.said && pulse.step.length < 110) { pulse.said = pulse.step; text = `Still working on it. Right now: ${pulse.step.replace(/[.\s]+$/, '')}.`; }
+        else { const m = Math.round((Date.now() - pulse.began) / 6e4); text = m < 1 ? 'Still working on it.' : `Still working on it, about ${m === 1 ? 'a minute' : m + ' minutes'} so far.`; }
+      }
+      if (text) { pulse.n++; pulse.plain = plain; murmur(text); }
+    }
+    setInterval(pulseTick, 1000);
+    async function murmur(text) { // a short word in between; the job, the phase and his place in the talk stay as they are
+      let done; pulse.busy = new Promise(r => { done = r; }); const turn = talk.turn, still = () => talk.on && turn === talk.turn && ['thinking', 'listening'].includes(talk.phase) && !talk.sending;
+      try { dropMic(); await micGone; if (still()) { if (talk.phase === 'listening') setPhase('thinking'); micNote('murmur'); await speakText(text); } } finally { pulse.last = Date.now(); pulse.busy = null; done(); }
+      if (!still()) return; await freeMic(); if (!still() || talk.phase !== 'thinking' || recognition) return; display.on ? ear(true) : beside();
+    }
+    async function say(text, stay) { ownSaid(text); const turn = ++talk.turn; if (pulse.busy) { setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); await pulse.busy; if (turn !== talk.turn || !talk.on) return; } if (text !== 'Stopped.') display.last = text; setPhase('speaking', '', text.replace(/[#*`_>]/g, '')); dropMic(); await micGone; if (turn !== talk.turn || !talk.on) return; micNote('speak'); const cut = cutEar(); await speakText(text); micNote('spoke'); if (cut && recognition === cut && turn === talk.turn) { dropMic(); await micGone; } const mine = () => talk.on && turn === talk.turn && talk.phase === 'speaking'; if (!mine()) return; await freeMic(); if (!mine()) return; if (talk.stay = !!stay || !!(talk.wait && status.running && !status.waiting)) { talk.asked = null; setPhase('thinking'); if (display.on) ear(true); else talk.back = setTimeout(beside, 400); return talkCheck(); } if (display.on) { display.at = Date.now(); if (!expects(text)) return ear(false, true); talk.quiet = 0; } listen(); }
     // While the Portal talks, the iPad can go on listening for his name with Apple's recognition too. Everything said after the name is kept.
     function cutEar() {
       const SR = recognizer(); if (!display.on || !SR || !viaPortal() || !voiceSet || !window.isSecureContext) return null; const r = recognition = new SR(); let from = -1, rest = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
@@ -1920,9 +1943,9 @@
     }
     // Work in the browser or on code, or anything long, can be watched, but not here. He says so once per job.
     async function followAlong(e) {
-      const c = String(e.command || ''), web = /^(navigate|left_click|double_click|triple_click|screenshot|zoom|read_page|get_page_text|page_source|find|type|key|form_input|scroll|new_tab|paste_rows|fill_login)\b|^1\. /.test(c), code = /^(my_code|propose_change)\b/.test(c);
-      if (display.told || !(web || code || Date.now() - display.began > 20000)) return; display.told = true; const turn = talk.turn, still = () => talk.on && turn === talk.turn && talk.phase === 'thinking';
-      dropMic(); await micGone; if (!still()) return; await speakText(`${web ? 'I’m on it, in the browser.' : code ? 'I’m on it, working on the code.' : 'I’m still working on it.'} To follow along, open Joshua on one of your approved devices.`); if (!still()) return; await freeMic(); if (still()) ear(true);
+      const c = String(e.command || ''), web = WEB.test(c), code = /^(my_code|propose_change)\b/.test(c);
+      if (display.told || !(web || code) || pulse.busy) return; display.told = true; pulse.n++; pulse.note = ''; pulse.last = Date.now() + 5000; const turn = talk.turn, still = () => talk.on && turn === talk.turn && talk.phase === 'thinking';
+      dropMic(); await micGone; if (!still()) return; await speakText(`${web ? 'I’m on it, in the browser.' : 'I’m on it, working on the code.'} To follow along, open Joshua on one of your approved devices.`); if (!still()) return; await freeMic(); if (still()) ear(true);
     }
     // Carry on in the display's own chat for half an hour, then start a new one. The chat open on another device is left alone.
     async function displayChat() { if (status.running || status.waiting) return {}; const r = await refreshChats({ do: 'voice', ...(display.fresh ? { fresh: true } : {}) }); if (!r?.error) display.fresh = false; return r; } // one lasting chat for everything said out loud
