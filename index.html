@@ -1359,7 +1359,8 @@
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
     function onEvent(e) {
-      if (e.type === 'reset') { events = []; live = false; shown = 0; openSteps.clear(); return; }
+      if (e.type === 'draft') { draft = live ? e.text : ''; if (!talk.on && !display.on) showDraft(); return; }
+      if (e.type === 'reset') { draft = ''; events = []; live = false; shown = 0; openSteps.clear(); return; }
       if (e.type === 'automations') { loadAutos(); return; }
       if (e.type === 'back') { status.back = e.back; renderBack(); return; }
       if (e.type === 'nudge') { mark(); showToast(e.text); refreshChats(); return; }
@@ -1369,6 +1370,7 @@
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
         els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : e.running ? 'Ask or add something ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
       }
+      if (draft && /^(answer|note|end)$/.test(e.type)) { draft = ''; if (e.type !== 'end') shown++; } // the finished text takes its place, without jumping in again
       events.push(e); if (!live) return; if (e.type === 'answer') mark();
       if (talk.on) { pulseNews(e); if (e.type === 'step' && talk.phase === 'thinking') { $('voice-status-text').textContent = e.text; if (display.on) followAlong(e); } talkCheck(); } else if (e.type === 'answer' && state.speakReplies && !display.on) speakText(e.text);
       if (e.type === 'cost') refreshChats(); if (e.type === 'step' && /^(Remembered|Forgot): /.test(e.text)) loadMemory(); renderChatMessages();
@@ -1389,6 +1391,12 @@
       }
       return { messages: out };
     }
+    // The answer while Joshua is still writing it. Only this piece is drawn again, so a long chat stays smooth.
+    let draft = '';
+    function showDraft() {
+      const box = els.chatScroll, el = $('draft-text'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 140; if (!!el !== !!draft) return renderChatMessages();
+      if (el) { el.innerHTML = renderMarkdown(draft); if (low) box.scrollTop = box.scrollHeight; }
+    }
     function toggleStep(id) { openSteps.has(id) ? openSteps.delete(id) : openSteps.add(id); renderChatMessages(); }
     function renderChatMessages() {
       const box = els.chatScroll, low = box.scrollHeight - box.scrollTop - box.clientHeight < 140 || !shown, { messages } = getActiveChat();
@@ -1399,9 +1407,9 @@
         if (m.role === 'steps') return `<div class="${pop} pl-3 border-l-2 border-indigo-200 space-y-1">${m.steps.map(s => `<div><button onclick="toggleStep(${s.id})" aria-expanded="${openSteps.has(s.id)}" class="w-full text-left text-xs py-1 break-words ${s.error ? 'text-red-600' : 'text-gray-500'} hover:text-gray-800">${escapeHtml(s.text)}${s.decision ? ` · ${escapeHtml(s.decision)}` : ''}</button>${openSteps.has(s.id) ? `<pre class="bg-[#141720] text-gray-200 rounded-xl p-3 text-[11px] font-mono whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml((s.command || '') + (s.out ? '\n\n' + s.out : ''))}</pre>` : ''}</div>`).join('')}${m.cost ? `<p class="text-[11px] text-gray-500">${escapeHtml(m.cost)}</p>` : ''}</div>`;
         return `<div class="${pop} a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="m-act"><button onclick="listenTo(${i})" title="${speaking === m.text ? 'Stop' : 'Listen'}" aria-label="${speaking === m.text ? 'Stop' : 'Listen'}">${speaking === m.text ? `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>` : `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg>`}</button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button><span class="ml-2">${escapeHtml(m.cost || '')}</span></div></div></div>`;
       }).join('');
-      const w = status.waiting;
+      const w = status.waiting; if (draft && !w) html += `<div id="draft" class="a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div id="draft-text" class="prose-light break-words">${renderMarkdown(draft)}</div></div></div>`;
       if (w?.command) html += `<div role="group" aria-label="Approval" class="bg-white rounded-2xl px-4 py-4 shadow-md border-2 border-indigo-400"><p class="font-display font-semibold text-gray-900 text-sm">${escapeHtml(w.question)}</p><p class="mt-2 text-[13.5px] text-gray-700 whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml(w.command)}</p><div class="mt-3.5 grid grid-cols-2 gap-2.5"><button onclick="answerAsk('no')" class="py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Don't allow</button><button onclick="answerAsk('yes')" class="py-2.5 rounded-full bg-[#1b1e26] text-white text-xs font-semibold active:scale-95">Allow</button></div>${w.always ? `<button onclick="answerAsk('always')" class="mt-2.5 w-full py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Always allow</button><p class="mt-2 text-xs text-gray-700 break-words">Always: ${escapeHtml(w.always)}</p>` : ''}</div>`;
-      else if (state.isGenerating && !w) html += taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="flex items-end gap-3"><div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div><button onclick="post('/stop', { id: state.activeChatId })" class="px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700 active:scale-95">Stop</button></div>`;
+      else if (state.isGenerating && !w) html += draft ? '' : taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="flex items-end gap-3"><div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div><button onclick="post('/stop', { id: state.activeChatId })" class="px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700 active:scale-95">Stop</button></div>`;
       else if (!w && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
       box.innerHTML = html; shown = messages.length; if (low) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     }
