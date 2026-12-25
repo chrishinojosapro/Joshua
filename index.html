@@ -481,6 +481,33 @@
 .level{display:grid;grid-template-columns:1fr auto;align-items:center;padding:8px 0}.level label{font-size:13px;color:#fff}.level output{font-size:12px;color:#a9adba;font-variant-numeric:tabular-nums}.level input{grid-column:1/-1;width:100%;height:32px;accent-color:#fff;margin:0}
 
     #pn-all.hidden { display: none !important; }
+    /* steps in one line */
+    .fold-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; text-align: left; color: #a3a3a3; font-size: 13px; line-height: 1.4; } .fold-head > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold.open .fold-head > span { white-space: normal; overflow-wrap: anywhere; } .fold-head small { flex: none; color: #8f8f8f; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .fold-head i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .28); } .fold.live .fold-head { color: #ededed; } .fold.live .fold-head i { background: #a8c7fa; animation: fold-beat 1.4s ease-in-out infinite; } @keyframes fold-beat { 50% { opacity: .3; transform: scale(.75); } }
+    .chev { flex: none; width: 15px; height: 15px; color: #8f8f8f; transition: transform .15s; } .fold.open .fold-head .chev { transform: rotate(90deg); }
+    .fold-list { margin: 2px 0 6px 3px; padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, .16); } .fold-step { display: block; width: 100%; min-height: 34px; padding: 6px 0; text-align: left; font-size: 13px; line-height: 1.45; color: #b5b5b5; overflow-wrap: anywhere; } .fold-step:hover { color: #fff; } .fold-step.bad { color: #fca5a5; } .fold-note { padding: 6px 0; font-size: 13px; line-height: 1.45; color: #8f8f8f; overflow-wrap: anywhere; }
+    .fold-list pre { margin: 2px 0 8px; padding: 12px; border-radius: 14px; font-size: 11px; line-height: 1.5; color: #d4d4d4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+    /* cards and quick answers */
+    .card { display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); max-width: 460px; } .card-ic, .row-ic { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: #ededed; } .card-ic svg, .row-ic svg { width: 18px; height: 18px; }
+    .card-in { flex: 1; min-width: 0; } .card-in p { font-size: 14px; font-weight: 600; color: #fff; line-height: 1.4; } .card-in p em { font-style: normal; font-weight: 500; font-size: 12px; color: #a3a3a3; margin-left: 6px; } .card-in span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: #b5b5b5; overflow-wrap: anywhere; } .card-in .where { font-size: 12px; color: #8f8f8f; } .card.off { opacity: .65; }
+    .card-btns, .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .card-btns button, .act-again { min-height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); color: #fff; font-size: 13px; font-weight: 500; } .card-btns button:hover, .act-again:hover { background: rgba(255, 255, 255, .08); }
+    .picks { margin-top: 4px; } .picks button { min-height: 44px; padding: 0 20px; border-radius: 999px; background: #333537; color: #fff; font-size: 14px; font-weight: 500; } .picks button:hover { background: #44474a; } .picks button:disabled, .card-btns button:disabled, .act-again:disabled { opacity: .5; }
+    #chat-bar { position: relative; } #to-end { position: absolute; left: 50%; top: -52px; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; display: grid; place-items: center; background: #1e1f20; border: 1px solid rgba(255, 255, 255, .2); color: #fff; opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s; z-index: 5; } #to-end.on { opacity: 1; visibility: visible; } #to-end svg { width: 18px; height: 18px; }
+    #chat-messages-scroll .found { animation: found 2.4s; border-radius: 16px; } @keyframes found { 0%, 60% { background: rgba(168, 199, 250, .18); box-shadow: 0 0 0 8px rgba(168, 199, 250, .18); } }
+    /* words found in chats */
+    .hit-head { padding: 14px 12px 4px; font-size: 11px; font-weight: 500; color: #a3a3a3; } .hit { display: block; width: 100%; padding: 9px 12px; border-radius: 12px; text-align: left; } .hit:hover { background: rgba(255, 255, 255, .05); } .hit small { display: block; font-size: 11px; color: #8f8f8f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hit span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: #c9c9c9; overflow-wrap: anywhere; } .hit b { color: #fff; font-weight: 700; } .hit-none { padding: 4px 12px; font-size: 12px; color: #a3a3a3; } html.touch #chat-find { font-size: 16px !important; }
+    /* Home and Activity */
+    #home-ask { display: flex; align-items: center; gap: .5rem; padding: .35rem .35rem .35rem 1.2rem; margin: 0 0 1.25rem; border-radius: 999px; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); } #home-ask input { font-size: 16px; }
+    #view-home h1 { font-size: 24px; } #today, .act-list { border-radius: 22px; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); overflow: hidden; } #today, #tiles { flex: none; } html.wide #view-home > .scroll-clean { grid-auto-rows: max-content; } #today { margin-bottom: 1.25rem; }
+    .row, .act-main { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 11px 14px; text-align: left; } .row + .row, .act + .act { border-top: 1px solid rgba(255, 255, 255, .08); } .row:hover, button.act-main:hover { background: rgba(255, 255, 255, .04); }
+    .row-in { flex: 1; min-width: 0; } .row-in b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; } .row-in small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: #a3a3a3; overflow-wrap: anywhere; } .row.hot .row-ic { background: #a8c7fa; color: #062e6f; }
+    .act .row-in small { -webkit-line-clamp: 2; } .act.bad .row-ic { background: rgba(252, 165, 165, .16); color: #fca5a5; } .act-main time { flex: none; align-self: flex-start; margin-top: 2px; font-size: 12px; color: #8f8f8f; font-variant-numeric: tabular-nums; } .act-again { margin: 0 0 12px 62px; } .act-day { margin: 22px 4px 8px; font-size: 13px; font-weight: 600; color: #a3a3a3; } .calm { padding: 18px; font-size: 13.5px; line-height: 1.5; color: #a3a3a3; }
+    #tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 6px; margin-bottom: 1.75rem; } #tiles button { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 8px 0; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .88); border-radius: 16px; } #tiles button:hover { background: rgba(255, 255, 255, .05); } #tiles span { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); color: #fff; } #tiles svg { width: 20px; height: 20px; } #tiles button:first-child span { background: linear-gradient(135deg, #4285f4, #9b72cb 55%, #d96570); border-color: transparent; }
+    html.wide #tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); } html.wide #act-box, html.wide #view-activity .lead { max-width: 760px; } html.wide #home-ask { margin: .25rem 0 .5rem; } html.desk #tiles { display: none; }
+    /* Schedule */
+    .seg { position: relative; z-index: 10; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 2px 20px 8px; padding: 4px; border-radius: 999px; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); } .seg button { min-height: 38px; border-radius: 999px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .75); } .seg button[aria-current] { background: #fff; color: #11131a; font-weight: 600; } html.wide .seg { width: 340px; margin-left: max(var(--gap), (100% - var(--col)) / 2); }
+    /* the display at night */
+    #night-face { display: none; } html.display.night #night-face { display: flex; flex-direction: column; align-items: center; justify-content: center; position: fixed !important; inset: 0 !important; z-index: 60; align-self: stretch !important; width: 100vw !important; height: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: #000; pointer-events: none; } #night-time { font-size: min(26vh, 24vw); line-height: 1; font-weight: 300; letter-spacing: -.03em; color: #4a3a34; font-variant-numeric: tabular-nums; } #night-next { margin-top: 2.5vh; font-size: 18px; color: #4a3a34; min-height: 1.5em; } html.display.night body { cursor: none; }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -650,87 +677,13 @@
         <!-- Greeting -->
         <div class="mt-3 mb-5">
           <p id="greeting-name" class="text-xs font-medium text-night-muted tracking-wide">Hi there,</p>
-          <h1 class="font-display text-[21px] leading-snug font-semibold text-white mt-1 tracking-tight">
-            Let's see what Joshua can do for you?
-          </h1>
+          <h1 class="font-display text-[21px] leading-snug font-semibold text-white mt-1 tracking-tight" id="home-day"></h1>
         </div>
 
         <form id="home-ask" onsubmit="askHome(event)"><input id="home-text" aria-label="Ask Joshua" placeholder="Ask Joshua anything" autocomplete="off" /><button class="mic-gradient-btn">Send</button></form>
-        <!-- Bento Action Grid -->
-        <div id="home-cards" class="grid grid-cols-2 gap-3.5 mb-7">
-          <!-- Left Tall Card: Voice Helper -->
-          <div class="voice-bento-card row-span-2 rounded-[26px] p-4 flex flex-col justify-between min-h-[252px] shadow-xl shadow-indigo-950/50 border border-white/15">
-            <!-- Subtle decorative mesh lines inside card -->
-            <svg class="absolute inset-0 w-full h-full opacity-30 pointer-events-none" viewBox="0 0 200 280" fill="none">
-              <path d="M-20 80 C 40 40, 110 140, 220 70" stroke="white" stroke-width="1"/>
-              <path d="M-20 115 C 50 75, 120 175, 220 105" stroke="white" stroke-width="0.9"/>
-              <path d="M-20 150 C 60 110, 130 210, 220 140" stroke="white" stroke-width="0.7"/>
-            </svg>
-
-            <div class="relative z-10">
-              <span class="text-[11px] font-medium text-white/80 tracking-wide">Voice helper</span>
-              <div class="mt-3 w-10 h-10 rounded-full bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-                </svg>
-              </div>
-            </div>
-
-            <div class="relative z-10 mt-6">
-              <p class="font-display text-[17px] leading-snug font-semibold text-white mb-4">
-                Let's find new things using voice recording
-              </p>
-              <button onclick="openVoiceMode(true)" class="w-full py-2.5 px-3 rounded-full bg-white hover:bg-gray-100 text-[#11131a] text-xs font-semibold shadow-md transition-all active:scale-95">
-                Start Recording
-              </button>
-            </div>
-          </div>
-
-          <!-- Right Top Card: Start New Chat -->
-          <button onclick="startNewChatAndOpen()" class="group text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex flex-col justify-between min-h-[120px] transition-all active:scale-[0.98]">
-            <div class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 group-hover:scale-105 transition-transform">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
-              </svg>
-            </div>
-            <div class="flex items-end justify-between gap-2 mt-4">
-              <span class="text-[13.5px] font-medium text-white/95 leading-tight">Start New<br/>Chat</span>
-              <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-              </svg>
-            </div>
-          </button>
-
-          <!-- Right Bottom Card: Search by image -->
-          <button onclick="triggerImageSearch()" class="group text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex flex-col justify-between min-h-[120px] transition-all active:scale-[0.98]">
-            <div class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 group-hover:scale-105 transition-transform">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
-              </svg>
-            </div>
-            <div class="flex items-end justify-between gap-2 mt-4">
-              <span class="text-[13.5px] font-medium text-white/95 leading-tight">Search by<br/>image</span>
-              <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-              </svg>
-            </div>
-          </button>
-        </div>
-
-        <button onclick="switchView('passwords')" class="group w-full -mt-3 mb-3.5 text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex items-center gap-3 transition-all active:scale-[0.98]">
-          <span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path stroke-linecap="round" d="M8 10.5V7a4 4 0 018 0v3.5" /></svg></span>
-          <span class="flex-1"><span class="block text-[13.5px] font-medium text-white/95">Passwords</span><span id="pw-count" class="block text-xs text-night-muted"></span></span>
-          <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
-        </button>
-        <button onclick="switchView('files')" class="group w-full mb-3.5 text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border flex items-center gap-3 transition-all active:scale-[0.98]">
-          <span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z" /></svg></span>
-          <span class="flex-1"><span class="block text-[13.5px] font-medium text-white/95">Files</span><span id="fl-count" class="block text-xs text-night-muted"></span></span>
-          <svg class="w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
-        </button>
-        <div id="home-more" class="grid grid-cols-2 gap-3.5 mb-7">
-          <button onclick="switchView('automations')" class="text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border transition-all active:scale-[0.98]"><span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 7.5V12l3 2" /></svg></span><span class="block text-[13.5px] font-medium text-white/95 mt-3">Automations</span><span id="au-count" class="block text-xs text-night-muted"></span></button>
-          <button onclick="switchView('memory')" class="text-left rounded-[24px] p-4 bg-night-card hover:bg-night-cardHover border border-night-border transition-all active:scale-[0.98]"><span class="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/90"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 4.5h10a1 1 0 011 1V20l-6-3.5L6 20V5.5a1 1 0 011-1z" /></svg></span><span class="block text-[13.5px] font-medium text-white/95 mt-3">Memory</span><span id="mm-count" class="block text-xs text-night-muted"></span></button>
-        </div>
+        <div id="today" role="region" aria-label="Today"></div>
+        <div id="tiles"><button type="button" onclick="openVoiceMode(true)"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 003.5-3.5v-4a3.5 3.5 0 00-7 0v4A3.5 3.5 0 0012 15zM5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg></span>Talk</button><button type="button" onclick="startNewChatAndOpen()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>New chat</button><button type="button" onclick="triggerImageSearch()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5v.1"/></svg></span>Picture</button><button type="button" onclick="switchView('files')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg></span>Files</button><button type="button" onclick="openSchedule()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 7.5V12l3 2"/></svg></span>Schedule</button><button type="button" onclick="switchView('activity')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/></svg></span>Activity</button><button type="button" onclick="switchView('passwords')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 10.5h11a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2v-6a2 2 0 012-2zM8 10.5V7a4 4 0 018 0v3.5"/></svg></span>Passwords</button><button type="button" onclick="switchView('memory')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg></span>Memory</button></div>
+        <div hidden><span id="pw-count"></span><span id="fl-count"></span><span id="au-count"></span><span id="mm-count"></span></div>
 
         <div id="own-buttons" hidden></div>
 
@@ -794,6 +747,7 @@
       </div>
 
       <div id="voice-approve" class="hidden relative z-10 mx-5 mb-4 rounded-[24px] bg-night-card border border-night-border p-4"><p id="voice-approve-text" class="text-xs text-white/90 leading-relaxed break-words whitespace-pre-wrap max-h-44 overflow-y-auto scroll-clean"></p><div class="mt-3 grid grid-cols-2 gap-2"><button onclick="voiceOk('no')" class="py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/90">Don’t allow</button><button onclick="voiceOk('yes')" class="py-2.5 rounded-full bg-white text-[#11131a] text-xs font-semibold">Allow</button></div></div>
+      <div id="night-face" aria-hidden="true"><div id="night-time"></div><div id="night-next"></div></div>
       <button type="button" id="display-exit" onclick="showDisplay(false)">Close the display</button>
       <button type="button" id="alarm-snooze">Snooze</button>
       <div id="tf-side"><p id="tf-more"></p><div><button type="button" id="tf-pause" onclick="faceButton('pause')">Pause</button><button type="button" onclick="faceButton('more')">+1 min</button><button type="button" onclick="faceButton('drop')">Cancel</button></div></div>
@@ -875,7 +829,7 @@
         </div>
 
         <!-- Bottom Composer Bar -->
-        <div id="chat-bar" class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0">
+        <div id="chat-bar" class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0"><button type="button" id="to-end" onclick="toEnd()" aria-label="Go to the newest message"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
           <div id="composer">
             <textarea id="chat-input" rows="1" aria-label="Message Joshua" placeholder="Ask Joshua"></textarea>
             <div class="c-row"><button onclick="triggerImageSearch()" title="Attach image" aria-label="Attach image" class="c-add"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button>
@@ -958,8 +912,15 @@
     <!-- AUTOMATIONS -->
     <section id="view-automations" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
-      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Automations</span><button onclick="openAuto()" aria-label="Add an automation" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Schedule</span><button onclick="openAuto()" aria-label="Add an automation" class="w-10 h-10 rounded-full mic-gradient-btn flex items-center justify-center text-white transition-all active:scale-95"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="text-xs text-night-muted leading-relaxed mt-2 mb-4">Jobs Joshua runs by himself while the Portal is on. Anything that needs your OK still waits for you.</p><div id="au-list" class="space-y-3"></div><div id="rm-list"></div></div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section id="view-activity" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
+      <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Activity</span><span class="w-10"></span></header>
+      <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p class="lead text-xs text-night-muted leading-relaxed mt-2">What Joshua set, changed, sent and ran in the last 30 days.</p><div id="act-box"></div></div>
     </section>
 
     <!-- MEMORY -->
@@ -1000,7 +961,7 @@
     <!-- ALARMS -->
     <section id="view-alarms" class="view-panel page view-hidden flex-1 flex flex-col h-full w-full bg-night-bg overflow-hidden">
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
-      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Alarms &amp; timers</span><span class="w-10"></span></header>
+      <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Schedule</span><span class="w-10"></span></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="al-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p><div id="ring-now"></div>
         <h2 class="font-display font-semibold text-white text-[15px] mb-3">Timer</h2><div id="timer-list"></div>
         <form onsubmit="event.preventDefault(); addTimer($('tm-min').value)" class="rounded-[20px] bg-night-card border border-night-border p-4"><p class="text-xs text-night-muted mb-1.5">Tap to start, in minutes</p><div id="tm-quick"><button type="button" onclick="addTimer(1)">1</button><button type="button" onclick="addTimer(5)">5</button><button type="button" onclick="addTimer(10)">10</button><button type="button" onclick="addTimer(15)">15</button><button type="button" onclick="addTimer(30)">30</button><button type="button" onclick="addTimer(60)">60</button></div>
@@ -1010,7 +971,7 @@
           <p class="text-xs text-night-muted mt-3 mb-1.5">Repeat on (leave empty for once)</p><div id="al-days" role="group" aria-label="Repeat on"></div><button type="submit" class="mt-4 w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs">Set alarm</button></form>
         <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Alarms set</h2><div id="alarm-list" class="space-y-2.5"></div>
         <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Sound levels</h2><div id="levels" class="rounded-[20px] bg-night-card border border-night-border px-4 py-3"><div class="level"><label for="lv-voice">Joshua’s voice</label><output id="lv-voice-n"></output><input id="lv-voice" type="range" min="10" max="100" step="5" oninput="$('lv-voice-n').textContent = this.value + '%'" onchange="setLevel('voice', +this.value)" /></div><div class="level"><label for="lv-alarm">Alarms and timers</label><output id="lv-alarm-n"></output><input id="lv-alarm" type="range" min="10" max="100" step="5" oninput="$('lv-alarm-n').textContent = this.value + '%'" onchange="setLevel('alarm', +this.value)" /></div><div class="level"><label for="lv-music">Music</label><output id="lv-music-n"></output><input id="lv-music" type="range" min="0" max="100" step="5" oninput="$('lv-music-n').textContent = this.value + '%'" onchange="setLevel('music', +this.value)" /></div></div>
-        <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Alarm settings</h2><div id="al-set" class="rounded-[20px] bg-night-card border border-night-border px-4 py-2"><label for="as-where">Sound comes from<select id="as-where" onchange="setSound('portal', this.value === 'portal')"><option value="portal">The Portal</option><option value="ipad">The iPad</option></select></label><label for="as-snooze">Snooze length<select id="as-snooze" onchange="setAlarmOption('snooze', +this.value)"></select></label><label for="as-build">Builds up from silent over<select id="as-build" onchange="setAlarmOption('build', +this.value)"></select></label><label for="as-ring">Stops by itself after<select id="as-ring" onchange="setAlarmOption('ring', +this.value)"></select></label><label for="as-chime">Sound when he hears “Joshua”<input id="as-chime" type="checkbox" onchange="setAlarmOption('chime', this.checked)" /></label></div>
+        <h2 class="font-display font-semibold text-white text-[15px] mt-6 mb-3">Alarm settings</h2><div id="al-set" class="rounded-[20px] bg-night-card border border-night-border px-4 py-2"><label for="as-where">Sound comes from<select id="as-where" onchange="setSound('portal', this.value === 'portal')"><option value="portal">The Portal</option><option value="ipad">The iPad</option></select></label><label for="as-snooze">Snooze length<select id="as-snooze" onchange="setAlarmOption('snooze', +this.value)"></select></label><label for="as-build">Builds up from silent over<select id="as-build" onchange="setAlarmOption('build', +this.value)"></select></label><label for="as-ring">Stops by itself after<select id="as-ring" onchange="setAlarmOption('ring', +this.value)"></select></label><label for="as-chime">Sound when he hears “Joshua”<input id="as-chime" type="checkbox" onchange="setAlarmOption('chime', this.checked)" /></label><label for="as-night">Dim clock on the iPad at night<input id="as-night" type="checkbox" onchange="setAlarmOption('night', this.checked ? 1 : 0)" /></label><label for="as-nightFrom">Night starts at<select id="as-nightFrom" onchange="setAlarmOption('nightFrom', +this.value)"></select></label><label for="as-nightTo">Night ends at<select id="as-nightTo" onchange="setAlarmOption('nightTo', +this.value)"></select></label></div>
         <button type="button" onclick="testAlarm()" class="mt-3 w-full py-2.5 rounded-full border border-white/15 text-xs font-medium text-white/80 hover:bg-white/[0.06]">Play the alarm now</button></div>
     </section>
 
@@ -1038,10 +999,10 @@
           New Chat
         </button>
       </div>
-      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="automations" onclick="switchView('automations')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Automations</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="camera" id="nav-cam" onclick="switchView('camera')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>Camera</button><button data-view="alarms" onclick="switchView('alarms')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M4 6l3-2.5M20 6l-3-2.5"/></svg>Alarms</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
-      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); switchView('automations')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Automations</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button><button onclick="closeDrawer(); switchView('camera')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Camera</button><button onclick="closeDrawer(); switchView('alarms')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Alarms</button></div>
+      <nav id="side-nav" aria-label="Pages"><button data-view="home" onclick="switchView('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1 1 0 01-1 1h-4.5V15h-5v5.5H5a1 1 0 01-1-1z"/></svg>Home</button><button data-view="voice" onclick="openVoiceMode(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>Voice</button><button data-view="files" onclick="switchView('files')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Files</button><button data-view="passwords" onclick="switchView('passwords')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/></svg>Passwords</button><button data-view="alarms" onclick="openSchedule()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M4 6l3-2.5M20 6l-3-2.5"/></svg>Schedule</button><button data-view="activity" onclick="switchView('activity')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/></svg>Activity</button><button data-view="memory" onclick="switchView('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z"/></svg>Memory</button><button data-view="camera" id="nav-cam" onclick="switchView('camera')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>Camera</button><button data-view="browser" onclick="openBrowser()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>Browser</button></nav>
+      <div id="drawer-links" class="px-3 pb-3 grid grid-cols-2 gap-2"><button onclick="closeDrawer(); switchView('passwords')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Passwords</button><button onclick="openBrowser()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Browser</button><button onclick="closeDrawer(); openSchedule()" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Schedule</button><button onclick="closeDrawer(); switchView('memory')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Memory</button><button onclick="closeDrawer(); switchView('files')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Files</button><button onclick="closeDrawer(); switchView('camera')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Camera</button><button onclick="closeDrawer(); switchView('activity')" class="py-2.5 rounded-2xl border border-white/10 text-xs font-medium text-white/90 hover:bg-white/5">Activity</button></div>
       <div class="flex items-center gap-2" style="padding:4px 12px 4px 16px"><span class="flex-1 text-[11px] font-semibold uppercase tracking-wider text-night-muted">Conversations</span><button type="button" onclick="openFolder()" class="text-xs font-medium text-white/80 hover:text-white" style="padding:8px 6px">New folder</button></div>
-      <div id="chat-find-box" class="hidden" style="padding:2px 12px 6px"><input id="chat-find" oninput="renderDrawerList()" maxlength="60" aria-label="Find a chat by name" placeholder="Find a chat" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="padding:8px 14px;font-size:13px" /></div>
+      <div id="chat-find-box" class="hidden" style="padding:2px 12px 6px"><input id="chat-find" oninput="findChats()" maxlength="60" aria-label="Search chats and messages" placeholder="Search chats and messages" autocomplete="off" class="w-full bg-night-card border border-night-border rounded-full text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" style="padding:8px 14px;font-size:13px" /></div>
       <div id="drawer-chat-list" class="flex-1 overflow-y-auto scroll-clean px-3 py-2 space-y-1">
         <!-- Populated dynamically -->
       </div>
@@ -1354,7 +1315,7 @@
     }
     function connect() {
       es && es.close(); es = AWAY ? new Poll('events') : new EventSource('/events');
-      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadMemory(); loadFiles(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); if (new URLSearchParams(location.search).get('view') === 'camera' && !display.on) { try { history.replaceState(null, '', location.pathname); } catch (e) {} switchView('camera'); } };
+      es.onopen = () => { showSignIn(false); refreshChats(); loadLogins(); loadAutos(); loadActivity(); loadMemory(); loadFiles(); loadVoice(); loadPrefs(); if (AWAY) { loadPhone(); loadPush(); } sayHere(); openAsked(); if (new URLSearchParams(location.search).get('view') === 'camera' && !display.on) { try { history.replaceState(null, '', location.pathname); } catch (e) {} switchView('camera'); } };
       es.onmessage = m => onEvent(JSON.parse(m.data));
       es.onerror = () => { if (es && es.readyState === 2) showSignIn(true); };
     }
@@ -1368,7 +1329,7 @@
         const o = e.other; $('busy').classList.toggle('hidden', !o); if (o) { $('busy-text').textContent = o.waiting ? `“${o.title}” needs your answer` : `Joshua is working on “${o.title}”`; busyId = o.id; }
         const first = !live, old = status.waiting?.id; live = true; status = e; if (pinFor && e.waiting?.id !== pinFor) closePin(); applyLook(); if (e.mine && e.mine !== mine.sig) { mine.sig = e.mine; loadMine(); } state.isGenerating = e.running; updateSendState(); renderBack(); updateBrowser(e.browser || {}); cameraNews(); alarmNews();
         if (e.waiting && e.waiting.id !== old && !first) mark(); if (e.waiting && e.waiting.id !== old && !first && state.currentView !== 'browser') { if (state.currentView !== 'chat' && !talk.on && !display.on) switchView('chat'); }
-        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : e.running ? 'Ask or add something ...' : 'Ask Joshua'; renderChatMessages(); talkCheck(); return;
+        els.chatInput.placeholder = e.waiting && !e.waiting.command ? 'Type your answer ...' : e.running ? 'Ask or add something ...' : 'Ask Joshua'; renderChatMessages(); renderToday(); { const busy = !!(e.running || e.other); if (actBusy && !busy) actSoon(); actBusy = busy; } talkCheck(); return;
       }
       if (draft && /^(answer|note|end)$/.test(e.type)) { draft = ''; if (e.type !== 'end') shown++; } // the finished text takes its place, without jumping in again
       events.push(e); if (!live) return; if (e.type === 'answer') mark();
@@ -1379,16 +1340,19 @@
 
     // ---------- conversation ----------
     function getActiveChat() {
-      const out = [];
+      const out = []; let fold = null; // all steps of one job go in one fold, with the words he said in between
+      const step = s => { if (!fold) out.push(fold = { role: 'steps', id: s.id, steps: [] }); fold.steps.push(s); };
       for (const e of events) {
-        const last = out[out.length - 1], group = out.findLast(m => m.role === 'steps'); // a message of yours can come between a step and its result
-        if (e.type === 'you') out.push({ role: 'user', text: e.text, imageDataUrl: e.thumb });
-        else if (e.type === 'step') { const s = { id: e.id, text: e.text, command: e.command, out: '' }; last?.role === 'steps' ? last.steps.push(s) : out.push({ role: 'steps', steps: [s] }); }
-        else if (e.type === 'output') { const s = group && group.steps[group.steps.length - 1]; if (s) { s.out = e.text; s.error = e.error; } }
-        else if (e.type === 'decision') { if (last?.role === 'steps') last.steps[last.steps.length - 1].decision = e.text; else out.push({ role: 'steps', steps: [{ id: e.id, text: e.text, out: '' }] }); }
-        else if (e.type === 'cost') { if (last) last.cost = `${e.seconds} s`; }
-        else if (['answer', 'note', 'ask', 'end', 'reminder'].includes(e.type)) out.push({ role: 'model', text: e.text, kind: e.type });
+        const last = out[out.length - 1];
+        if (e.type === 'you') { out.push({ role: 'user', text: e.text, imageDataUrl: e.thumb, t: e.t }); fold = null; }
+        else if (e.type === 'step') { if (last?.kind === 'note' && !last.stays) { out.pop(); step({ note: true, id: last.id, text: last.text }); } else if (last && last.role === 'model') fold = null; step({ id: e.id, text: e.text, command: e.command, out: '' }); }
+        else if (e.type === 'output') { const s = out.findLast(m => m.role === 'steps')?.steps.findLast(s => !s.note); if (s) { s.out = e.text; s.error = e.error; } } // a message of yours can come between a step and its result
+        else if (e.type === 'decision') { const s = fold?.steps.findLast(s => !s.note); if (s) s.decision = s.decision ? `${s.decision} · ${e.text}` : e.text; else step({ id: e.id, text: e.text, out: '' }); }
+        else if (e.type === 'card') out.push({ role: 'card', card: e });
+        else if (e.type === 'cost') { const m = out.findLast(m => m.role === 'model'); if (m) m.cost = `${e.seconds} s`; }
+        else if (['answer', 'note', 'ask', 'end', 'reminder'].includes(e.type)) { out.push({ role: 'model', text: e.text, kind: e.type, id: e.id, t: e.t, stays: e.told || e.aside }); if (e.type !== 'note') fold = null; }
       }
+      if (fold && state.isGenerating) fold.live = true;
       return { messages: out };
     }
     // The answer while Joshua is still writing it. Only this piece is drawn again, so a long chat stays smooth.
@@ -1403,15 +1367,16 @@
       if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><h3 class="g-hello">Hello${state.userName ? `, ${escapeHtml(state.userName)}` : ''}</h3><p class="text-sm text-gray-500 mt-2">What can I help you with?</p></div>`; shown = 0; return; }
       let html = messages.map((m, i) => {
         const pop = i >= shown ? 'msg-pop' : '';
-        if (m.role === 'user') return `<div class="${pop} u-msg"><div class="u-bub">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</p></div><div class="m-act"><button onclick="editUserMessage(${i})" title="Edit" aria-label="Edit"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button></div></div>`;
-        if (m.role === 'steps') return `<div class="${pop} pl-3 border-l-2 border-indigo-200 space-y-1">${m.steps.map(s => `<div><button onclick="toggleStep(${s.id})" aria-expanded="${openSteps.has(s.id)}" class="w-full text-left text-xs py-1 break-words ${s.error ? 'text-red-600' : 'text-gray-500'} hover:text-gray-800">${escapeHtml(s.text)}${s.decision ? ` · ${escapeHtml(s.decision)}` : ''}</button>${openSteps.has(s.id) ? `<pre class="bg-[#141720] text-gray-200 rounded-xl p-3 text-[11px] font-mono whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml((s.command || '') + (s.out ? '\n\n' + s.out : ''))}</pre>` : ''}</div>`).join('')}${m.cost ? `<p class="text-[11px] text-gray-500">${escapeHtml(m.cost)}</p>` : ''}</div>`;
-        return `<div class="${pop} a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="m-act"><button onclick="listenTo(${i})" title="${speaking === m.text ? 'Stop' : 'Listen'}" aria-label="${speaking === m.text ? 'Stop' : 'Listen'}">${speaking === m.text ? `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>` : `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg>`}</button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button><span class="ml-2">${escapeHtml(m.cost || '')}</span></div></div></div>`;
+        if (m.role === 'user') return `<div data-t="${m.t || ''}" class="${pop} u-msg"><div class="u-bub">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</p></div><div class="m-act"><button onclick="editUserMessage(${i})" title="Edit" aria-label="Edit"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button></div></div>`;
+        if (m.role === 'steps') return foldHtml(m, messages[messages[i + 1]?.role === 'card' ? messages.findIndex((x, k) => k > i && x.role !== 'card') : i + 1], pop);
+        if (m.role === 'card') return cardHtml(m, i, pop);
+        return `<div data-t="${m.t || ''}" class="${pop} a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="m-act"><button onclick="listenTo(${i})" title="${speaking === m.text ? 'Stop' : 'Listen'}" aria-label="${speaking === m.text ? 'Stop' : 'Listen'}">${speaking === m.text ? `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>` : `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg>`}</button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button><span class="ml-2">${escapeHtml(m.cost || '')}</span></div></div></div>`;
       }).join('');
       const w = status.waiting; if (draft && !w) html += `<div id="draft" class="a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div id="draft-text" class="prose-light break-words">${renderMarkdown(draft)}</div></div></div>`;
       if (w?.command) html += `<div role="group" aria-label="Approval" class="bg-white rounded-2xl px-4 py-4 shadow-md border-2 border-indigo-400"><p class="font-display font-semibold text-gray-900 text-sm">${escapeHtml(w.question)}</p><p class="mt-2 text-[13.5px] text-gray-700 whitespace-pre-wrap break-words max-h-44 overflow-auto">${escapeHtml(w.command)}</p><div class="mt-3.5 grid grid-cols-2 gap-2.5"><button onclick="answerAsk('no')" class="py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Don't allow</button><button onclick="answerAsk('yes')" class="py-2.5 rounded-full bg-[#1b1e26] text-white text-xs font-semibold active:scale-95">Allow</button></div>${w.always ? `<button onclick="answerAsk('always')" class="mt-2.5 w-full py-2.5 rounded-full border border-gray-300 text-gray-800 text-xs font-semibold active:scale-95">Always allow</button><p class="mt-2 text-xs text-gray-700 break-words">Always: ${escapeHtml(w.always)}</p>` : ''}</div>`;
-      else if (state.isGenerating && !w) html += draft ? '' : taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="flex items-end gap-3"><div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div><button onclick="post('/stop', { id: state.activeChatId })" class="px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700 active:scale-95">Stop</button></div>`;
-      else if (!w && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
-      box.innerHTML = html; shown = messages.length; if (low) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+      else if (state.isGenerating && !w) html += draft || !taken && messages.findLast(m => m.role !== 'card')?.live ? '' : taken ? `<p class="text-xs text-gray-500 text-center">Paused while you have the browser</p>` : `<div class="flex items-end gap-3"><div class="a-msg" role="status" aria-label="Joshua is working"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="a-dots"><span class="w-2 h-2 rounded-full bg-indigo-500 dot-1"></span><span class="w-2 h-2 rounded-full bg-purple-500 dot-2"></span><span class="w-2 h-2 rounded-full bg-teal-400 dot-3"></span></div></div><button onclick="post('/stop', { id: state.activeChatId })" class="px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700 active:scale-95">Stop</button></div>`;
+      const quick = picksHtml(messages); if (quick) html += quick; else if (!w && !state.isGenerating && messages[messages.length - 1].role !== 'user') html += `<div class="flex justify-center pt-1 pb-2"><button onclick="reloadLastResponse()" class="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-gray-200/90 shadow-xs text-xs font-medium text-gray-700 transition-all active:scale-95">Ask again</button></div>`;
+      box.innerHTML = html; shown = messages.length; if (low && !goTo) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; }); requestAnimationFrame(endButton);
     }
     const answerAsk = text => status.waiting && status.waiting.pin && text !== 'no' ? openPin() : status.waiting && post('/answer', { id: status.waiting.id, text });
     async function handleSend(over) {
@@ -1457,7 +1422,7 @@
     let shutFolders = new Set(); try { shutFolders = new Set(JSON.parse(localStorage.getItem('joshua-shut') || '[]')); } catch (e) {}
     function flipFolder(id) { shutFolders.has(id) ? shutFolders.delete(id) : shutFolders.add(id); try { localStorage.setItem('joshua-shut', JSON.stringify([...shutFolders].slice(-60))); } catch (e) {} renderDrawerList(); document.querySelector(`[data-fold="${id}"]`)?.focus(); }
     function renderDrawerList() {
-      const folders = state.folders || [], find = $('chat-find').value.trim().toLowerCase(), chats = state.chats.filter(c => !find || c.title.toLowerCase().includes(find)); $('chat-find-box').classList.toggle('hidden', state.chats.length < 6 && !find);
+      const folders = state.folders || [], find = $('chat-find').value.trim().toLowerCase(), chats = state.chats.filter(c => !find || c.title.toLowerCase().includes(find)); $('chat-find-box').classList.toggle('hidden', !state.chats.length && !find);
       const dots = (call, label) => `<button type="button" onclick="${call}" aria-label="${escapeHtml(label)}" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center">${DOTS}</button>`;
       const row = c => `<div class="flex items-center gap-1"><button type="button" onclick="openExistingChat('${escapeHtml(c.id)}')" ${c.id === state.activeChatId ? 'aria-current="true"' : ''} title="${escapeHtml(c.title)}" class="flex-1 min-w-0 text-left px-3 py-2.5 rounded-xl text-xs truncate transition-colors ${c.id === state.activeChatId ? 'bg-indigo-500/20 text-indigo-200 font-medium' : 'text-night-muted hover:bg-white/5 hover:text-white'}">${escapeHtml(c.title)}</button>${dots(`openChatMenu('${escapeHtml(c.id)}')`, 'Options for ' + c.title)}</div>`;
       const head = t => `<p class="text-[11px] font-medium text-night-muted" style="padding:10px 12px 4px">${t}</p>`, pins = chats.filter(c => c.pin), rest = chats.filter(c => !c.pin && !folders.some(f => f.id === c.folder)); let h = '';
@@ -1465,7 +1430,7 @@
       const shown = folders.map(f => ({ f, all: state.chats.filter(c => c.folder === f.id), in: chats.filter(c => c.folder === f.id && !c.pin) })).filter(x => !find || x.in.length); if (shown.length) h += head('Folders');
       for (const { f, all, in: list } of shown) { const open = !!find || !shutFolders.has(f.id); h += `<div class="flex items-center gap-1"><button type="button" data-fold="${escapeHtml(f.id)}" onclick="flipFolder('${escapeHtml(f.id)}')" aria-expanded="${open}" class="flex-1 min-w-0 flex items-center gap-2 text-left px-3 py-2.5 rounded-xl text-xs font-medium text-white/90 hover:bg-white/5">${FOLD}<span class="flex-1 min-w-0 truncate">${escapeHtml(f.name)}</span><span class="text-night-muted">${all.length}</span></button>${dots(`openFolder('${escapeHtml(f.id)}')`, 'Options for the folder ' + f.name)}</div>`; if (open) h += `<div style="margin-left:14px;padding-left:6px;border-left:1px solid rgba(255,255,255,.12)">${list.map(row).join('') || `<p class="text-xs text-night-muted" style="padding:6px 12px">${all.length ? 'Its chats are pinned above.' : 'Empty. Use the dots beside a chat to put it here.'}</p>`}</div>`; }
       if (rest.length) h += (pins.length || shown.length ? head('Other chats') : '') + rest.map(row).join('');
-      els.drawerChatList.innerHTML = h || `<p class="text-xs text-night-muted px-2 py-3">${find ? 'No chat has that name.' : 'No conversations yet.'}</p>`;
+      els.drawerChatList.innerHTML = (h || `<p class="text-xs text-night-muted px-2 py-3">${find ? hits.length ? '' : 'No chat has that name.' : 'No conversations yet.'}</p>`) + hitsHtml();
     }
     let menuChat = '', menuFolder = '', menuFrom = null;
     function openChatMenu(id) {
@@ -1785,7 +1750,7 @@
     // Is he waiting for an answer? A question in his last two sentences, or a request to tell him something.
     function expects(text) { if (status.waiting) return true; const end = text.replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[*_`#>]/g, '').trim().split(/(?<=[.!?])\s+|\n+/).filter(Boolean).slice(-2); return end.some(s => /\?["”')]*$/.test(s.trim())) || /\b(let me know (which|what|when|where|who|how|if|whether)|tell me (which|what|when|where|who|how|if|whether|the)|which one|say (yes|no)\b)/i.test(end.at(-1) || ''); }
     function displayPhase(p, note) {
-      clearTimeout(talk.back); clearTimeout(display.fade); const was = talk.phase, asleep = x => x === 'standby' || x === 'idle'; $('view-voice').classList.toggle('standby', p === 'standby');
+      clearTimeout(talk.back); clearTimeout(display.fade); const was = talk.phase, asleep = x => x === 'standby' || x === 'idle'; $('view-voice').classList.toggle('standby', p === 'standby'); if (p !== 'standby') document.documentElement.classList.remove('night');
       if (p === 'idle' && talk.on && !/microphone|can’t hear/i.test(note || '')) talk.back = setTimeout(() => { if (talk.on && talk.phase === 'idle') ear(); }, 6000); // say what went wrong, then wait for his name again
       if (asleep(was) !== asleep(p)) { if (!asleep(p)) touched = Date.now(); setTimeout(() => { if (es) sayHere(); }); }
     }
@@ -1977,14 +1942,14 @@
       open(); setTimeout(() => { if (here() && !w.pin) els.voiceStatusText.textContent = 'Say “Joshua, yes” or “Joshua, no”'; }, 25000);
     }
     // ---------- the Alarms page, on phones and laptops ----------
-    let alarmDays = []; const ALOPT = { snooze: [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [20, '20 minutes'], [30, '30 minutes']], build: [[0, 'Full right away'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], ring: [[5, '5 minutes'], [10, '10 minutes'], [20, '20 minutes'], [30, '30 minutes'], [60, '1 hour']] }, ALUNIT = { snooze: ' minutes', build: ' seconds', ring: ' minutes' };
+    let alarmDays = []; const ALOPT = { snooze: [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [20, '20 minutes'], [30, '30 minutes']], build: [[0, 'Full right away'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], ring: [[5, '5 minutes'], [10, '10 minutes'], [20, '20 minutes'], [30, '30 minutes'], [60, '1 hour']], ...Object.fromEntries(['nightFrom', 'nightTo'].map(k => [k, [...Array(24)].map((_, h) => [h, `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`])])) }, ALUNIT = { snooze: ' minutes', build: ' seconds', ring: ' minutes' };
     async function loadAlarms(b = { do: 'list' }) { const r = await post('/alarms', b); if (r.error) { showToast(r.error); return r; } if (r.list) { status.alarms = { list: r.list, set: r.set, test: r.test, ringing: r.ringing, ended: r.ended }; ring.here = r.here; alarmNews(); renderAlarms(); } return r; }
     async function hushAlarm() { const r = await loadAlarms({ do: 'hush' }); if (!r.error) showToast('Stopped everywhere'); }
     function renderAlarms() { const rn = status.alarms?.ringing; $('ring-now').innerHTML = rn ? `<div class="flex items-center gap-3 p-4 mb-5 rounded-[20px] bg-night-card border border-night-border"><p class="flex-1 min-w-0 text-sm font-semibold text-white">${rn.timer ? 'Your timer' : `Your ${clockOf(rn.at)} alarm`} is ringing</p><button type="button" onclick="hushAlarm()" class="shrink-0 px-5 py-2.5 rounded-full bg-white text-black text-sm font-semibold">Stop</button></div>` : '';
       $('al-note').textContent = `Your iPad display runs the alarms, and they play ${status.sound?.portal && status.sound.ready ? 'from the Portal' : 'on the iPad'}. ${ring.here === false ? 'It isn’t open right now. It has to be open to ring.' : 'Keep Joshua open on it.'}`; $('al-days').innerHTML = DAYS.map((d, i) => `<button type="button" aria-pressed="${alarmDays.includes(i)}" aria-label="${d[0].toUpperCase() + d.slice(1)}" onclick="alarmDays = alarmDays.includes(${i}) ? alarmDays.filter(x => x !== ${i}) : [...alarmDays, ${i}]; renderAlarms()">${d[0].toUpperCase()}</button>`).join('');
       const tl = timers(); ring.shown = tl.length; $('timer-list').innerHTML = tl.map(a => { const id = escapeHtml(a.id), b = 'px-3.5 py-2 rounded-full border border-white/15 text-xs font-medium text-white/90 hover:bg-white/5'; return `<div id="tm-${id}" class="tm-card rounded-[20px] bg-night-card border border-night-border p-4${a.left ? ' paused' : ''}"><p class="text-[11px] text-night-muted">${escapeHtml(a.label || 'Timer')} · ${a.left ? 'Paused' : 'ends at ' + clockOf(a.at)}</p><b>${ticks(leftOf(a))}</b><span><i style="width:${partOf(a) * 100}%"></i></span><div class="flex items-center gap-2 mt-3"><button type="button" class="${b}" onclick="tuneTimer('${id}', '${a.left ? 'resume' : 'pause'}')">${a.left ? 'Resume' : 'Pause'}</button><button type="button" class="${b}" onclick="tuneTimer('${id}', 'more')">+1 min</button><button type="button" class="${b}" onclick="dropTimer('${id}')">Cancel</button></div></div>`; }).join('');
       const l = ring.list.filter(a => !a.timer && (a.days || a.at > Date.now())); $('alarm-list').innerHTML = l.map(a => `<div class="flex items-center gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[17px] font-semibold text-white">${clockOf(a.at)}</p><p class="text-[11px] text-night-muted mt-1">${escapeHtml([a.first ? 'Snoozed' : '', a.days ? daysName(a.days) : dayOf(a.at), a.label].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase()))}</p></div><button onclick="loadAlarms({ do: 'drop', ids: ['${escapeHtml(a.id)}'] })" aria-label="Remove this alarm" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || '<p class="text-xs text-night-muted">No alarms set.</p>';
-      for (const [k, o] of Object.entries(ALOPT)) { const el = $('as-' + k), v = ring.set[k]; if (document.activeElement === el) continue; el.innerHTML = (o.some(x => x[0] === v) ? o : [...o, [v, v + ALUNIT[k]]].sort((a, b) => a[0] - b[0])).map(([x, t]) => `<option value="${x}">${t}</option>`).join(''); el.value = v; } $('as-chime').checked = !!ring.set.chime; const so = status.sound; for (const [k, v] of [['voice', so?.voice ?? 100], ['alarm', ring.set.volume], ['music', so?.music ?? 45]]) { const el = $('lv-' + k); if (document.activeElement === el && el.matches(':active')) continue; el.value = v; $(`lv-${k}-n`).textContent = v + '%'; } if (so) { if (document.activeElement !== $('as-where')) $('as-where').value = so.portal ? 'portal' : 'ipad'; }
+      for (const [k, o] of Object.entries(ALOPT)) { const el = $('as-' + k), v = ring.set[k] ?? { nightFrom: 22, nightTo: 6 }[k]; if (document.activeElement === el) continue; el.innerHTML = (o.some(x => x[0] === v) ? o : [...o, [v, v + ALUNIT[k]]].sort((a, b) => a[0] - b[0])).map(([x, t]) => `<option value="${x}">${t}</option>`).join(''); el.value = v; } $('as-chime').checked = !!ring.set.chime; $('as-night').checked = !!(ring.set.night ?? 1); const so = status.sound; for (const [k, v] of [['voice', so?.voice ?? 100], ['alarm', ring.set.volume], ['music', so?.music ?? 45]]) { const el = $('lv-' + k); if (document.activeElement === el && el.matches(':active')) continue; el.value = v; $(`lv-${k}-n`).textContent = v + '%'; } if (so) { if (document.activeElement !== $('as-where')) $('as-where').value = so.portal ? 'portal' : 'ipad'; }
     }
     async function addAlarm(e) { e.preventDefault(); const r = await loadAlarms({ do: 'add', time: $('al-time').value, days: alarmDays, label: $('al-label').value.trim() }); if (r.error) return; alarmDays = []; $('al-label').value = ''; renderAlarms(); showToast(r.here ? 'Alarm set' : 'Alarm set. Open Joshua on your iPad so it can ring'); }
     async function addTimer(min) { const n = Number(min); if (!(n > 0 && n <= 1440)) return showToast('Give the minutes, up to 1440 (a day)'); const r = await loadAlarms({ do: 'add', timer: true, in_minutes: n, label: $('tm-label').value.trim() }); if (r.error) return; $('tm-label').value = ''; $('tm-min').value = ''; showToast(r.here ? 'Timer started' : 'Timer started. Open Joshua on your iPad so it can ring'); }
@@ -2113,7 +2078,7 @@
       if (state.currentView !== 'camera' || document.hidden || camBusy || !status.camera?.on) return; camBusy = true; const r = await post('/camera', { do: 'look', have: camAt }); camBusy = false; if (r.frame) { camAt = r.frame.t; $('cam-img').src = 'data:image/jpeg;base64,' + r.frame.jpeg; $('cam-wait').classList.add('hidden'); } $('cam-time').textContent = camAt ? `Live · ${new Date(camAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : '';
     }, 700);
 
-    let orbTick = 0; const orbRest = () => display.on && talk.phase === 'standby' && ++orbTick % 2, orbDpr = () => display.on ? Math.min(5, (devicePixelRatio || 1) * Math.max(1, els.voiceCanvas.clientWidth / 270)) : devicePixelRatio || 1; // waiting is drawn at half speed, to keep the iPad cool
+    let orbTick = 0; const orbRest = () => display.on && talk.phase === 'standby' && (++orbTick % 2 || document.documentElement.classList.contains('night')), orbDpr = () => display.on ? Math.min(5, (devicePixelRatio || 1) * Math.max(1, els.voiceCanvas.clientWidth / 270)) : devicePixelRatio || 1; // waiting is drawn at half speed, to keep the iPad cool
     function bindDisplay() {
       setInterval(checkAlarms, 1000); showAlarms(); $('view-voice').addEventListener('click', e => { if (!ring.on) return; e.stopPropagation(); e.preventDefault(); const z = e.target.closest('#alarm-snooze'); endRing(z ? 'snooze' : 'stop'); if (!talk.on) startDisplay(); }, true);
       $('view-voice').addEventListener('click', e => { if (!display.on || e.target.closest('button, a, #voice-approve')) return; const c = document.documentElement.classList; c.add('awake'); clearTimeout(display.exit); display.exit = setTimeout(() => c.remove('awake'), 5000); if (!talk.on) startDisplay(); else if (e.target !== els.voiceCanvas && talk.phase === 'idle') { talk.quiet = 0; ear(); } });
@@ -2332,7 +2297,7 @@
     function clearMemory(b) { twice('memory', b, 'Clear memory', async () => { const r = await loadMemory({ do: 'clear' }); showToast(r.error || 'Memory cleared'); }); }
 
     // ---------- automations ----------
-    async function loadAutos(b = { do: 'list' }) { const r = await post('/automations', b); if (r.automations) { autos = r.automations; reminders = r.reminders || []; renderAutos(); } return r; }
+    async function loadAutos(b = { do: 'list' }) { const r = await post('/automations', b); if (r.automations) { autos = r.automations; reminders = r.reminders || []; autosKnown = true; renderAutos(); renderToday(); if (state.currentView === 'chat' && events.some(e => e.type === 'card')) renderChatMessages(); } return r; }
     const shortTime = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(), tom = d.toDateString() === new Date(Date.now() + 864e5).toDateString(); return `${same ? 'today' : tom ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
     function renderAutos() {
       $('rm-list').innerHTML = `<h2 class="font-display font-semibold text-white text-[15px] mt-6">Reminders</h2><p class="text-xs text-night-muted mt-1 mb-3 leading-relaxed">Say “remind me at 5 to call Mom” in any chat.</p><div class="space-y-2.5">${reminders.map(r => `<div class="flex items-center gap-2 pl-4 pr-2 py-2.5 rounded-[20px] bg-night-card border border-night-border"><div class="flex-1 min-w-0 py-1"><p class="text-[13.5px] text-white/95 leading-snug break-words line-clamp-2">${escapeHtml(r.text)}</p><p class="text-[11px] text-night-muted mt-1">${r.follow ? 'Joshua will follow up · ' : ''}${escapeHtml(r.when)}</p></div><button onclick="autoDo('unremind', '${escapeHtml(r.id)}')" aria-label="Remove this reminder" class="w-10 h-10 shrink-0 rounded-full text-night-muted hover:text-white hover:bg-white/10 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div>`).join('') || '<p class="text-xs text-night-muted">None yet.</p>'}</div>`;
@@ -2446,7 +2411,7 @@
       const c = document.documentElement.classList, touch = c.contains('touch'), w = innerWidth, desk = w >= 1000, tab = !desk && w >= 700 && !(touch && (w >= 840 || innerHeight < 520));
       if (desk && !c.contains('desk')) closeDrawer(); c.toggle('desk', desk); c.toggle('wide', desk || tab); if (els.voiceCanvas) resizeOrbCanvas();
     }
-    function markNav() { document.querySelectorAll('#side-nav [data-view]').forEach(b => b.dataset.view === state.currentView ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (state.currentView === 'chat' && !document.documentElement.classList.contains('touch') && document.documentElement.classList.contains('wide')) setTimeout(() => els.chatInput.focus(), 60); }
+    function markNav() { if (state.currentView === 'alarms' || state.currentView === 'automations') schedOn = state.currentView; if (state.currentView === 'home' || state.currentView === 'activity') { renderToday(); if (es) { loadActivity(); if (state.currentView === 'activity') { renderActivity(); loadAutos(); } } } document.querySelectorAll('#side-nav [data-view]').forEach(b => b.dataset.view === (state.currentView === 'automations' ? 'alarms' : state.currentView) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (state.currentView === 'chat' && !document.documentElement.classList.contains('touch') && document.documentElement.classList.contains('wide')) setTimeout(() => els.chatInput.focus(), 60); }
     async function askHome(e) { e.preventDefault(); const text = $('home-text').value.trim(); if (!text) return; if (await startNewChatAndOpen()) { $('home-text').value = ''; handleSend(text); } }
     function bindDrop() { // drag files from the desktop onto the Files page
       const v = $('view-files'), ok = e => drive.on && [...(e.dataTransfer?.types || [])].includes('Files');
@@ -2510,6 +2475,7 @@
         files: $('view-files'),
         camera: $('view-camera'),
         alarms: $('view-alarms'),
+        activity: $('view-activity'),
         signin: $('view-signin')
       };
 
@@ -2566,7 +2532,7 @@
         ? populatedChats.slice(0, 6).map(c => ({ type: 'chat', id: c.id, label: c.title }))
         : DEFAULT_RECENT_PROMPTS.filter(p => !state.hidden.includes(p)).map(p => ({ type: 'prompt', label: p }));
 
-      $('recent-title').textContent = populatedChats.length ? 'Recently Search' : 'Try asking';
+      $('recent-title').textContent = populatedChats.length ? 'Recent chats' : 'Try asking';
       $('recent-title').classList.toggle('hidden', !items.length);
       items.forEach((item) => {
         const btn = document.createElement('button');
@@ -2836,6 +2802,120 @@
       els.lightboxImg.src = '';
     }
 
+    // ---------- one line for a job's steps, cards for what he set, and buttons to answer with ----------
+    const openFolds = new Set(), plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, ICO = p => `<svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
+    const ICONS = { alarm: 'M12 21a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM12 9.5v4l2.5 1.5M4.5 6L7 3.8M19.5 6L17 3.8', timer: 'M12 21a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM12 9.5v4M9.5 2.8h5', reminder: 'M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 21h4', automation: 'M20 12a8 8 0 11-2.4-5.7M20 3.5v4h-4', run: 'M20 12a8 8 0 11-2.4-5.7M20 3.5v4h-4', back: 'M20 12a8 8 0 11-2.4-5.7M20 3.5v4h-4', file: 'M7 3.5h7l4 4V19a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011-1.5zM14 3.5V8h4', google: 'M4 6.5h16v11H4zM4 7l8 6 8-6', login: 'M7 10.5h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2v-6a2 2 0 012-2zM8 10.5V7a4 4 0 018 0v3.5', memory: 'M7 4h10v16l-5-3.5L7 20z', job: 'M5 5h14v10.5H10L5 19.5z', ask: 'M5 5h14v10.5H10L5 19.5z', bad: 'M12 4l9 16H3zM12 10v4.5M12 17.2v.1', ok: 'M5 12.5l4.5 4.5L19 7.5' };
+    const icon = k => ICO(ICONS[k] || ICONS.job), CHEV = '<svg class="chev" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    function flipFold(id) { openFolds.has(id) ? openFolds.delete(id) : openFolds.add(id); renderChatMessages(); }
+    function foldHtml(m, next, pop) {
+      const real = m.steps.filter(s => !s.note), n = real.length, open = openFolds.has(m.id), last = real.at(-1), ended = next?.kind === 'end', bare = !m.live && !ended && n === 1 && m.steps.length === 1;
+      const line = m.live ? `${status.waiting ? 'Waiting for you' : 'Working'}: ${last?.text || '…'}` : ended ? `Stopped after ${plural(n, 'step')}` : bare ? last.text + (last.decision ? ` · ${last.decision}` : '') : next?.kind === 'answer' ? `Finished in ${plural(n, 'step')}` : plural(n, 'step');
+      const list = m.steps.map(s => s.note ? `<p class="fold-note">${escapeHtml(s.text)}</p>` : `<div><button type="button" onclick="toggleStep(${s.id})" aria-expanded="${openSteps.has(s.id)}" class="fold-step${s.error ? ' bad' : ''}">${escapeHtml(s.text)}${s.decision ? ` · ${escapeHtml(s.decision)}` : ''}</button>${openSteps.has(s.id) ? `<pre>${escapeHtml([s.command, s.out].filter(Boolean).join('\n\n') || 'Nothing more to show.')}</pre>` : ''}</div>`).join('');
+      return `<div class="${pop} fold${m.live ? ' live' : ''}${open ? ' open' : ''}"><button type="button" class="fold-head" onclick="flipFold(${m.id})" aria-expanded="${open}"><i></i><span>${escapeHtml(line)}</span>${m.live && n > 1 ? `<small>step ${n}</small>` : ''}${CHEV}</button>${open ? `<div class="fold-list">${list}</div>` : ''}</div>`;
+    }
+    // A card shows how the thing stands now, not what was true when it was made.
+    let autosKnown = false;
+    function cardNow(c) {
+      const over = c.at && c.at < Date.now() && !c.days;
+      if (c.kind === 'alarm' || c.kind === 'timer') return !status.alarms || ring.list.some(a => a.id === c.ref) ? '' : over ? 'Finished' : 'Cancelled';
+      if (c.kind === 'reminder') return !autosKnown || reminders.some(r => r.id === c.ref) ? '' : over ? 'Sent' : 'Cancelled';
+      if (c.kind === 'automation') { const a = autos.find(a => a.id === c.ref); return !autosKnown || a?.on ? '' : a ? 'Paused' : 'Deleted'; } return '';
+    }
+    function cardHtml(m, i, pop) {
+      const c = m.card, now = cardNow(c), off = now && now !== 'Paused', b = (label, act) => `<button type="button" onclick="cardDo(${i}, '${act}', this)">${label}</button>`, file = c.kind === 'file';
+      const btns = off ? '' : file ? b('Open', 'open') : c.kind === 'timer' ? b('+1 min', 'more') + b('Cancel', 'undo') : c.changed ? b('Open', 'change') : b('Change', 'change') + b('Undo', 'undo');
+      const sub = file ? String(c.sub).split('/').pop() : c.sub, where = file ? String(c.sub).split('/').slice(0, -1).join(' › ') : '';
+      return `<div class="${pop} card${off ? ' off' : ''}"><span class="card-ic">${icon(c.kind)}</span><div class="card-in"><p>${escapeHtml(c.title)}${now ? ` <em>${now}</em>` : ''}</p><span>${escapeHtml(sub || '')}</span>${where ? `<span class="where">${escapeHtml(where)}</span>` : ''}${btns ? `<div class="card-btns">${btns}</div>` : ''}</div></div>`;
+    }
+    async function cardDo(i, act, el) {
+      const c = getActiveChat().messages[i]?.card; if (!c) return; let r;
+      if (act === 'open') return openDriveFile(c.ref);
+      if (act === 'more') return void tuneTimer(c.ref, 'more');
+      if (act === 'change') { if (c.kind === 'automation') { await loadAutos(); return autos.some(a => a.id === c.ref) ? openAuto(c.ref) : showToast('That automation is gone'); } els.chatInput.value = c.kind === 'alarm' ? `Change the alarm for ${c.sub} to ` : `Change the reminder “${String(c.sub).split(' · ').slice(0, -1).join(' · ')}” to `; els.chatInput.dispatchEvent(new Event('input')); els.chatInput.focus(); return; }
+      if (c.kind === 'automation') return twice('card-' + c.ref, el, 'Undo', async () => { const r = await loadAutos({ do: 'delete', id: c.ref }); showToast(r.error || 'Automation deleted'); renderChatMessages(); });
+      el.disabled = true; r = c.kind === 'reminder' ? await loadAutos({ do: 'unremind', id: c.ref }) : await loadAlarms({ do: 'drop', ids: [c.ref] }); if (r.error) { el.disabled = false; if (c.kind === 'reminder') showToast(r.error); return; } showToast(c.kind === 'reminder' ? 'Reminder removed' : c.kind === 'timer' ? 'Timer cancelled' : 'Alarm removed'); renderChatMessages();
+    }
+    async function openDriveFile(rel) { // a path from the top of the drive
+      const parts = String(rel).split('/'), name = parts.pop(); switchView('files'); const r = await loadFiles({}, parts.join('/')); if (r.error) return; if (!drive.on) return showToast('The storage drive isn’t plugged in'); const i = drive.items.findIndex(f => !f.dir && f.name === name); i < 0 ? showToast('That file was moved or removed') : openText(i);
+    }
+    // Buttons for a question: the answers he offers, or Yes and No when that is all it asks.
+    const plainEnd = t => String(t).replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '').trim().split(/(?<=[.!?])\s+|\n+/).filter(Boolean).at(-1) || '';
+    const yesNo = t => { const s = plainEnd(t); return /\?["”)]*$/.test(s) && s.length < 220 && !/\bor\b/i.test(s) && /^(?:(?:so|and|also|ok|okay|if so|or)[, ]+)?(?:do you want|want me|would you like (?:me|that|this|it)|should i|shall i|is (?:that|this|it) (?:ok|okay|right|correct|fine)|ready (?:for|to)|can i|may i)\b/i.test(s); };
+    let picks = [];
+    function picksHtml(messages) {
+      const w = status.waiting, last = messages.at(-1); picks = w ? (w.command ? [] : w.choices || (yesNo(w.question) ? ['Yes', 'No'] : [])) : !state.isGenerating && last?.kind === 'answer' && yesNo(last.text) ? ['Yes', 'No'] : [];
+      return picks.length ? `<div class="picks" role="group" aria-label="Quick answers">${picks.map((p, i) => `<button type="button" onclick="pick(${i})">${escapeHtml(p)}</button>`).join('')}</div>` : '';
+    }
+    function pick(i) { const t = picks[i]; if (!t) return; picks = []; document.querySelectorAll('.picks button').forEach(b => { b.disabled = true; }); handleSend(t); }
+    // Back to the newest message after scrolling up.
+    function toEnd() { els.chatScroll.scrollTo({ top: els.chatScroll.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+    function endButton() { const b = els.chatScroll; $('to-end').classList.toggle('on', b.scrollHeight - b.scrollTop - b.clientHeight > 320); }
+    els.chatScroll.addEventListener('scroll', endButton, { passive: true });
+
+    // ---------- finding words in chats ----------
+    let hits = [], hitsFor = '', hitT = 0, goTo = null;
+    function findChats() {
+      renderDrawerList(); clearTimeout(hitT); const q = $('chat-find').value.trim(); if (q.length < 2) { hits = []; hitsFor = ''; return renderDrawerList(); }
+      hitT = setTimeout(async () => { const r = await post('/chats', { do: 'find', q }); if ($('chat-find').value.trim() !== q) return; hits = r.hits || []; hitsFor = q; renderDrawerList(); }, 300);
+    }
+    function marked(t) { const ws = hitsFor.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return t.split(new RegExp(`(${ws.join('|')})`, 'i')).map((x, i) => i % 2 ? `<b>${escapeHtml(x)}</b>` : escapeHtml(x)).join(''); }
+    const hitsHtml = () => hitsFor ? `<p class="hit-head">In messages</p>${hits.map((h, i) => `<button type="button" class="hit" onclick="openHit(${i})"><small>${escapeHtml(h.title)} · ${escapeHtml(whenShort(h.t))}</small><span>${h.who}: ${marked(h.text)}</span></button>`).join('') || '<p class="hit-none">No message has those words.</p>'}` : '';
+    function openHit(i) { const h = hits[i]; if (!h) return; goTo = { t: h.t, until: Date.now() + 8000 }; openExistingChat(h.chat); jumpTo(); }
+    function jumpTo() {
+      if (!goTo) return; if (Date.now() > goTo.until) { goTo = null; return; } const el = state.currentView === 'chat' && els.chatScroll.querySelector(`[data-t="${goTo.t}"]`); if (!el) return void setTimeout(jumpTo, 200);
+      goTo = null; requestAnimationFrame(() => { el.scrollIntoView({ block: 'center' }); el.classList.add('found'); setTimeout(() => el.classList.remove('found'), 2500); endButton(); });
+    }
+
+    // ---------- what is on today, on Home ----------
+    let did = []; const whenShort = t => { const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? clockOf(t) : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+    async function loadActivity() { const r = await post('/activity'); if (r.items) { did = r.items; renderToday(); if (state.currentView === 'activity') renderActivity(); } return r; }
+    let todayGo = [];
+    function renderToday() {
+      const box = $('today'); if (!box || display.on) return; const now = Date.now(), soon = now + 864e5, rows = [], add = (k, text, sub, go, more = {}) => rows.push({ k, text, sub, go, ...more });
+      const w = status.waiting, o = status.other; if (w) add('ask', 'Joshua needs your answer', 'Tap to open the chat', () => switchView('chat'), { hot: true }); if (o?.waiting) add('ask', 'Joshua needs your answer', o.title, () => openExistingChat(o.id), { hot: true });
+      const rn = status.alarms?.ringing; if (rn) add('alarm', `Your ${rn.timer ? 'timer' : 'alarm'} is ringing`, 'Tap to stop it', hushAlarm, { hot: true });
+      if (status.running && !w) add('job', 'Joshua is working', 'Tap to follow along', () => switchView('chat')); if (o && !o.waiting) add('job', 'Joshua is working', o.title, () => openExistingChat(o.id));
+      for (const x of latestBad().slice(0, 2)) add('bad', `${x.text} had a problem`, x.sub || '', () => switchView('activity'), { hot: true });
+      const sched = v => () => switchView(v), al = ring.list.filter(a => !a.timer && a.at > now && a.at < soon).sort((a, b) => a.at - b.at); if (al.length) add('alarm', `Alarm at ${clockOf(al[0].at)}`, [dayOf(al[0].at).replace(/^./, c => c.toUpperCase()), al[0].label, al.length > 1 ? `${al.length - 1} more` : ''].filter(Boolean).join(' · '), sched('alarms'));
+      for (const a of timers().slice(0, 2)) add('timer', `${a.label || 'Timer'} ${a.left ? 'is paused' : `ends at ${clockOf(a.at)}`}`, 'Tap to change it', sched('alarms'));
+      const rm = reminders.filter(r => r.next && r.next < soon).sort((a, b) => a.next - b.next); for (const r of rm.slice(0, 3)) add('reminder', r.text, `${r.follow ? 'Joshua follows up' : 'Reminder'} ${shortTime(r.next)}`, sched('automations'));
+      const from = new Date(now).setHours(0, 0, 0, 0) - 6 * 36e5, ran = [...new Set(did.filter(x => x.kind === 'run' && x.ok && x.t > from).map(x => x.text))]; if (ran.length) add('ok', ran.length === 1 ? `${ran[0]} ran` : `${ran.length} automations ran`, ran.length === 1 ? 'Since last night, without problems' : ran.join(', '), () => switchView('activity'));
+      const nx = autos.filter(a => a.on && a.next && a.next < soon).sort((a, b) => a.next - b.next)[0]; if (nx) add('automation', `Next: ${nx.name}`, shortTime(nx.next).replace(/^./, c => c.toUpperCase()), sched('automations'));
+      todayGo = rows.map(r => r.go); const html = rows.map((r, i) => `<button type="button" class="row${r.hot ? ' hot' : ''}" onclick="todayGo[${i}]()"><span class="row-ic">${icon(r.k)}</span><span class="row-in"><b>${escapeHtml(r.text)}</b><small>${escapeHtml(r.sub)}</small></span>${CHEV}</button>`).join('') || '<p class="calm">Nothing is planned for the next day, and nothing needs you.</p>'; if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+      const day = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); if ($('home-day').textContent !== day) $('home-day').textContent = day;
+    }
+    setInterval(() => { if (!document.hidden && state.currentView === 'home') renderToday(); }, 30000);
+
+    // ---------- the Activity page ----------
+    // A failure counts until the same job works again, or for a day.
+    const latestBad = () => { const seen = new Set(), out = []; for (const x of did) { const k = x.auto || (x.kind === 'job' ? 'chat' + x.chat : 'x' + x.id); if (seen.has(k)) continue; seen.add(k); if (!x.ok && Date.now() - x.t < 864e5 && (x.kind === 'run' || x.kind === 'back')) out.push(x); } return out; };
+    function renderActivity() {
+      const head = t => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); }, seen = new Set(); let h = '', was = '';
+      did.forEach((x, i) => {
+        const d = head(x.t), k = x.auto || (x.kind === 'job' ? 'chat' + x.chat : ''), newest = k && !seen.has(k); if (k) seen.add(k); if (d !== was) { h += `${was ? '</div>' : ''}<h2 class="act-day">${d}</h2><div class="act-list">`; was = d; }
+        const again = !x.ok && newest && (x.auto ? autos.some(a => a.id === x.auto) : x.kind === 'job' && x.chat), tag = x.chat ? 'button' : 'div';
+        h += `<div class="act${x.ok ? '' : ' bad'}"><${tag}${x.chat ? ` type="button" onclick="openExistingChat('${escapeHtml(x.chat)}')"` : ''} class="act-main"><span class="row-ic">${icon(x.ok ? x.kind : 'bad')}</span><span class="row-in"><b>${escapeHtml(x.text)}</b>${x.sub ? `<small>${escapeHtml(x.sub)}</small>` : ''}</span><time>${clockOf(x.t)}</time></${tag}>${again ? `<button type="button" class="act-again" onclick="tryAgain(${i}, this)">Try again</button>` : ''}</div>`;
+      });
+      $('act-box').innerHTML = h ? h + '</div>' : '<p class="calm">Nothing yet. What Joshua does shows up here.</p>';
+    }
+    async function tryAgain(i, el) {
+      const x = did[i]; if (!x) return; el.disabled = true; if (x.auto) { await autoDo('run', x.auto); el.disabled = false; return; }
+      openExistingChat(x.chat); const end = Date.now() + 8000; while (Date.now() < end && !(state.currentView === 'chat' && state.activeChatId === x.chat && live && events.some(e => e.type === 'you'))) await new Promise(r => setTimeout(r, 150)); el.disabled = false;
+      if (state.currentView === 'chat' && state.activeChatId === x.chat && !state.isGenerating) reloadLastResponse();
+    }
+
+    // ---------- Schedule: alarms and automations are two halves of one page ----------
+    let schedOn = 'alarms'; const openSchedule = () => switchView(schedOn);
+    for (const v of ['alarms', 'automations']) { const s = document.createElement('div'); s.className = 'seg'; s.innerHTML = [['alarms', 'Alarms & timers'], ['automations', 'Reminders & jobs']].map(([k, t]) => `<button type="button" onclick="switchView('${k}')"${k === v ? ' aria-current="page"' : ''}>${escapeHtml(t)}</button>`).join(''); $('view-' + v).querySelector('header').after(s); }
+
+    // ---------- the iPad display at night: a dim clock and nothing else, until someone speaks or touches it ----------
+    const nightNow = () => { const s = ring.set, h = new Date().getHours(), a = s.nightFrom ?? 22, b = s.nightTo ?? 6; return !!(s.night ?? 1) && a !== b && (a < b ? h >= a && h < b : h >= a || h < b); };
+    function nightLook() {
+      const c = document.documentElement.classList, on = display.on && talk.on && talk.phase === 'standby' && nightNow() && Date.now() - touched > 20000 && !ring.on && !guard.on && !c.contains('timing'); if (c.contains('night') !== on) c.toggle('night', on); if (!on) return;
+      const t = clockOf(Date.now()).replace(/^(\d+) /, '$1:00 ').replace(/ [AP]M$/, ''), a = ring.list.find(a => !a.timer); if ($('night-time').textContent !== t) $('night-time').textContent = t; const n = a ? `Alarm ${clockOf(a.at)}` : ''; if ($('night-next').textContent !== n) $('night-next').textContent = n;
+    }
+    setInterval(nightLook, 1000); for (const t of ['pointerdown', 'touchstart']) addEventListener(t, () => setTimeout(nightLook), { passive: true, capture: true });
+    let actT = 0, actBusy = false; function actSoon() { clearTimeout(actT); actT = setTimeout(loadActivity, 800); }
     // ---------- PIN lock for the Camera page and chat history: asks again after 10 minutes without use ----------
     let pinState = null, lockThen = null; // null: not known yet, true: a PIN is set, false: none
     const LOCK_AFTER = 6e5, lockUsed = () => { const t = Number(sessionStorage.getItem('joshua-unlocked')), n = Date.now(); return t <= n && n - t < LOCK_AFTER; }; // the time it was last used
@@ -2843,12 +2923,12 @@
     async function lockGate(then) {
       if (pinState === null) { const r = await post('/allowed', {}); if (!r.error) pinState = !!r.pin; }
       if (!lockNeeded()) return then();
-      lockThen = then; $('lock-what').textContent = 'The Camera and chat history are locked. Enter your PIN to open them.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
+      lockThen = then; $('lock-what').textContent = 'The Camera, chats and Activity are locked. Enter your PIN to open them.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
     }
     function lockCancel() { $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; lockThen = null; }
     async function unlockSubmit(e) { e.preventDefault(); const r = await post('/unlock', { pin: $('lock-pin').value.trim() }); if (r.error) { $('lock-err').textContent = r.error; $('lock-pin').value = ''; return; } lockTouch(); lockTick(); $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; const then = lockThen; lockThen = null; then?.(); }
     const origSwitchView = switchView, origOpenDrawer = openDrawer, origOpenExistingChat = openExistingChat;
-    switchView = function (...a) { return (a[0] === 'camera' || a[0] === 'chat') && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
+    switchView = function (...a) { return ['camera', 'chat', 'activity'].includes(a[0]) && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
     openDrawer = function (...a) { return lockNeeded() ? lockGate(() => openDrawer(...a)) : origOpenDrawer.apply(this, a); };
     openExistingChat = function (...a) { return lockNeeded() ? lockGate(() => openExistingChat(...a)) : origOpenExistingChat.apply(this, a); };
     post('/allowed', {}).then(r => { if (!r.error) { pinState = !!r.pin; lockTick(); } }).catch(() => {});
@@ -2858,7 +2938,7 @@
       const on = lockNeeded(), was = document.documentElement.classList.contains('pin-locked');
       if (!on && pinState && (used === true || lockBusy())) lockTouch();
       if (on === was) return; document.documentElement.classList.toggle('pin-locked', on);
-      if (on) { closeDrawer(); closeLightbox(); closeChatMenu(); closeFolder(); if (state.currentView === 'camera') origSwitchView('home'); if ($('view-chat').contains(document.activeElement)) document.activeElement.blur(); }
+      if (on) { closeDrawer(); closeLightbox(); closeChatMenu(); closeFolder(); if (['camera', 'activity'].includes(state.currentView)) origSwitchView('home'); if ($('view-chat').contains(document.activeElement)) document.activeElement.blur(); }
     }
     for (const [box, home] of [['view-chat', true], ['history-drawer', false]]) { const d = document.createElement('div'); d.className = 'lock-cover'; d.innerHTML = `<p>Locked</p><button type="button" data-open>Enter PIN</button>${home ? '<button type="button" data-home>Home</button>' : ''}`; d.querySelector('[data-open]').onclick = () => lockGate(() => {}); if (home) d.querySelector('[data-home]').onclick = () => switchView('home'); $(box).append(d); }
     for (const e of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(e, () => lockTick(true), { capture: true, passive: true });
