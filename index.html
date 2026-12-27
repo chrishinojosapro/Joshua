@@ -548,6 +548,16 @@
     /* New, in Files */
     #fl-new { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; } #fl-new[hidden] { display: none; } #fl-new button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 4px 12px; border-radius: 18px; background: #0f0f0f; border: 1px solid rgba(255,255,255,.14); font-size: 12px; color: rgba(255,255,255,.94); } #fl-new button:hover { background: #1a1a1a; } #fl-new svg { width: 24px; height: 24px; }
     .fi-doc { color: #8ab4f8; } .fi-sheet { color: #81c995; }
+
+    /* PDFs in a message */
+    #pending-docs { display: flex; flex-wrap: wrap; gap: 8px; } #pending-docs:not(:empty) { margin-bottom: 8px; }
+    .pdf-pend { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 4px 6px 12px; border-radius: 18px; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, .14); color: #fff; }
+    .pdf-pend > svg, .pdf-chip > svg { width: 22px; height: 22px; flex-shrink: 0; color: #a3a3a3; }
+    .pdf-pend span { min-width: 0; } .pdf-pend b { display: block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+    .pdf-pend small { display: block; font-size: 11px; line-height: 1.4; color: #a3a3a3; } .pdf-pend.bad small { color: #fca5a5; }
+    .pdf-pend button { width: 40px; height: 40px; flex-shrink: 0; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: #a3a3a3; } .pdf-pend button svg { width: 16px; height: 16px; } .pdf-pend button:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+    .pdf-chip { display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 44px; margin-bottom: 8px; padding: 8px 14px 8px 10px; border-radius: 14px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .14); color: #fff; text-align: left; font-size: 13px; }
+    .pdf-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pdf-chip:hover { background: rgba(255, 255, 255, .08); }
       /* Chat in Gemini's shape: one rounded box to type in, your words in a bubble on the right, Joshua's straight on the page. */
     #composer { background: #1e1f20; border: 1px solid rgba(255, 255, 255, .08); border-radius: 28px; padding: 6px 8px 8px; transition: border-color .15s; }
     #composer:focus-within { border-color: rgba(255, 255, 255, .2); }
@@ -656,7 +666,7 @@
 <body class="studio-backdrop flex flex-col items-center justify-center sm:p-4 gap-3">
 
   <!-- Hidden file input for "Search by image" -->
-  <input id="image-file-input" type="file" accept="image/*" class="hidden" />
+  <input id="image-file-input" type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" />
 
   <!-- Subtle Desktop Screen Switcher (Lets you jump directly to any of the 3 screens) -->
   <div class="hidden sm:flex items-center gap-1 p-1 rounded-full bg-white/[0.05] border border-white/10 backdrop-blur-md">
@@ -722,7 +732,7 @@
 
         <form id="home-ask" onsubmit="askHome(event)"><input id="home-text" aria-label="Ask Joshua" placeholder="Ask Joshua anything" autocomplete="off" /><button class="mic-gradient-btn">Send</button></form>
         <div id="today" role="region" aria-label="Today"></div>
-        <div id="tiles"><button type="button" onclick="openVoiceMode(true)"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 003.5-3.5v-4a3.5 3.5 0 00-7 0v4A3.5 3.5 0 0012 15zM5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg></span>Talk</button><button type="button" onclick="startNewChatAndOpen()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>New chat</button><button type="button" onclick="triggerImageSearch()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5v.1"/></svg></span>Picture</button><button type="button" onclick="switchView('files')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg></span>Files</button><button type="button" onclick="openSchedule()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 7.5V12l3 2"/></svg></span>Schedule</button><button type="button" onclick="switchView('activity')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/></svg></span>Activity</button><button type="button" onclick="switchView('passwords')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 10.5h11a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2v-6a2 2 0 012-2zM8 10.5V7a4 4 0 018 0v3.5"/></svg></span>Passwords</button><button type="button" onclick="switchView('memory')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg></span>Memory</button></div>
+        <div id="tiles"><button type="button" onclick="openVoiceMode(true)"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 003.5-3.5v-4a3.5 3.5 0 00-7 0v4A3.5 3.5 0 0012 15zM5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg></span>Talk</button><button type="button" onclick="startNewChatAndOpen()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>New chat</button><button type="button" onclick="triggerImageSearch()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5v.1"/></svg></span>Attach</button><button type="button" onclick="switchView('files')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h3.6l2 2.5h7.4a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg></span>Files</button><button type="button" onclick="openSchedule()"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 7.5V12l3 2"/></svg></span>Schedule</button><button type="button" onclick="switchView('activity')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/></svg></span>Activity</button><button type="button" onclick="switchView('passwords')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 10.5h11a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2v-6a2 2 0 012-2zM8 10.5V7a4 4 0 018 0v3.5"/></svg></span>Passwords</button><button type="button" onclick="switchView('memory')"><span><svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg></span>Memory</button></div>
         <div hidden><span id="pw-count"></span><span id="fl-count"></span><span id="au-count"></span><span id="mm-count"></span></div>
 
         <div id="own-buttons" hidden></div>
@@ -857,10 +867,11 @@
 
         <!-- Pending Image Preview (when attaching an image) -->
         <div id="pending-image-bar" class="hidden px-4 pb-2">
-          <div class="inline-flex items-center gap-2.5 bg-white border border-gray-200 rounded-2xl p-1.5 pr-3 shadow-xs">
+          <div id="pending-docs"></div>
+          <div id="pending-image" class="inline-flex items-center gap-2.5 bg-white border border-gray-200 rounded-2xl p-1.5 pr-3 shadow-xs">
             <img id="pending-image-thumb" src="" alt="Attached preview" class="w-10 h-10 rounded-xl object-cover" />
             <span class="text-xs font-medium text-gray-700">Image attached</span>
-            <button onclick="clearPendingImage()" class="text-gray-400 hover:text-gray-700 p-0.5">
+            <button onclick="clearPendingImage(true)" aria-label="Remove the picture" class="text-gray-400 hover:text-gray-700 p-0.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -872,7 +883,7 @@
         <div id="chat-bar" class="px-4 pb-5 pt-2 bg-[#f3f4f8] shrink-0"><button type="button" id="to-end" onclick="toEnd()" aria-label="Go to the newest message"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
           <div id="composer">
             <textarea id="chat-input" rows="1" aria-label="Message Joshua" placeholder="Ask Joshua"></textarea>
-            <div class="c-row"><button onclick="triggerImageSearch()" title="Attach image" aria-label="Attach image" class="c-add"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button>
+            <div class="c-row"><button onclick="triggerImageSearch()" title="Attach a picture or PDF" aria-label="Attach a picture or PDF" class="c-add"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg></button>
               <span class="flex items-center"><button id="send-btn" onclick="handleSend()" aria-label="Send message"><svg id="send-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
                 </svg>
@@ -1392,7 +1403,7 @@
       const step = s => { if (!fold) out.push(fold = { role: 'steps', id: s.id, steps: [] }); fold.steps.push(s); };
       for (const e of events) {
         const last = out[out.length - 1];
-        if (e.type === 'you') { out.push({ role: 'user', text: e.text, imageDataUrl: e.thumb, t: e.t }); fold = null; }
+        if (e.type === 'you') { out.push({ role: 'user', text: e.text, imageDataUrl: e.thumb, docs: e.docs, t: e.t }); fold = null; }
         else if (e.type === 'step') { if (last?.kind === 'note' && !last.stays) { out.pop(); step({ note: true, id: last.id, text: last.text }); } else if (last && last.role === 'model') fold = null; step({ id: e.id, text: e.text, command: e.command, out: '' }); }
         else if (e.type === 'output') { const s = out.findLast(m => m.role === 'steps')?.steps.findLast(s => !s.note); if (s) { s.out = e.text; s.error = e.error; } } // a message of yours can come between a step and its result
         else if (e.type === 'decision') { const s = fold?.steps.findLast(s => !s.note); if (s) s.decision = s.decision ? `${s.decision} · ${e.text}` : e.text; else step({ id: e.id, text: e.text, out: '' }); }
@@ -1415,7 +1426,7 @@
       if (!messages.length) { box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center px-6 py-12"><h3 class="g-hello">Hello${state.userName ? `, ${escapeHtml(state.userName)}` : ''}</h3><p class="text-sm text-gray-500 mt-2">What can I help you with?</p></div>`; shown = 0; return; }
       let html = messages.map((m, i) => {
         const pop = i >= shown ? 'msg-pop' : '';
-        if (m.role === 'user') return `<div data-t="${m.t || ''}" class="${pop} u-msg"><div class="u-bub">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}<p class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</p></div><div class="m-act"><button onclick="editUserMessage(${i})" title="Edit" aria-label="Edit"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button></div></div>`;
+        if (m.role === 'user') return `<div data-t="${m.t || ''}" class="${pop} u-msg"><div class="u-bub">${m.imageDataUrl ? `<button onclick="openLightbox(getActiveChat().messages[${i}].imageDataUrl)" class="block w-full"><img src="${escapeHtml(m.imageDataUrl)}" alt="Your picture" class="w-full max-h-44 object-cover rounded-xl mb-2.5 border border-white/10" /></button>` : ''}${(m.docs || []).map((d, k) => `<button type="button" class="pdf-chip" onclick="openDriveFile(getActiveChat().messages[${i}].docs[${k}].ref)" aria-label="Open ${escapeHtml(d.name)}">${PDF_ICON}<span>${escapeHtml(d.name)}</span></button>`).join('')}<p class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</p></div><div class="m-act"><button onclick="editUserMessage(${i})" title="Edit" aria-label="Edit"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button></div></div>`;
         if (m.role === 'steps') return foldHtml(m, messages[messages[i + 1]?.role === 'card' ? messages.findIndex((x, k) => k > i && x.role !== 'card') : i + 1], pop);
         if (m.role === 'card') return cardHtml(m, i, pop);
         return `<div data-t="${m.t || ''}" class="${pop} a-msg"><div class="j-logo"><svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="56" stroke-linecap="round" aria-hidden="true"><path d="M306 136V306A66 66 0 0 1 174 306" /></svg></div><div class="min-w-0"><div class="prose-light break-words">${renderMarkdown(m.text)}</div><div class="m-act"><button onclick="listenTo(${i})" title="${speaking === m.text ? 'Stop' : 'Listen'}" aria-label="${speaking === m.text ? 'Stop' : 'Listen'}">${speaking === m.text ? `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>` : `<svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></svg>`}</button><button onclick="copyMessage(${i})" title="Copy" aria-label="Copy"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></svg></button><span class="ml-2">${escapeHtml(m.cost || '')}</span></div></div></div>`;
@@ -1429,15 +1440,32 @@
     const answerAsk = text => status.waiting && status.waiting.pin && text !== 'no' ? openPin() : status.waiting && post('/answer', { id: status.waiting.id, text });
     async function handleSend(over) {
       stopSpeaking(); unlockSound();
-      const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage;
+      const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage, pdfs = typed ? [] : docs.filter(d => d.ref);
       if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = '', grow(); } return; }
-      if (!text && !img) { if (state.isGenerating && !typed) post('/stop', { id: state.activeChatId }); return; }
-      const r = await post('/job', { text: text || 'Describe this image.', ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) });
+      if (!typed && docs.some(d => !d.ref && !d.error)) return showToast('The PDF is still on its way');
+      if (!text && !img && !pdfs.length) { if (state.isGenerating && !typed) post('/stop', { id: state.activeChatId }); return; }
+      const r = await post('/job', { text: text || (pdfs.length ? pdfs.length > 1 ? 'Read these PDFs and tell me what is in them.' : 'Read this PDF and tell me what is in it.' : 'Describe this image.'), ...(pdfs.length ? { docs: pdfs.map(d => d.ref) } : {}), ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) });
       if (r.error) { showToast(r.error); if (typed) { els.chatInput.value = text; grow(); } return; }
-      if (!typed) els.chatInput.value = '', grow(); clearPendingImage(); updateSendState(); if (!r.joined) refreshChats();
+      if (!typed) els.chatInput.value = '', grow(); if (!typed) clearPendingImage(); updateSendState(); if (!r.joined) refreshChats();
     }
+    // ---------- PDFs in a message ----------
+    // Each one goes to Joshua/Attachments on the drive right away, so sending is quick.
+    const PDF_ICON = '<svg fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5H14l4.500 4.500v11a1.500 1.500 0 01-1.500 1.500H7.500A1.500 1.500 0 016 19V5a1.500 1.500 0 011.500-1.500zM14 3.500V8h4.500M9 12.500h6.500M9 16h4.500"/></svg>'; let docs = []; const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    function clearPendingImage(only) { state.pendingImage = null; els.pendingImageThumb.src = ''; if (only !== true) { for (const d of docs) dropDoc(d); docs = []; } pendingShow(); }
+    function dropDoc(d) { d.stop = true; d.abort?.abort(); if (d.id && !d.ref) post('/files', { do: 'cancel', id: d.id }); }
+    function pendingShow() {
+      $('pending-image').classList.toggle('hidden', !state.pendingImage); els.pendingImageBar.classList.toggle('hidden', !state.pendingImage && !docs.length);
+      $('pending-docs').innerHTML = docs.map((d, i) => `<div class="pdf-pend${d.error ? ' bad' : ''}">${PDF_ICON}<span><b>${escapeHtml(d.file.name)}</b><small role="status">${escapeHtml(d.error || (d.ref ? { long: 'Long PDF. He looks up the parts he needs', locked: 'Locked with a password, he can’t read it' }[d.note] || 'Ready' : d.sent >= d.file.size ? 'Getting it ready' : `Uploading · ${Math.floor(d.sent / d.file.size * 100)}%`))}</small></span><button type="button" onclick="removeDoc(${i})" aria-label="Remove ${escapeHtml(d.file.name)}"><svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button></div>`).join(''); updateSendState();
+    }
+    function removeDoc(i) { const [d] = docs.splice(i, 1); if (d) dropDoc(d); pendingShow(); }
+    async function addDocs(list) {
+      const add = []; for (const file of list) { if (docs.length >= 3) { showToast('Up to three PDFs at a time'); break; } if (!file.size) { showToast('That PDF is empty'); continue; } if (file.size > 200e6) { showToast('That PDF is too big. Up to 200 MB works'); continue; } const d = { file, dir: '', chat: true, sent: 0, show: pendingShow }; docs.push(d); add.push(d); }
+      if (add.length) switchView('chat'); pendingShow();
+      for (const d of add) { if (d.stop) continue; try { const name = await sendFile(d); if (d.stop) continue; d.sent = d.file.size; pendingShow(); const ref = `Joshua/Attachments/${name}`, r = await post('/files', { do: 'attach', item: ref }); if (d.stop) continue; if (r.error) throw new Error(r.error); d.note = r.note; d.ref = ref; } catch (e) { if (!d.stop) { d.error = e.message; if (d.id) post('/files', { do: 'cancel', id: d.id }); } } pendingShow(); }
+    }
+    function attachFiles(list) { const all = [...list], pdf = all.filter(isPdf), pic = all.find(f => /^image\//.test(f.type)); if (pdf.length) addDocs(pdf); if (pic) addPicture(pic); if (!pdf.length && !pic && all.length) showToast('Pictures and PDFs go here. Put other files under Files'); }
     function updateSendState() {
-      const stop = state.isGenerating && !(status.waiting && !status.waiting.command) && !els.chatInput.value.trim() && !state.pendingImage; els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
+      const stop = state.isGenerating && !(status.waiting && !status.waiting.command) && !els.chatInput.value.trim() && !state.pendingImage && !docs.length; els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
       els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop); $('composer').classList.toggle('busy', stop);
     }
     // ---------- long scripts that run beside the chats ----------
@@ -2310,12 +2338,12 @@
       uploading = false; if (n) showToast(n === 1 ? 'Uploaded' : `${n} files uploaded`);
     }
     async function sendFile(u) {
-      const s = await post('/files', { do: 'start', path: u.dir, name: u.file.name, size: u.file.size }); if (s.error) throw new Error(s.error); u.id = s.id; let at = 0, bad = 0, next = null; u.abort = new AbortController();
+      const s = await post('/files', { do: 'start', path: u.dir, ...(u.chat ? { chat: true } : {}), name: u.file.name, size: u.file.size }); if (s.error) throw new Error(s.error); u.id = s.id; let at = 0, bad = 0, next = null; u.abort = new AbortController();
       const send = async from => { try { const x = await fetch(`${base}/file-put?id=${s.id}&at=${from}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(AWAY ? { authorization: 'Bearer ' + keep.get() } : {}) }, body: await u.file.slice(from, from + s.piece).arrayBuffer(), signal: u.abort.signal }); if (x.status === 401) return { out: true }; return x.status < 500 ? await x.json() : null; } catch { return null; } };
       while (!u.stop) { // at home the next piece is already on its way while this one is being saved
         const now = next?.at === at ? next.p : send(at), left = next?.at === at ? null : next; if (left) await left.p; next = !AWAY && !bad && at + s.piece < u.file.size ? { at: at + s.piece, p: send(at + s.piece) } : null;
-        const r = await now; if (u.stop) return; if (r?.out) { showSignIn(true); throw new Error('Sign in again, then start it over.'); } if (r?.error) throw new Error(r.error); if (r?.done) return;
-        if (!r || r.busy || r.got <= at) { if (++bad > 8) throw new Error('The connection kept dropping. Try again.'); await new Promise(k => setTimeout(k, Math.min(1000 * bad, 5000))); if (r) at = r.got; continue; } bad = 0; at = r.got; u.sent = at; renderUps();
+        const r = await now; if (u.stop) return; if (r?.out) { showSignIn(true); throw new Error('Sign in again, then start it over.'); } if (r?.error) throw new Error(r.error); if (r?.done) return r.name;
+        if (!r || r.busy || r.got <= at) { if (++bad > 8) throw new Error('The connection kept dropping. Try again.'); await new Promise(k => setTimeout(k, Math.min(1000 * bad, 5000))); if (r) at = r.got; continue; } bad = 0; at = r.got; u.sent = at; (u.show || renderUps)();
       }
     }
     addEventListener('beforeunload', e => { if (uploading) e.preventDefault(); });
@@ -2463,24 +2491,26 @@
     async function askHome(e) { e.preventDefault(); const text = $('home-text').value.trim(); if (!text) return; if (await startNewChatAndOpen()) { $('home-text').value = ''; handleSend(text); } }
     function bindDrop() { // drag files from the desktop onto the Files page
       const v = $('view-files'), ok = e => drive.on && [...(e.dataTransfer?.types || [])].includes('Files');
-      addEventListener('dragover', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.toggle('dropping', state.currentView === 'files' && ok(e)); if (state.currentView !== 'files' || !ok(e)) e.dataTransfer.dropEffect = 'none'; });
+      addEventListener('dragover', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.toggle('dropping', state.currentView === 'files' && ok(e)); if (!['chat', 'home'].includes(state.currentView) && (state.currentView !== 'files' || !ok(e))) e.dataTransfer.dropEffect = 'none'; });
       addEventListener('dragleave', e => { if (!e.relatedTarget) v.classList.remove('dropping'); });
-      addEventListener('drop', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.remove('dropping'); if (state.currentView !== 'files' || !ok(e)) return; const files = [...e.dataTransfer.items].filter(i => i.kind === 'file' && !i.webkitGetAsEntry?.()?.isDirectory).map(i => i.getAsFile()).filter(Boolean); if (files.length < e.dataTransfer.items.length) showToast('Folders can’t be dropped here, only files'); if (files.length) pickFiles({ files }); });
+      addEventListener('drop', e => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); v.classList.remove('dropping'); if (['chat', 'home'].includes(state.currentView)) return attachFiles(e.dataTransfer.files); if (state.currentView !== 'files' || !ok(e)) return; const files = [...e.dataTransfer.items].filter(i => i.kind === 'file' && !i.webkitGetAsEntry?.()?.isDirectory).map(i => i.getAsFile()).filter(Boolean); if (files.length < e.dataTransfer.items.length) showToast('Folders can’t be dropped here, only files'); if (files.length) pickFiles({ files }); });
     }
 
     // ---------- start ----------
+    let addPicture;
     function init() {
       try { const p = JSON.parse(localStorage.getItem('joshua_app_prefs_v2') || '{}'); state.userName = p.userName || ''; state.speakReplies = !!p.speakReplies; state.hidden = Array.isArray(p.hidden) ? p.hidden : []; } catch (e) {}
       updateGreetingUI(); renderRecentSearches(); renderDrawerList(); bindBrowser(); bindSignin(); initOrbCanvas();
       document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches); fit(); addEventListener('resize', fit); bindDrop(); markNav(); bindDisplay(); els.viewChat.addEventListener('click', () => { if (state.currentView === 'home' && matchMedia('(min-width: 840px)').matches) switchView('chat'); }); // open Duo: chat sits beside home
       els.chatInput.addEventListener('input', updateSendState);
-      els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage) handleSend(); } });
-      els.imageFileInput.addEventListener('change', async e => {
-        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+      els.chatInput.addEventListener('input', grow); els.chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (els.chatInput.value.trim() || state.pendingImage || docs.length) handleSend(); } });
+      els.imageFileInput.addEventListener('change', e => { const l = [...e.target.files]; e.target.value = ''; attachFiles(l); });
+      els.chatInput.addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length && !e.clipboardData.getData('text/plain')) { e.preventDefault(); attachFiles(l); } });
+      addPicture = async f => {
         try { const im = new Image(); im.src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }); await im.decode();
           const size = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, im.width * k); c.height = Math.max(1, im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
-          const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; updateSendState(); els.pendingImageBar.classList.remove('hidden'); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
-      });
+          const thumb = size(320, 0.7); state.pendingImage = { base64: size(1280, 0.8).split(',')[1], thumb }; els.pendingImageThumb.src = thumb; pendingShow(); switchView('chat'); } catch (x) { showToast('That picture could not be opened'); }
+      };
       document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLogin(); closeAuto(); closePublic(); closeVoiceSettings(); closeHelper(); closePin(); closeChatMenu(); closeFolder(); closeSettings(); closeDrawer(); closeLightbox(); } });
       if (AWAY) { document.querySelector('label[for=si-pass]').textContent = 'Your public password'; startAway(); return; }
       connect();
@@ -2751,12 +2781,6 @@
 
     function triggerImageSearch() {
       els.imageFileInput.click();
-    }
-
-    function clearPendingImage() {
-      state.pendingImage = null;
-      els.pendingImageBar.classList.add('hidden');
-      els.pendingImageThumb.src = '';
     }
 
     function copyMessage(index) {
