@@ -481,6 +481,7 @@
 .level{display:grid;grid-template-columns:1fr auto;align-items:center;padding:8px 0}.level label{font-size:13px;color:#fff}.level output{font-size:12px;color:#a9adba;font-variant-numeric:tabular-nums}.level input{grid-column:1/-1;width:100%;height:32px;accent-color:#fff;margin:0}
 
     #pn-all.hidden { display: none !important; }
+    #cam-ear { display: block; margin: 12px auto 0; padding: 10px 26px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); background: #0f0f0f; color: #fff; font-size: 13px; font-weight: 600; } #cam-ear.on { background: #a8c7fa; color: #062e6f; border-color: transparent; } #cam-ear-note { text-align: center; margin-top: 8px; min-height: 16px; }
     /* steps in one line */
     .fold-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; text-align: left; color: #a3a3a3; font-size: 13px; line-height: 1.4; } .fold-head > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold.open .fold-head > span { white-space: normal; overflow-wrap: anywhere; } .fold-head small { flex: none; color: #8f8f8f; font-size: 12px; font-variant-numeric: tabular-nums; }
     .fold-head i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .28); } .fold.live .fold-head { color: #ededed; } .fold.live .fold-head i { background: #a8c7fa; animation: fold-beat 1.4s ease-in-out infinite; } @keyframes fold-beat { 50% { opacity: .3; transform: scale(.75); } }
@@ -991,7 +992,7 @@
       <div class="absolute top-0 inset-x-0 h-56 top-wave-glow pointer-events-none"></div>
       <header class="relative z-10 px-5 pt-6 pb-3 flex items-center justify-between"><button onclick="switchView('home')" aria-label="Back to home" class="w-10 h-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-white/90 transition-all active:scale-95"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg></button><span class="font-display text-[15px] font-semibold text-white tracking-wide">Camera</span><span class="w-10"></span></header>
       <div class="relative z-10 flex-1 overflow-y-auto scroll-clean px-5 pb-6"><p id="cam-note" class="text-xs text-night-muted leading-relaxed mt-2 mb-4"></p>
-        <div id="cam-live" class="hidden"><div id="cam-box"><img id="cam-img" alt="Live view of the room" /><span id="cam-wait">Connecting…</span></div><p id="cam-time" class="text-xs text-night-muted mt-2"></p></div>
+        <div id="cam-live" class="hidden"><div id="cam-box"><img id="cam-img" alt="Live view of the room" /><span id="cam-wait">Connecting…</span></div><p id="cam-time" class="text-xs text-night-muted mt-2"></p><button type="button" id="cam-ear" onclick="camListen()">Listen live</button><p id="cam-ear-note" role="status" class="text-xs text-night-muted"></p></div>
         <button type="button" id="cam-btn" onclick="camSwitch(this)" class="mt-3 w-full py-2.5 rounded-full bg-white text-[#11131a] font-semibold text-xs">Turn on security mode</button>
         <form onsubmit="saveCode(event)" class="mt-6"><h2 class="font-display font-semibold text-white text-[15px]">Security code</h2><p id="cam-code-note" class="text-xs text-night-muted mt-1 mb-3 leading-relaxed"></p><div class="flex gap-2"><input id="cam-code" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required aria-label="Four digit security code" placeholder="4 digits" autocomplete="off" class="flex-1 min-w-0 bg-night-card border border-night-border rounded-full px-4 py-2.5 text-[13.5px] text-white placeholder-gray-400 focus:outline-none focus:border-indigo-400" /><button class="px-5 rounded-full bg-white text-[#11131a] text-xs font-semibold active:scale-95">Save</button></div></form>
         <h2 id="cam-head" class="hidden font-display font-semibold text-white text-[15px] mt-6 mb-3">What it noticed</h2><div id="cam-list" class="space-y-2.5"></div>
@@ -1837,7 +1838,7 @@
     }
     // Waits for his name. working: he is busy, so "Joshua, stop" stops him and anything else goes along with the job. keepText leaves his last answer on the screen for a while.
     function ear(working = false, keepText = false) {
-      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (guard.on && !working && Date.now() > guard.hear) return meter(keepText);
+      const SR = recognizer(); dropMic(); if (!talk.on || document.hidden) return; if (ring.on) return hearRing(); if (guard.on && !working && (Date.now() > guard.hear || status.camera?.hear && !guard.asking)) return meter(keepText);
       if (!SR) return setPhase('idle', 'This browser can’t hear you. Use Safari.'); if (!window.isSecureContext) return setPhase('idle', 'The microphone only works on your public page');
       if (!working) { guard.asking = false; setPhase('standby', guard.on ? 'Security mode is on. Say “Joshua, security mode off”' : ''); if (keepText) display.fade = setTimeout(() => { els.voiceTranscript.innerHTML = HINT; }, 45000); else els.voiceTranscript.innerHTML = HINT; }
       const r = recognition = new SR(); let woke = -1, rest = '', ended = false, alive = false, chars = 0, error = ''; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
@@ -2116,16 +2117,27 @@
       const r = await post('/camera', { do: 'caught', page: PAGE, kind, jpeg: shoot(0.8) }); if (r.error && guard.on) { guard.sent = guard.seen = 0; return; } if (r.on === false && !r.error) return; if (r.id) setTimeout(() => { const jpeg = guard.on && shoot(0.8); if (jpeg) post('/camera', { do: 'more', page: PAGE, id: r.id, jpeg }); }, 1500);
     }
     // Something is going on, so listen for his name for a while: it may be the owner coming home.
-    async function hearOut() { const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
+    async function hearOut() { if (status.camera?.hear) return; const open = Date.now() < guard.hear; guard.hear = Date.now() + LISTEN; if (open || talk.phase !== 'standby') return; dropMic(); await micGone; await freeMic(); if (talk.on && talk.phase === 'standby' && !recognition) ear(false, true); }
     function roomSound(e) { const m = guard.room ??= { usual: 0.01, loud: 0, n: 0 }, hit = ++m.n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }
-    function stopMeter() { const m = guard.meter; guard.meter = null; if (!m) return; clearInterval(m.t); try { m.node?.disconnect(); } catch (e) {} m.stream?.getTracks().forEach(t => t.stop()); }
-    // Loudness against how the room usually sounds. The words are not recorded or sent.
+    function stopMeter() { const m = guard.meter; guard.meter = null; if (!m) return; clearInterval(m.t); if (m.tap) { m.tap.onaudioprocess = null; m.tap.disconnect(); } try { m.node?.disconnect(); } catch (e) {} m.stream?.getTracks().forEach(t => t.stop()); }
+    // Live sound for the Camera page: 16,000 samples a second, one byte each (mu-law), in pieces of half a second.
+    const muLaw = x => { const s = x < 0 ? 0x80 : 0, v = Math.min(32635, Math.abs(x) * 32767) + 132; let e = 7; for (let k = 0x4000; e > 0 && !(v & k); k >>= 1) e--; return ~(s | e << 4 | v >> e + 3 & 15) & 255; }, fromMu = u => { u = ~u & 255; const v = ((u & 15) << 3) + 132 << (u >> 4 & 7); return (u & 0x80 ? 132 - v : v - 132) / 32768; };
+    function liveSound() { // sends only while somebody listens
+      const m = guard.meter, on = !!status.camera?.hear; if (!m?.node) return; if (on === !!m.tap) return;
+      if (m.words) els.voiceTranscript.innerHTML = `<span class="text-white/40">${on ? 'Live sound is on for the Camera page' : 'Watching the room'}</span>`;
+      if (!on) { m.tap.onaudioprocess = null; try { m.node.disconnect(m.tap); m.tap.disconnect(); } catch (e) {} m.tap = null; return; }
+      const p = m.tap = sound.createScriptProcessor(4096, 1, 1), step = sound.sampleRate / 16000, wait = []; let part = new Uint8Array(8000), n = 0, sum = 0, count = 0, at = 0, busy = false;
+      const send = async () => { if (busy) return; busy = true; while (wait.length && m.tap === p) { const r = await post('/camera', { do: 'sound', page: PAGE, pcm: wait.shift() }); if (r.error) await nap(300); } busy = false; };
+      p.onaudioprocess = e => { for (const x of e.inputBuffer.getChannelData(0)) { sum += x; count++; if (++at < step) continue; at -= step; part[n++] = muLaw(sum / count); sum = count = 0; if (n === part.length) { wait.push(btoa(String.fromCharCode(...part))); n = 0; if (wait.length > 6) wait.shift(); send(); } } };
+      m.node.connect(p); p.connect(sound.destination); // it gives out silence, but only runs when connected
+    }
+    // Loudness against how the room usually sounds. The words are not recorded, and are sent only while the owner listens live.
     async function meter(keepText) {
-      dropMic(); guard.asking = false; setPhase('standby', 'Security mode is on'); if (!keepText) els.voiceTranscript.innerHTML = '<span class="text-white/40">Watching the room</span>'; const m = guard.meter = { usual: 0.01, loud: 0 };
+      dropMic(); guard.asking = false; setPhase('standby', 'Security mode is on'); if (!keepText) els.voiceTranscript.innerHTML = '<span class="text-white/40">Watching the room</span>'; const m = guard.meter = { usual: 0.01, loud: 0, words: !keepText };
       await micGone; if (guard.meter !== m) return; try {
         const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); if (guard.meter !== m) { s.getTracks().forEach(t => t.stop()); return; } m.stream = s; await within(sound.resume(), 1000); if (guard.meter !== m) return;
         m.node = sound.createMediaStreamSource(s); const a = sound.createAnalyser(); a.fftSize = 1024; m.node.connect(a); const w = new Float32Array(1024); let n = 0;
-        m.t = setInterval(() => { a.getFloatTimeDomainData(w); let e = 0; for (const x of w) e += x * x; e = Math.sqrt(e / 1024); const hit = ++n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }, 100);
+        m.t = setInterval(() => { a.getFloatTimeDomainData(w); let e = 0; for (const x of w) e += x * x; e = Math.sqrt(e / 1024); const hit = ++n > 20 && e > Math.max(0.02, m.usual * 3.5); m.loud = hit ? m.loud + 1 : Math.max(0, m.loud - 0.5); if (!hit) m.usual = m.usual * 0.97 + e * 0.03; if (m.loud >= 3) { m.loud = 0; noticed('sound'); } }, 100); liveSound();
       } catch (e) { if (guard.meter === m && guard.on) $('voice-status-text').textContent = 'Security mode is on. It can see but not hear'; }
     }
     setInterval(() => { if (display.on && talk.on && !guard.on && es) post('/camera', { do: 'beat', page: PAGE, on: false }); if (display.on && micLines.length && es) post('/camera', { do: 'mic', page: PAGE, lines: micLines.splice(0) }); }, 20000); // so the Camera page knows a display is there
@@ -2133,7 +2145,7 @@
     // ---------- the Camera page ----------
     let camSeen = {}, camNews = '', camAt = 0, camBusy = false;
     function cameraNews() {
-      const c = status.camera || {}, k = JSON.stringify([c.on, c.lost]); $('nav-cam')?.classList.toggle('on', !!c.on);
+      const c = status.camera || {}, k = JSON.stringify([c.on, c.lost]); if (display.on && guard.on) { if (c.hear && !guard.meter && talk.phase === 'standby' && !guard.asking) ear(); else liveSound(); } $('nav-cam')?.classList.toggle('on', !!c.on);
       if (display.on && talk.on && typeof c.ask === 'boolean' && c.ask !== guard.on) { if (c.ask) { if (['standby', 'idle'].includes(talk.phase)) startGuard(); } }
       if (c.locked && !display.on) showDisplay(true); // this device is keeping watch, whatever page it was on
       if (display.on && guard.on && c.on === false && Date.now() - (guard.from - ARM) > 4000) { unlock(); if (talk.phase === 'standby') ear(); } // turned off from another device
@@ -2141,7 +2153,7 @@
     }
     async function loadCamera(b = {}) {
       const r = await post('/camera', b); if (r.error) { showToast(r.error); return r; } if (!r.events) return r; $('cam-note').textContent = r.on ? r.lost ? 'The display stopped answering. It may be closed, asleep or offline.' : 'The display is watching and listening. You get a notification when something moves or makes a sound.' : r.here ? 'Security mode is off. The display is ready.' : 'To use this, open Joshua on the iPad as a voice display and tap it once.';
-      const btn = $('cam-btn'); btn.textContent = r.on ? 'Turn off security mode' : 'Turn on security mode'; btn.dataset.on = r.on ? '1' : ''; btn.disabled = !r.on && !r.here; btn.style.opacity = btn.disabled ? 0.45 : 1; $('cam-live').classList.toggle('hidden', !r.on); if (!r.on || r.lost) { $('cam-img').removeAttribute('src'); $('cam-wait').textContent = r.lost ? 'No picture' : 'Connecting…'; $('cam-wait').classList.remove('hidden'); camAt = 0; }
+      const btn = $('cam-btn'); btn.textContent = r.on ? 'Turn off security mode' : 'Turn on security mode'; btn.dataset.on = r.on ? '1' : ''; btn.disabled = !r.on && !r.here; btn.style.opacity = btn.disabled ? 0.45 : 1; $('cam-live').classList.toggle('hidden', !r.on); if (!r.on && camEar) camHush(); if (!r.on || r.lost) { $('cam-img').removeAttribute('src'); $('cam-wait').textContent = r.lost ? 'No picture' : 'Connecting…'; $('cam-wait').classList.remove('hidden'); camAt = 0; }
       const k = r.events.map(e => e.id + e.pics).join(); if (k !== camNews) { camNews = k; showCaught(r.events); } $('cam-clear').classList.toggle('hidden', !r.events.length); $('cam-code-note').textContent = r.code ? 'Your code is set. Say it to the display to turn security mode off. Type a new one to change it.' : 'Choose four digits. You say them to the display to turn security mode off, so don’t use your phone or bank code.'; if (!r.code) { btn.disabled = true; btn.style.opacity = 0.45; } return r;
     }
     function showCaught(list) {
@@ -2155,6 +2167,17 @@
     const camEye = new IntersectionObserver(es => es.forEach(async ({ isIntersecting, target: im }) => { if (!isIntersecting) return; camEye.unobserve(im); const [id, n] = im.pic, r = await post('/camera', { do: 'pic', id, n }); if (r.jpeg) im.src = camSeen[id + n] = 'data:image/jpeg;base64,' + r.jpeg; }), { rootMargin: '200px' });
     async function saveCode(e) { e.preventDefault(); const r = await loadCamera({ do: 'code', code: $('cam-code').value.trim() }); $('cam-code').value = ''; if (!r.error) showToast('Code saved'); }
     async function camSwitch(b) { if (b.dataset.on) { const r = await post('/camera', { do: 'set', on: false, force: true }); showToast(r.error || 'Security mode is off'); } else { b.textContent = 'Asking the display…'; b.disabled = true; const r = await post('/camera', { do: 'ask', on: true }); if (r.error) showToast(r.error); setTimeout(() => { if (!status.camera?.on && !r.error) showToast('The display did not start. Check its screen'); loadCamera(); }, 9000); } }
+    let camEar = null;
+    function camHush() { const c = camEar; camEar = null; if (c) c.ctx.close().catch(() => {}); micMode('auto'); $('cam-ear').textContent = 'Listen live'; $('cam-ear').classList.remove('on'); $('cam-ear-note').textContent = ''; }
+    async function camListen() {
+      if (camEar) return camHush(); const C = window.AudioContext || window.webkitAudioContext; if (!C) return showToast('This browser cannot play live sound.'); micMode('playback'); const ctx = new C(), c = camEar = { ctx, after: 0, at: 0, got: 0 }, vol = ctx.createGain(), even = ctx.createDynamicsCompressor(); ctx.resume().catch(() => {}); vol.gain.value = 3; vol.connect(even); even.connect(ctx.destination);
+      const b = $('cam-ear'), note = $('cam-ear-note'), began = Date.now(); b.textContent = 'Stop listening'; b.classList.add('on'); note.textContent = 'Connecting…';
+      while (camEar === c) {
+        if (state.currentView !== 'camera') return camHush(); const r = await post('/camera', { do: 'listen', after: c.after }); if (camEar !== c) return; if (r.error) { note.textContent = r.error; await nap(1000); continue; } if (!r.on) return camHush();
+        if (ctx.state !== 'running') ctx.resume().catch(() => {}); c.after = r.n; for (const s of r.parts || []) { const raw = atob(s), buf = ctx.createBuffer(1, raw.length, 16000), d = buf.getChannelData(0); for (let i = 0; i < raw.length; i++) d[i] = fromMu(raw.charCodeAt(i)); c.got = Date.now(); if (c.at < ctx.currentTime + 0.03) c.at = ctx.currentTime + 0.4; if (c.at > ctx.currentTime + 2.5) continue; const n = ctx.createBufferSource(); n.buffer = buf; n.connect(vol); n.start(c.at); c.at += buf.duration; }
+        note.textContent = Date.now() - c.got < 4000 ? 'Live sound from the room. Nothing is recorded.' : r.lost ? 'The display stopped answering.' : Date.now() - (c.got || began) > 9000 ? 'No sound is arriving. Close and reopen Joshua on the iPad, then tap it once.' : 'Connecting…'; if (r.lost) await nap(1500);
+      }
+    }
     setInterval(async () => { // live pictures, only while this page is really on screen
       if (state.currentView !== 'camera' || document.hidden || camBusy || !status.camera?.on) return; camBusy = true; const r = await post('/camera', { do: 'look', have: camAt }); camBusy = false; if (r.frame) { camAt = r.frame.t; $('cam-img').src = 'data:image/jpeg;base64,' + r.frame.jpeg; $('cam-wait').classList.add('hidden'); } $('cam-time').textContent = camAt ? `Live · ${new Date(camAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : '';
     }, 700);
