@@ -2916,32 +2916,26 @@
     }
     setInterval(nightLook, 1000); for (const t of ['pointerdown', 'touchstart']) addEventListener(t, () => setTimeout(nightLook), { passive: true, capture: true });
     let actT = 0, actBusy = false; function actSoon() { clearTimeout(actT); actT = setTimeout(loadActivity, 800); }
-    // ---------- PIN lock for the Camera page and chat history: asks again after 10 minutes without use ----------
+    // ---------- PIN lock for the Camera page only: asks again 10 minutes after the camera was last watched ----------
     let pinState = null, lockThen = null; // null: not known yet, true: a PIN is set, false: none
     const LOCK_AFTER = 6e5, lockUsed = () => { const t = Number(sessionStorage.getItem('joshua-unlocked')), n = Date.now(); return t <= n && n - t < LOCK_AFTER; }; // the time it was last used
     const lockNeeded = () => pinState !== false && !display.on && !lockUsed(), lockTouch = () => sessionStorage.setItem('joshua-unlocked', String(Date.now()));
     async function lockGate(then) {
       if (pinState === null) { const r = await post('/allowed', {}); if (!r.error) pinState = !!r.pin; }
       if (!lockNeeded()) return then();
-      lockThen = then; $('lock-what').textContent = 'The Camera, chats and Activity are locked. Enter your PIN to open them.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
+      lockThen = then; $('lock-what').textContent = 'The Camera is locked. Enter your PIN to open it.'; $('lock-pin').value = ''; $('lock-err').textContent = ''; $('lock-modal').style.display = 'flex'; setTimeout(() => $('lock-pin').focus(), 50);
     }
     function lockCancel() { $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; lockThen = null; }
     async function unlockSubmit(e) { e.preventDefault(); const r = await post('/unlock', { pin: $('lock-pin').value.trim() }); if (r.error) { $('lock-err').textContent = r.error; $('lock-pin').value = ''; return; } lockTouch(); lockTick(); $('lock-modal').style.display = 'none'; $('lock-pin').value = ''; const then = lockThen; lockThen = null; then?.(); }
-    const origSwitchView = switchView, origOpenDrawer = openDrawer, origOpenExistingChat = openExistingChat;
-    switchView = function (...a) { return ['camera', 'chat', 'activity'].includes(a[0]) && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
-    openDrawer = function (...a) { return lockNeeded() ? lockGate(() => openDrawer(...a)) : origOpenDrawer.apply(this, a); };
-    openExistingChat = function (...a) { return lockNeeded() ? lockGate(() => openExistingChat(...a)) : origOpenExistingChat.apply(this, a); };
+    const origSwitchView = switchView;
+    switchView = function (...a) { return a[0] === 'camera' && lockNeeded() ? lockGate(() => switchView(...a)) : origSwitchView.apply(this, a); };
     post('/allowed', {}).then(r => { if (!r.error) { pinState = !!r.pin; lockTick(); } }).catch(() => {});
-    // Watching the camera, a chat he is working in, or talking to him counts as use. A page in the background does not.
-    const lockBusy = () => !document.hidden && (state.currentView === 'camera' || (state.currentView === 'chat' && status.running) || (talk.on && ['listening', 'thinking', 'speaking'].includes(talk.phase)));
-    function lockTick(used) {
-      const on = lockNeeded(), was = document.documentElement.classList.contains('pin-locked');
-      if (!on && pinState && (used === true || lockBusy())) lockTouch();
-      if (on === was) return; document.documentElement.classList.toggle('pin-locked', on);
-      if (on) { closeDrawer(); closeLightbox(); closeChatMenu(); closeFolder(); if (['camera', 'activity'].includes(state.currentView)) origSwitchView('home'); if ($('view-chat').contains(document.activeElement)) document.activeElement.blur(); }
+    // Only watching the camera counts as use. A page in the background does not.
+    function lockTick() {
+      if (document.hidden && !lockNeeded()) return; if (state.currentView !== 'camera') return;
+      if (lockNeeded()) origSwitchView('home'); else if (pinState) lockTouch();
     }
-    for (const [box, home] of [['view-chat', true], ['history-drawer', false]]) { const d = document.createElement('div'); d.className = 'lock-cover'; d.innerHTML = `<p>Locked</p><button type="button" data-open>Enter PIN</button>${home ? '<button type="button" data-home>Home</button>' : ''}`; d.querySelector('[data-open]').onclick = () => lockGate(() => {}); if (home) d.querySelector('[data-home]').onclick = () => switchView('home'); $(box).append(d); }
-    for (const e of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(e, () => lockTick(true), { capture: true, passive: true });
+    for (const e of ['pointerdown', 'keydown', 'wheel', 'touchmove']) document.addEventListener(e, () => lockTick(), { capture: true, passive: true });
     for (const e of ['visibilitychange', 'pageshow', 'focus']) addEventListener(e, () => lockTick(), true);
     setInterval(() => { if (pinState === null && live) post('/allowed', {}).then(r => { if (!r.error) { pinState = !!r.pin; lockTick(); } }); lockTick(); }, 5000); lockTick();
 
@@ -2949,14 +2943,6 @@
   </script>
 
 <style>
-  .lock-cover { display: none; }
-  html.pin-locked #view-chat > :not(.lock-cover), html.pin-locked #chat-find-box, html.pin-locked #drawer-chat-list { visibility: hidden !important; }
-  html.pin-locked #view-chat > .lock-cover { position: absolute; inset: 0; z-index: 30; }
-  html.pin-locked .lock-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-  html.pin-locked #history-drawer { position: absolute; } html.desk.pin-locked #history-drawer { position: relative; }
-  html.pin-locked #history-drawer > .lock-cover { position: absolute; left: 0; right: 0; bottom: 5rem; height: 9rem; }
-  .lock-cover p { margin: 0; color: #9ca3af; font-size: 13px; }
-  .lock-cover button { min-height: 40px; padding: 0 20px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; font-size: 13px; }
 </style><div id="lock-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(10,11,16,.97);align-items:center;justify-content:center;padding:24px;">
   <form id="lock-form" onsubmit="unlockSubmit(event)" style="width:100%;max-width:300px;text-align:center;">
     <h2 style="color:#fff;font-size:16px;font-weight:600;margin:0 0 6px;">Enter your PIN</h2>
