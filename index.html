@@ -567,7 +567,7 @@
     #composer .c-add { color: #c4c7c5; } #composer .c-add:hover { background: rgba(255, 255, 255, .08); color: #fff; }
     #composer #send-btn { display: none; background: #a8c7fa; color: #062e6f; } #composer #send-btn .text-red-600 { color: #062e6f !important; }
     #composer.has #send-btn, #composer.busy #send-btn, #pending-image-bar:not(.hidden) ~ #chat-bar #send-btn { display: flex; }
-    #composer.has .c-mic, #composer.busy .c-mic, #pending-image-bar:not(.hidden) ~ #chat-bar .c-mic { display: none; }
+    #composer.has .c-mic, #composer.busy:not(.asking) .c-mic, #pending-image-bar:not(.hidden) ~ #chat-bar .c-mic { display: none; }
     .u-msg { display: flex; flex-direction: column; align-items: flex-end; }
     .u-bub { background: #333537; color: #e3e3e3; border-radius: 24px 4px 24px 24px; padding: 12px 18px; max-width: min(82%, 560px); }
     .u-bub p { font-size: 15px; line-height: 1.55; }
@@ -580,6 +580,7 @@
     .a-dots { display: flex; align-items: center; gap: 7px; height: 30px; }
     .g-hello { font-family: inherit; font-size: clamp(30px, 6vw, 42px); font-weight: 600; letter-spacing: -.02em; line-height: 1.25; background: linear-gradient(100deg, #4285f4 0%, #9b72cb 50%, #d96570 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
     html:not(.wide) .a-msg { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #composer.asking .c-row > span { gap: 8px; }
   </style>
   <style>@font-face {
   font-family: 'Inter';
@@ -1441,8 +1442,12 @@
     async function handleSend(over) {
       stopSpeaking(); unlockSound();
       const typed = typeof over === 'string', text = (typed ? over : els.chatInput.value).trim(), img = state.pendingImage, pdfs = typed ? [] : docs.filter(d => d.ref);
-      if (status.waiting && !status.waiting.command) { if (text) { const r = await answerAsk(text); if (r.error) showToast(r.error); else if (!typed) els.chatInput.value = '', grow(); } return; }
       if (!typed && docs.some(d => !d.ref && !d.error)) return showToast('The PDF is still on its way');
+      if (status.waiting && !status.waiting.command) {
+        const more = !typed && (img || pdfs.length); if (!text && !more) { if (!typed) post('/stop', { id: state.activeChatId }); return; }
+        if (more) { const r = await post('/job', { text: text || 'This is for your question.', ...(pdfs.length ? { docs: pdfs.map(d => d.ref) } : {}), ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) }); if (r.error) return showToast(r.error); }
+        const r = await answerAsk(more ? 'My answer is in the message I just sent with the file.' : text); if (r.error) showToast(r.error); else if (!typed) { els.chatInput.value = '', grow(); clearPendingImage(); } return;
+      }
       if (!text && !img && !pdfs.length) { if (state.isGenerating && !typed) post('/stop', { id: state.activeChatId }); return; }
       const r = await post('/job', { text: text || (pdfs.length ? pdfs.length > 1 ? 'Read these PDFs and tell me what is in them.' : 'Read this PDF and tell me what is in it.' : 'Describe this image.'), ...(pdfs.length ? { docs: pdfs.map(d => d.ref) } : {}), ...(img ? { image: { type: 'image/jpeg', data: img.base64 }, thumb: img.thumb } : {}) });
       if (r.error) { showToast(r.error); if (typed) { els.chatInput.value = text; grow(); } return; }
@@ -1465,8 +1470,8 @@
     }
     function attachFiles(list) { const all = [...list], pdf = all.filter(isPdf), pic = all.find(f => /^image\//.test(f.type)); if (pdf.length) addDocs(pdf); if (pic) addPicture(pic); if (!pdf.length && !pic && all.length) showToast('Pictures and PDFs go here. Put other files under Files'); }
     function updateSendState() {
-      const stop = state.isGenerating && !(status.waiting && !status.waiting.command) && !els.chatInput.value.trim() && !state.pendingImage && !docs.length; els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
-      els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop); $('composer').classList.toggle('busy', stop);
+      const stop = (state.isGenerating || status.waiting && !status.waiting.command) && !els.chatInput.value.trim() && !state.pendingImage && !docs.length; els.sendBtn.setAttribute('aria-label', stop ? 'Stop' : 'Send message');
+      els.sendIcon.classList.toggle('hidden', stop); $('stop-icon').classList.toggle('hidden', !stop); $('composer').classList.toggle('busy', stop); $('composer').classList.toggle('asking', !!status.waiting);
     }
     // ---------- long scripts that run beside the chats ----------
     const backStop = {};
